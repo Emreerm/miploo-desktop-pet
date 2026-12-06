@@ -19,10 +19,10 @@ struct SheetSection: View {
 
     private func loadedRow(_ image: CGImage) -> some View {
         HStack(spacing: 14) {
+            // As wide as the sheet's aspect needs, up to 160 pt, so the name sits right after it.
             PixelImage(image: image)
                 .aspectRatio(CGFloat(image.width) / CGFloat(max(image.height, 1)), contentMode: .fit)
-                .frame(height: 44)
-                .frame(maxWidth: 160, alignment: .leading)
+                .frame(width: min(160, 44 * CGFloat(image.width) / CGFloat(max(image.height, 1))), height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -30,7 +30,8 @@ struct SheetSection: View {
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(L10n.format(.importFoundFrames, model.detectedCount))
+                Text(model.grid.map { L10n.format(.importGridFoundRows, $0.rows.count) }
+                    ?? L10n.format(.importFoundFrames, model.detectedCount))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }

@@ -71,30 +71,36 @@ private struct GridRowPlan {
     /// Throws when `excludeText` names a frame outside the row: a bad argument, reported before any save.
     init(_ row: GridRow, excludeText: String?) throws {
         self.row = row
-        switch row.result {
-        case .failure(let error):
-            sheet = nil
-            excluded = []
-            skipReason = Self.reason(for: error)
-        case .success(let processed):
+        if case .success(let processed) = row.result {
             sheet = processed
             excluded = try excludeText.map {
                 try Parse.frameIndices($0, frameCount: processed.frames.count,
                                        option: "--exclude \(row.action.rawValue)")
             } ?? []
-            skipReason = PetStore.keepsEnoughFrames(frameCount: processed.frames.count, excluded: excluded)
-                ? nil
-                : Parse.tooFewFramesMessage(frameCount: processed.frames.count, excluded: excluded)
+        } else {
+            sheet = nil
+            excluded = []
+        }
+        // Whether the row is saved is Core's rule (`GridImporter`); only the message text is the CLI's.
+        switch GridImporter.skipReason(for: row, excluded: excluded) {
+        case nil:
+            skipReason = nil
+        case .unreadableRow(let error):
+            skipReason = Self.reason(for: error)
+        case .tooFewFrames:
+            skipReason = Parse.tooFewFramesMessage(frameCount: sheet?.frames.count ?? 0, excluded: excluded)
+        case .saveFailed:
+            // Never returned by `skipReason`; listed because the switch must be exhaustive.
+            skipReason = "could not be saved"
         }
     }
 
-    /// Saves the row (scale 1.0, hint 6, the row's crop as source) and returns its JSON line.
+    /// Saves the row through `GridImporter.saveRow` and returns its JSON line.
     func save(to store: PetStore) -> (saved: Bool, json: String) {
         let action = row.action
         guard let sheet, skipReason == nil else { return (false, Self.failureLine(action, skipReason ?? "")) }
         do {
-            try store.saveAction(action, source: row.source, frames: sheet.frames, excluded: excluded,
-                                 scale: 1.0, frameCountHint: PetAction.gridFrameCount)
+            try GridImporter.saveRow(row, excluded: excluded, to: store)
         } catch {
             return (false, Self.failureLine(action, message(for: error)))
         }

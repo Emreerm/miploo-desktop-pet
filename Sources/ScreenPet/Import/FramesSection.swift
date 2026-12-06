@@ -10,45 +10,13 @@ struct FramesSection: View {
             if model.hasMismatch {
                 mismatchNotice
             }
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(Array(model.thumbnails.enumerated()), id: \.offset) { index, image in
-                        FrameTile(index: index, image: image, isExcluded: model.excluded.contains(index)) {
-                            model.toggle(index)
-                        }
-                    }
-                }
-                .padding(10)
-            }
-            .scrollIndicators(.automatic)
-            .panel()
-            HStack {
-                Text(L10n.string(.importFramesHint))
-                Spacer()
-                Text(L10n.format(.importKeptCount, model.keptIndices.count, model.frames.count))
-                    .monospacedDigit()
-            }
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
+            FrameStrip(thumbnails: model.thumbnails, excluded: model.excluded, toggle: model.toggle)
         }
     }
 
     private var mismatchNotice: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "square.split.2x1")
-                .font(.system(size: 15))
-                .foregroundStyle(.orange)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.format(.importMismatch, model.detectedCount, model.action.expectedFrameCount))
-                    .font(.system(size: 12, weight: .semibold))
-                    .monospacedDigit()
-                Text(L10n.string(.importMismatchHint))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
+        MismatchNotice(found: model.detectedCount, expected: model.action.expectedFrameCount,
+                       hint: L10n.string(.importMismatchHint)) {
             Stepper(value: $model.stepperCount, in: ImportModel.frameCountRange) {
                 HStack(spacing: 6) {
                     Text(L10n.string(.importFrameCount))
@@ -62,10 +30,71 @@ struct FramesSection: View {
             .fixedSize()
             .disabled(model.isProcessing)
         }
+    }
+}
+
+/// The orange "found N, expected M" notice, with an optional control on the right.
+struct MismatchNotice<Accessory: View>: View {
+    let found: Int
+    let expected: Int
+    let hint: String
+    @ViewBuilder var accessory: () -> Accessory
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "square.split.2x1")
+                .font(.system(size: 15))
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.format(.importMismatch, found, expected))
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                Text(hint)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            accessory()
+        }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange.opacity(0.35)))
+    }
+}
+
+/// Every frame as a toggle in a scrolling panel, with the hint and the kept count under it.
+/// Shared by the single-action step and the grid step.
+struct FrameStrip: View {
+    let thumbnails: [CGImage?]
+    let excluded: Set<Int>
+    let toggle: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(Array(thumbnails.enumerated()), id: \.offset) { index, image in
+                        FrameTile(index: index, image: image, isExcluded: excluded.contains(index)) {
+                            toggle(index)
+                        }
+                    }
+                }
+                .padding(10)
+            }
+            .scrollIndicators(.automatic)
+            .panel()
+            HStack {
+                Text(L10n.string(.importFramesHint))
+                Spacer()
+                Text(L10n.format(.importKeptCount, thumbnails.count - excluded.count, thumbnails.count))
+                    .monospacedDigit()
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+        }
     }
 }
 

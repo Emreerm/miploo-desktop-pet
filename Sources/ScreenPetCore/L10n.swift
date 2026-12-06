@@ -6,6 +6,7 @@ public enum L10n {
         case importSpriteSheet
         case copyPrompt
         case copyPromptHint
+        case copyPromptGrid
         case fullPromptSuffix
         case petSize
         case sizeSmall, sizeMedium, sizeLarge
@@ -55,6 +56,24 @@ public enum L10n {
         case importSaved
         case importSavedNeedsWalk
         case importStoredSheet
+        // Grid import: one sheet, one action per row
+        case importErrorRowCount
+        case importGridFoundRows
+        case importGridRowPosition
+        case importGridEqualSplitHint
+        case importGridRowFailed
+        case importGridRowSkippedHint
+        case importStepReview
+        case importGridReviewHint
+        case importGridKept
+        case importGridWontSave
+        case importGridSaved
+        case importGridSkipped
+        case importGridReasonNoBackground
+        case importGridReasonNoFrames
+        case importGridReasonUnreadable
+        case importGridReasonTooFew
+        case importGridReasonSaveFailed
     }
 
     /// `"tr…"` selects Turkish; anything else selects English.
@@ -73,6 +92,7 @@ public enum L10n {
         case .importSpriteSheet: return "Import Sprite Sheet…"
         case .copyPrompt: return "Copy Prompt"
         case .copyPromptHint: return "Hold Option for the full prompt"
+        case .copyPromptGrid: return "All Actions (One Image)"
         case .fullPromptSuffix: return "(Full Prompt)"
         case .petSize: return "Pet Size"
         case .sizeSmall: return "Small"
@@ -106,7 +126,7 @@ public enum L10n {
         case .importStepFrames: return "Check the frames"
         case .importStepSize: return "Match the size"
         case .importDropTitle: return "Drop a sprite sheet here"
-        case .importDropSubtitle: return "A PNG from ChatGPT: the frames in one row on a magenta background."
+        case .importDropSubtitle: return "A PNG from ChatGPT on a magenta background: one action in a row, or every action in one image."
         case .importDropAccessibility: return "Sprite sheet drop area"
         case .importChooseFile: return "Choose File…"
         case .importChooseAnother: return "Choose Another…"
@@ -133,6 +153,25 @@ public enum L10n {
         case .importSaved: return "Saved. The pet now uses this animation."
         case .importSavedNeedsWalk: return "Saved. The pet appears once Walk is imported."
         case .importStoredSheet: return "Saved sheet"
+        case .importErrorRowCount:
+            return "Found %d rows. A sheet with all actions has %d rows; a single-action sheet has 1. "
+                + "Generate the sheet with All Actions (One Image) from Copy Prompt in the menu, then drop it here."
+        case .importGridFoundRows: return "%d rows found, one action per row"
+        case .importGridRowPosition: return "Row %d of %d"
+        case .importGridEqualSplitHint: return "The row was cut into equal cells. Leave out any frame that looks wrong."
+        case .importGridRowFailed: return "This row can’t be used: %@."
+        case .importGridRowSkippedHint: return "Save skips it and keeps the other actions."
+        case .importStepReview: return "Review every action"
+        case .importGridReviewHint: return "Each action is saved at the size it was drawn. Click one to check its frames."
+        case .importGridKept: return "%d frames"
+        case .importGridWontSave: return "Won’t be saved"
+        case .importGridSaved: return "Saved: %@"
+        case .importGridSkipped: return "Skipped: %@"
+        case .importGridReasonNoBackground: return "too little magenta background"
+        case .importGridReasonNoFrames: return "no frames found"
+        case .importGridReasonUnreadable: return "couldn’t be cut into frames"
+        case .importGridReasonTooFew: return "fewer than 2 frames kept"
+        case .importGridReasonSaveFailed: return "couldn’t be written"
         }
     }
 
@@ -141,6 +180,7 @@ public enum L10n {
         case .importSpriteSheet: return "Sprite Sayfası İçe Aktar…"
         case .copyPrompt: return "Prompt Kopyala"
         case .copyPromptHint: return "Tam prompt için Option tuşunu basılı tutun"
+        case .copyPromptGrid: return "Tüm Hareketler (Tek Görsel)"
         case .fullPromptSuffix: return "(Tam Prompt)"
         case .petSize: return "Pet Boyutu"
         case .sizeSmall: return "Küçük"
@@ -174,7 +214,7 @@ public enum L10n {
         case .importStepFrames: return "Kareleri kontrol edin"
         case .importStepSize: return "Boyutu eşleştirin"
         case .importDropTitle: return "Sprite sayfasını buraya bırakın"
-        case .importDropSubtitle: return "ChatGPT’den bir PNG: kareler tek sırada, macenta arka plan üzerinde."
+        case .importDropSubtitle: return "ChatGPT’den macenta arka planlı bir PNG: tek satırda bir hareket ya da tek görselde tüm hareketler."
         case .importDropAccessibility: return "Sprite sayfası bırakma alanı"
         case .importChooseFile: return "Dosya Seç…"
         case .importChooseAnother: return "Başka Dosya Seç…"
@@ -201,6 +241,25 @@ public enum L10n {
         case .importSaved: return "Kaydedildi. Pet artık bu animasyonu kullanıyor."
         case .importSavedNeedsWalk: return "Kaydedildi. Pet, Yürüme içe aktarıldığında görünecek."
         case .importStoredSheet: return "Kayıtlı sayfa"
+        case .importErrorRowCount:
+            return "%d satır bulundu. Tüm hareketleri içeren bir sayfada %d satır, tek hareketli bir sayfada 1 satır olur. "
+                + "Sayfayı menüdeki Prompt Kopyala’dan Tüm Hareketler (Tek Görsel) ile oluşturun, sonra buraya bırakın."
+        case .importGridFoundRows: return "%d satır bulundu, her satırda bir hareket"
+        case .importGridRowPosition: return "Satır %d / %d"
+        case .importGridEqualSplitHint: return "Satır eşit hücrelere bölündü. Yanlış görünen kareleri çıkarın."
+        case .importGridRowFailed: return "Bu satır kullanılamıyor: %@."
+        case .importGridRowSkippedHint: return "Kaydet bu satırı atlar, diğer hareketleri kaydeder."
+        case .importStepReview: return "Tüm hareketleri gözden geçirin"
+        case .importGridReviewHint: return "Her hareket çizildiği boyutta kaydedilir. Karelerini görmek için birine tıklayın."
+        case .importGridKept: return "%d kare"
+        case .importGridWontSave: return "Kaydedilmez"
+        case .importGridSaved: return "Kaydedildi: %@"
+        case .importGridSkipped: return "Atlandı: %@"
+        case .importGridReasonNoBackground: return "macenta arka plan çok az"
+        case .importGridReasonNoFrames: return "kare bulunamadı"
+        case .importGridReasonUnreadable: return "karelere bölünemedi"
+        case .importGridReasonTooFew: return "2’den az kare kaldı"
+        case .importGridReasonSaveFailed: return "yazılamadı"
         }
     }
 }

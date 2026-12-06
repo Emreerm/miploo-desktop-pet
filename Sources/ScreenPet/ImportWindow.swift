@@ -72,6 +72,7 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
 }
 
 /// The whole window: action picker on top, three numbered steps, Save in the footer.
+/// A grid sheet swaps steps 2 and 3 for the selected row's frames and a review of every row.
 struct ImportView: View {
     @ObservedObject var model: ImportModel
     let onChooseFile: () -> Void
@@ -80,6 +81,7 @@ struct ImportView: View {
     @State private var saveFailed = false
 
     private var hasFrames: Bool { !model.frames.isEmpty && !model.isProcessing }
+    private var activeGrid: GridImportState? { model.isProcessing ? nil : model.grid }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -91,11 +93,15 @@ struct ImportView: View {
                 StepSection(number: 1, title: L10n.string(.importStepSheet)) {
                     SheetSection(model: model, isDropTargeted: isDropTargeted, onChooseFile: onChooseFile)
                 }
-                StepSection(number: 2, title: L10n.string(.importStepFrames), isActive: hasFrames) {
-                    FramesSection(model: model)
-                }
-                StepSection(number: 3, title: L10n.string(.importStepSize), isActive: hasFrames, isLast: true) {
-                    SizeSection(model: model)
+                if let grid = activeGrid {
+                    gridSteps(grid)
+                } else {
+                    StepSection(number: 2, title: L10n.string(.importStepFrames), isActive: hasFrames) {
+                        FramesSection(model: model)
+                    }
+                    StepSection(number: 3, title: L10n.string(.importStepSize), isActive: hasFrames, isLast: true) {
+                        SizeSection(model: model)
+                    }
                 }
             }
             .padding(.horizontal, 24)
@@ -106,6 +112,19 @@ struct ImportView: View {
         .frame(width: ImportStyle.windowSize.width, height: ImportStyle.windowSize.height)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
         .onChange(of: model.frames.count) { saveFailed = false }
+        .onChange(of: model.grid == nil) { saveFailed = false }
+    }
+
+    @ViewBuilder
+    private func gridSteps(_ grid: GridImportState) -> some View {
+        StepSection(number: 2, title: L10n.string(.importStepFrames), trailing: {
+            AnyView(GridRowCaption(action: model.action, grid: grid))
+        }) {
+            GridFramesSection(model: model, grid: grid)
+        }
+        StepSection(number: 3, title: L10n.string(.importStepReview), isLast: true) {
+            GridReviewSection(model: model, grid: grid)
+        }
     }
 
     private var footer: some View {
@@ -129,6 +148,12 @@ struct ImportView: View {
     private var status: some View {
         if saveFailed {
             statusLabel(.importErrorSaveFailed, symbol: "exclamationmark.triangle.fill", color: .orange)
+        } else if let outcome = model.lastGridSave {
+            gridStatus(outcome)
+        } else if let grid = activeGrid {
+            if !grid.canSaveAny {
+                statusLabel(.importNeedTwoFrames, symbol: "exclamationmark.circle", color: .secondary)
+            }
         } else if let saved = model.lastSave {
             statusLabel(saved == .saved ? .importSaved : .importSavedNeedsWalk,
                         symbol: "checkmark.circle.fill", color: .green)
@@ -139,9 +164,33 @@ struct ImportView: View {
         }
     }
 
+    /// Two lines after a grid save: the actions saved, then the ones skipped with why.
+    private func gridStatus(_ outcome: GridSaveOutcome) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if !outcome.saved.isEmpty {
+                let names = outcome.saved.map { L10n.string($0.importTitleKey) }.joined(separator: ", ")
+                statusLabel(L10n.format(.importGridSaved, names), symbol: "checkmark.circle.fill", color: .green)
+            }
+            if !outcome.skipped.isEmpty {
+                let names = outcome.skipped.map {
+                    "\(L10n.string($0.action.importTitleKey)) (\(L10n.string($0.reason.messageKey)))"
+                }.joined(separator: ", ")
+                statusLabel(L10n.format(.importGridSkipped, names), symbol: "exclamationmark.triangle.fill",
+                            color: .orange)
+            }
+            if !model.walkIsImported {
+                statusLabel(.importNeedsWalk, symbol: "info.circle", color: .secondary)
+            }
+        }
+    }
+
     private func statusLabel(_ key: L10n.Key, symbol: String, color: Color) -> some View {
+        statusLabel(L10n.string(key), symbol: symbol, color: color)
+    }
+
+    private func statusLabel(_ text: String, symbol: String, color: Color) -> some View {
         Label {
-            Text(L10n.string(key)).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: symbol).foregroundStyle(color)
         }
@@ -165,68 +214,5 @@ struct ImportView: View {
             Task { @MainActor in model.load(url: url) }
         }
         return true
-    }
-}
-
-/// Every action as a chip. A dot marks the ones already saved.
-private struct ActionPicker: View {
-    @ObservedObject var model: ImportModel
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(L10n.string(.importActionLabel))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.trailing, 6)
-            ForEach(PetAction.displayOrder, id: \.self) { action in
-                chip(action)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func chip(_ action: PetAction) -> some View {
-        let isSelected = model.action == action
-        let isImported = model.importedActions.contains(action)
-        return Button {
-            model.action = action
-        } label: {
-            HStack(spacing: 5) {
-                Text(L10n.string(action.importTitleKey))
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                Circle()
-                    .fill(isSelected ? Color.white : ImportStyle.accent)
-                    .frame(width: 5, height: 5)
-                    .opacity(isImported ? 1 : 0)
-            }
-            .padding(.leading, 11)
-            .padding(.trailing, 8)
-            .padding(.vertical, 5)
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .background(Capsule().fill(isSelected ? ImportStyle.accent : Color.secondary.opacity(0.10)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(L10n.string(action.importTitleKey))
-        .accessibilityValue(isImported ? L10n.string(.importActionImported) : "")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-}
-
-private extension PetAction {
-    /// Walk first: it is the only required action.
-    static let displayOrder: [PetAction] = [.walk, .idle, .sit, .run, .stretch, .sleep, .fall, .petted]
-
-    var importTitleKey: L10n.Key {
-        switch self {
-        case .idle: return .actionIdle
-        case .sit: return .actionSit
-        case .walk: return .actionWalk
-        case .run: return .actionRun
-        case .stretch: return .actionStretch
-        case .sleep: return .actionSleep
-        case .fall: return .actionFall
-        case .petted: return .actionPetted
-        }
     }
 }

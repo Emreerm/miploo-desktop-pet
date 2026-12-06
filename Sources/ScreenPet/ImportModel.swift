@@ -3,6 +3,7 @@ import Foundation
 import ScreenPetCore
 
 /// State of the import window: the sheet being imported, which frames are kept, and its scale.
+/// A sheet with several rows switches to grid mode: `grid` holds every row and `action` picks the row shown.
 @MainActor
 final class ImportModel: ObservableObject {
     static let scaleRange: ClosedRange<Double> = 0.3...2.0
@@ -41,6 +42,8 @@ final class ImportModel: ObservableObject {
     @Published private(set) var walkReference: CGImage?
     @Published private(set) var walkMetrics: SpriteMetrics?
     @Published private(set) var lastSave: SaveResult?
+    @Published private(set) var grid: GridImportState?
+    @Published private(set) var lastGridSave: GridSaveOutcome?
 
     private let store: PetStore
     private var source: RGBAImage?
@@ -60,7 +63,8 @@ final class ImportModel: ObservableObject {
 
     var keptIndices: [Int] { frames.indices.filter { !excluded.contains($0) } }
     var canSave: Bool {
-        source != nil && !isProcessing && PetStore.keepsEnoughFrames(frameCount: frames.count, excluded: excluded)
+        if let grid { return !isProcessing && grid.canSaveAny }
+        return source != nil && !isProcessing && PetStore.keepsEnoughFrames(frameCount: frames.count, excluded: excluded)
     }
     var hasMismatch: Bool { !frames.isEmpty && detectedCount != action.expectedFrameCount }
     var walkIsImported: Bool { importedActions.contains(.walk) }
@@ -80,6 +84,11 @@ final class ImportModel: ObservableObject {
     // MARK: - Actions
 
     func toggle(_ index: Int) {
+        if grid != nil {
+            grid?.toggle(action, frame: index)
+            lastGridSave = nil
+            return
+        }
         guard frames.indices.contains(index) else { return }
         if excluded.contains(index) { excluded.remove(index) } else { excluded.insert(index) }
         lastSave = nil
@@ -94,27 +103,25 @@ final class ImportModel: ObservableObject {
         sourceName = url.lastPathComponent
         frameCountHint = nil
         hasPendingFile = true
-        run { () throws -> (RGBAImage, ProcessedSheet) in
-            let image: RGBAImage
-            do {
-                image = try RGBAImage(contentsOf: url)
-            } catch {
-                throw LoadFailure.unreadable
-            }
-            return (image, try SpriteSheetProcessor.process(image))
-        }
+        run { try LoadedSheet.load(url) }
     }
 
     /// Re-splits the current source after the frame count hint changes.
     func reprocess() {
-        guard let source else { return }
+        guard let source, grid == nil else { return }
         let hint = frameCountHint
-        run { () throws -> (RGBAImage, ProcessedSheet) in
-            (source, try SpriteSheetProcessor.process(source, frameCountHint: hint))
-        }
+        run { .single(source, try SpriteSheetProcessor.process(source, frameCountHint: hint)) }
     }
 
     func save() throws {
+        if let grid {
+            guard canSave else { throw ImportError.nothingToSave }
+            let outcome = grid.save(to: store)
+            if !outcome.saved.isEmpty { store.postChanged() }
+            refreshStoreState()
+            lastGridSave = outcome
+            return
+        }
         guard let source, canSave else { throw ImportError.nothingToSave }
         try store.saveAction(action, source: source, frames: frames, excluded: excluded,
                              scale: ScaleEstimator.effectiveScale(for: action, requested: scale),
@@ -127,16 +134,13 @@ final class ImportModel: ObservableObject {
 
     // MARK: - Pipeline
 
-    private enum LoadFailure: Error {
-        case unreadable
-    }
-
-    private func run(_ work: @escaping @Sendable () throws -> (RGBAImage, ProcessedSheet)) {
+    private func run(_ work: @escaping @Sendable () throws -> LoadedSheet) {
         generation += 1
         let current = generation
         isProcessing = true
         errorMessage = nil
         lastSave = nil
+        lastGridSave = nil
         Task { [weak self] in
             let result = await Task.detached(priority: .userInitiated) { Result { try work() } }.value
             guard let self, self.generation == current else { return }
@@ -145,33 +149,48 @@ final class ImportModel: ObservableObject {
         }
     }
 
-    private func apply(_ result: Result<(RGBAImage, ProcessedSheet), Error>) {
+    private func apply(_ result: Result<LoadedSheet, Error>) {
         switch result {
-        case let .success((image, sheet)):
+        case let .success(.single(image, sheet)):
+            grid = nil
             source = image
             sourceImage = image.makeCGImage()
             detectedCount = sheet.detectedCount
             frames = sheet.frames
             excluded = []
             scale = suggestedScale
+        case let .success(.grid(image, rows)):
+            // The single-action fields stay empty; grid actions are saved at 1.0 with hint 6.
+            frames = []
+            excluded = []
+            detectedCount = 0
+            frameCountHint = nil
+            scale = 1
+            source = image
+            sourceImage = image.makeCGImage()
+            grid = GridImportState(rows: rows)
         case let .failure(error):
             hasPendingFile = false
             clearSheet()
-            errorMessage = L10n.string(Self.messageKey(for: error))
+            errorMessage = Self.message(for: error)
         }
     }
 
-    private static func messageKey(for error: Error) -> L10n.Key {
+    private static func message(for error: Error) -> String {
         switch error {
-        case SpriteSheetError.noBackground: return .importErrorNoBackground
-        case SpriteSheetError.noFrames: return .importErrorNoFrames
-        default: return .importErrorUnreadable
+        case SpriteSheetError.noBackground: return L10n.string(.importErrorNoBackground)
+        case SpriteSheetError.noFrames: return L10n.string(.importErrorNoFrames)
+        case let SpriteSheetError.rowCountMismatch(found, expected):
+            return L10n.format(.importErrorRowCount, found, expected)
+        default: return L10n.string(.importErrorUnreadable)
         }
     }
 
     // MARK: - Store
 
     private func actionChanged() {
+        // In grid mode the action only picks which row is shown.
+        guard grid == nil else { return }
         lastSave = nil
         if hasPendingFile {
             scale = suggestedScale
@@ -228,6 +247,7 @@ final class ImportModel: ObservableObject {
     }
 
     private func clearSheet() {
+        grid = nil
         source = nil
         sourceImage = nil
         sourceName = nil

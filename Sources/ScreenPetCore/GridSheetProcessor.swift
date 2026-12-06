@@ -23,9 +23,13 @@ public enum GridSheetProcessor {
     public static func process(
         _ source: RGBAImage, rows: [PetAction] = PetAction.gridOrder, keying: KeyingOptions = .init()
     ) throws -> [GridRow] {
+        try process(source, keyed: ChromaKey.removeBackground(source, options: keying), rows: rows)
+    }
+
+    /// `process` for callers that already keyed `source`.
+    static func process(_ source: RGBAImage, keyed: RGBAImage, rows: [PetAction]) throws -> [GridRow] {
         precondition(!rows.isEmpty, "grid rows must name at least one action")
         precondition(Set(rows).count == rows.count, "grid rows must not repeat an action")
-        let keyed = ChromaKey.removeBackground(source, options: keying)
         try SpriteSheetProcessor.requireBackground(keyed)
 
         let occupied = FrameSlicer.occupiedRows(keyed)

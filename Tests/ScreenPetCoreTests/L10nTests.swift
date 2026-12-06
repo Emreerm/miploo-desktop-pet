@@ -31,6 +31,24 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testGridImportStringsInBothLanguages() {
+        XCTAssertEqual(L10n.string(.copyPromptGrid, language: "en-US"), "All Actions (One Image)")
+        XCTAssertEqual(L10n.string(.copyPromptGrid, language: "tr-TR"), "Tüm Hareketler (Tek Görsel)")
+        XCTAssertTrue(L10n.format(.importErrorRowCount, 7, 8, language: "en-US").hasPrefix("Found 7 rows. A sheet with all actions has 8 rows; a single-action sheet has 1."))
+        XCTAssertTrue(L10n.format(.importErrorRowCount, 7, 8, language: "tr-TR").hasPrefix("7 satır bulundu. Tüm hareketleri içeren bir sayfada 8 satır"))
+        XCTAssertEqual(L10n.format(.importGridRowPosition, 1, 8, language: "tr-TR"), "Satır 1 / 8")
+        let gridKeys: [L10n.Key] = [
+            .importGridFoundRows, .importGridRowPosition, .importGridEqualSplitHint, .importGridRowFailed,
+            .importGridRowSkippedHint, .importStepReview, .importGridReviewHint, .importGridKept,
+            .importGridWontSave, .importGridSaved, .importGridSkipped, .importGridReasonNoBackground,
+            .importGridReasonNoFrames, .importGridReasonUnreadable, .importGridReasonTooFew,
+            .importGridReasonSaveFailed,
+        ]
+        for key in gridKeys {
+            XCTAssertNotEqual(L10n.string(key, language: "en-US"), L10n.string(key, language: "tr-TR"), "\(key)")
+        }
+    }
+
     func testMismatchNoticeShowsBothCounts() {
         XCTAssertEqual(L10n.format(.importMismatch, 8, 6, language: "en-US"), "8 found, 6 expected")
         XCTAssertEqual(L10n.format(.importMismatch, 8, 6, language: "tr-TR"), "8 bulundu, 6 bekleniyordu")

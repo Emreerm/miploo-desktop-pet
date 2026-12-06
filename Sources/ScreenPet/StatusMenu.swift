@@ -5,13 +5,15 @@ import ScreenPetCore
 /// so check marks and titles reflect changes made elsewhere (the CLI, System Settings).
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
-    /// Order in Copy Prompt: walk first (the only required action), then the optional ones.
-    private static let promptOrder: [PetAction] = [.walk, .idle, .sit, .run, .stretch, .sleep, .fall, .petted]
+    /// Order in Copy Prompt: the grid sheet's row order, as in the import window. Walk, the only required
+    /// action, comes first.
+    private static let promptOrder: [PetAction] = PetAction.gridOrder
     private static let copiedFeedbackDuration: Duration = .seconds(1)
 
-    private struct PromptRequest {
-        let action: PetAction
-        let fullRequested: Bool
+    private enum PromptRequest {
+        /// The one image holding every action; that prompt is always complete.
+        case grid
+        case action(PetAction, fullRequested: Bool)
     }
 
     private let store: PetStore
@@ -58,16 +60,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let submenu = NSMenu()
         submenu.autoenablesItems = false
         let imported = importedActions()
+        let grid = item(.copyPromptGrid, action: #selector(copyPrompt(_:)))
+        grid.representedObject = PromptRequest.grid
+        submenu.addItem(grid)
+        submenu.addItem(.separator())
         for action in Self.promptOrder {
             let primary = item(action.titleKey, action: #selector(copyPrompt(_:)))
-            primary.representedObject = PromptRequest(action: action, fullRequested: false)
+            primary.representedObject = PromptRequest.action(action, fullRequested: false)
             primary.state = imported.contains(action) ? .on : .off
 
             // Shown in place of the primary item while Option is held.
             let full = NSMenuItem(title: "\(text(action.titleKey)) \(text(.fullPromptSuffix))",
                                   action: #selector(copyPrompt(_:)), keyEquivalent: "")
             full.target = self
-            full.representedObject = PromptRequest(action: action, fullRequested: true)
+            full.representedObject = PromptRequest.action(action, fullRequested: true)
             full.state = primary.state
             full.keyEquivalentModifierMask = .option
             full.isAlternate = true
@@ -119,9 +125,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func copyPrompt(_ sender: NSMenuItem) {
         guard let request = sender.representedObject as? PromptRequest else { return }
-        let fullRequested = request.fullRequested || NSEvent.modifierFlags.contains(.option)
-        let prompt = Prompts.menuPrompt(for: request.action, hasImportedActions: !importedActions().isEmpty,
-                                        fullRequested: fullRequested)
+        let prompt: String
+        switch request {
+        case .grid:
+            prompt = Prompts.grid
+        case let .action(action, fullRequested):
+            prompt = Prompts.menuPrompt(for: action, hasImportedActions: !importedActions().isEmpty,
+                                        fullRequested: fullRequested || NSEvent.modifierFlags.contains(.option))
+        }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(prompt, forType: .string)
