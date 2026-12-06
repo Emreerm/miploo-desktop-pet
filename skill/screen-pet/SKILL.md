@@ -26,7 +26,7 @@ The CLI ships inside the app. Shell variables do not persist between your comman
 | `status` | `{"actions":{"walk":{"frames":6,"excluded":[5],"scale":1.0}}}` (excluded is 1-based) |
 | `prompt --sheet` | ChatGPT prompt for the one image with all eight actions |
 | `prompt <action>` / `prompt <action> --follow-up` | Single-action prompt / short version for the same chat |
-| `import-sheet <png> --preview-dir <dir>` | Imports all eight rows. One JSON line per row: `{"action":"run","saved":true,"frames":6,"detected":6,"usedEqualSplit":false}` or `{"action":"fall","saved":false,"reason":"…"}`; `frames` is the number kept after exclusions. Writes `<dir>/<action>.png` for each saved row |
+| `import-sheet <png> --preview-dir <dir>` | Imports all eight rows. One JSON line per row: `{"action":"run","saved":true,"frames":6,"detected":6,"usedEqualSplit":false}` or `{"action":"fall","saved":false,"reason":"…"}`; `frames` is the number kept after exclusions. Then `{"action":"sleep","kept":true}` per action from an earlier import that the sheet did not replace. Writes `<dir>/<action>.png` for each saved row |
 | `import <png> --action <a> --preview <out.png> [--frames N]` | One single-row sheet: `{"action":"run","frames":8,"detected":8,"expected":8,"usedEqualSplit":false,"scale":1.0}` |
 | `exclude --action <a> --frames 2,5 [--preview <out.png>]` | Replaces the whole excluded set (1-based). `--frames ""` clears it |
 | `remove --action <a>` | Deletes an action |
@@ -79,7 +79,7 @@ This saves every usable row at once. Errors (exit 1, nothing saved):
 - `cannot read image`: wrong path or not an image. Ask for the path again.
 - `no action was saved`, after JSON lines that all say `"saved":false`: no row was usable. Tell the user the reasons and ask them to regenerate the sheet.
 
-**Read each JSON line.** `"saved":false` means that row was skipped (its `reason` says why); tell the user and repair that action in step 5. If `usedEqualSplit` is true or `detected` is not 6, ChatGPT drew a different number of frames in that row and it was cut into six equal cells, which can slice an animal in half or put parts of two animals in one frame: tell the user and check that preview especially carefully.
+**Read each JSON line.** `"saved":false` means that row was skipped (its `reason` says why); tell the user and repair that action in step 5. A `"kept":true` line names an action from an earlier import that stays in use (resized to the new walk when the walk row was saved): tell the user, and if it was drawn from another sheet, offer to repair it in step 5. If `usedEqualSplit` is true or `detected` is not 6, ChatGPT drew a different number of frames in that row and it was cut into six equal cells, which can slice an animal in half or put parts of two animals in one frame: tell the user and check that preview especially carefully.
 
 **Look at every frame.** Read the preview of every action reported `"saved":true`, `<work>/previews/<action>.png`, with your image-reading tool (skipped rows have none). Each shows the action's frames left to right on a dark background, without numbers: count from 1 on the left. Excluded frames appear dimmed. Check each frame for:
 
@@ -117,4 +117,4 @@ Single-row sheets have 8 frames for walk, run and stretch and 6 for the others (
 
 ## 6. Launch
 
-Run `open -a ScreenPet`. The paw icon appears in the menu bar and the pet walks along the bottom of the screen. If the app was already running, it has already picked up the changes. Tell the user what the pet now does: it strolls, looks around, sits, naps (stretching before and after) and sprints, depending on which actions exist; dragged up and released, it falls back down; resting the mouse on it (without clicking) pets it, except while it sleeps.
+Run `open -a ScreenPet`. The paw icon appears in the menu bar and the pet walks along the bottom of the screen. If the app was already running, it has already picked up the changes. Tell the user what the pet now does: it strolls, looks around, sits, naps (stretching before and after) and sprints, depending on which actions exist; dragged up and released, it falls back down; moving the mouse onto it and holding it still there (without clicking) pets it, except while it sleeps.

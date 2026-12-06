@@ -62,6 +62,7 @@ final class GridImporterTests: XCTestCase {
 
         XCTAssertEqual(outcome.saved, [.walk, .run])
         XCTAssertEqual(outcome.skipped, [])
+        XCTAssertEqual(outcome.kept, [])
         let manifest = try store.loadManifest()
         for (gridRow, excluded) in [(walk, [Int]()), (run, [1, 4])] {
             let action = gridRow.action
@@ -101,6 +102,7 @@ final class GridImporterTests: XCTestCase {
                                         to: store)
 
         XCTAssertEqual(outcome.saved, [])
+        XCTAssertEqual(outcome.kept, [.run])
         let entry = try XCTUnwrap(try store.loadManifest().actions["run"])
         XCTAssertEqual(entry.frameCount, 4)
         XCTAssertEqual(entry.scale, 1.3)
@@ -113,6 +115,14 @@ final class GridImporterTests: XCTestCase {
 
         XCTAssertEqual(outcome.saved, [])
         XCTAssertEqual(outcome.skipped, [GridSkip(action: .walk, reason: .saveFailed)])
+    }
+
+    func testWriteFailureIsPassedToTheCaller() throws {
+        try Data().write(to: root)
+        var failed: [PetAction] = []
+        _ = GridImporter.save([row(.walk, frames: 6, marker: 10), row(.run, frames: 6, marker: 50)], excluded: [:],
+                              to: store) { action, _ in failed.append(action) }
+        XCTAssertEqual(failed, [.walk, .run])
     }
 
     func testExclusionsForOtherActionsAreIgnored() throws {
@@ -134,6 +144,120 @@ final class GridImporterTests: XCTestCase {
                                                       to: store)) { error in
             XCTAssertEqual(error as? PetStoreError, .tooFewFrames)
         }
+    }
+
+    // MARK: - Actions left over from before
+
+    /// A frame with an opaque `width` x `height` block, so the scale estimate has content to measure.
+    private func block(width: Int, height: Int, marker: UInt8) -> RGBAImage {
+        var img = RGBAImage(width: width + 4, height: height + 4, fill: (0, 0, 0, 0))
+        for y in 2..<(2 + height) {
+            for x in 2..<(2 + width) {
+                img.setPixel(x, y, (marker, 10, 20, 255))
+            }
+        }
+        return img
+    }
+
+    private func blockFrames(width: Int, height: Int, count: Int = 6) -> [RGBAImage] {
+        (0..<count).map { block(width: width, height: height, marker: UInt8(10 + $0)) }
+    }
+
+    private func blockRow(_ action: PetAction, width: Int, height: Int) -> GridRow {
+        let frames = blockFrames(width: width, height: height)
+        let sheet = ProcessedSheet(frames: frames, detectedCount: frames.count, usedEqualSplit: false)
+        return GridRow(action: action, source: image(200), result: .success(sheet))
+    }
+
+    private func storeAction(_ action: PetAction, width: Int, height: Int, scale: Double) throws {
+        try store.saveAction(action, source: image(201), frames: blockFrames(width: width, height: height),
+                             excluded: [], scale: scale, frameCountHint: nil)
+    }
+
+    func testLeftoverActionsAreKeptAndReportedInActionOrder() throws {
+        try storeAction(.walk, width: 30, height: 20, scale: 1.0)
+        try storeAction(.sleep, width: 30, height: 10, scale: 1.3)
+        try storeAction(.run, width: 30, height: 20, scale: 0.9)
+        try storeAction(.fall, width: 20, height: 20, scale: 1.0)
+
+        let outcome = GridImporter.save([blockRow(.walk, width: 30, height: 20), blockRow(.run, width: 30, height: 20)],
+                                        excluded: [:], to: store)
+
+        XCTAssertEqual(outcome.saved, [.walk, .run])
+        XCTAssertEqual(outcome.kept, [.sleep, .fall])
+        let manifest = try store.loadManifest()
+        XCTAssertEqual(Set(manifest.actions.keys), ["walk", "run", "sleep", "fall"])
+        XCTAssertEqual(try store.loadAllFrames(.sleep), blockFrames(width: 30, height: 10))
+    }
+
+    func testSavingWalkRescalesKeptActionsAgainstTheNewWalk() throws {
+        try storeAction(.walk, width: 30, height: 20, scale: 1.0)
+        try storeAction(.sleep, width: 30, height: 10, scale: 1.1)
+        try storeAction(.fall, width: 20, height: 20, scale: 1.0)
+        let newWalk = blockRow(.walk, width: 60, height: 40)
+
+        let outcome = GridImporter.save([newWalk, blockRow(.run, width: 30, height: 20)], excluded: [:], to: store)
+
+        XCTAssertEqual(outcome.kept, [.sleep, .fall])
+        let manifest = try store.loadManifest()
+        let walkFrames = try newWalk.result.get().frames
+        XCTAssertEqual(try XCTUnwrap(manifest.actions["sleep"]).scale,
+                       ScaleEstimator.suggestedScale(for: .sleep, frames: blockFrames(width: 30, height: 10),
+                                                     walkFrames: walkFrames), accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(manifest.actions["sleep"]).scale, 40.0 / 10.0 * 0.55, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(manifest.actions["fall"]).scale, (60.0 * 40.0 / (20.0 * 20.0)).squareRoot(),
+                       accuracy: 1e-9)
+        // Rows saved with this walk keep the size they were drawn at.
+        XCTAssertEqual(manifest.actions["run"]?.scale, 1.0)
+        XCTAssertEqual(manifest.actions["walk"]?.scale, 1.0)
+    }
+
+    func testRescaleUsesTheNewWalksVisibleFrames() throws {
+        try storeAction(.sleep, width: 30, height: 10, scale: 1.0)
+        var frames = blockFrames(width: 60, height: 40)
+        frames[0] = block(width: 60, height: 80, marker: 99)
+        frames[1] = block(width: 60, height: 80, marker: 98)
+        frames[2] = block(width: 60, height: 80, marker: 97)
+        frames[3] = block(width: 60, height: 80, marker: 96)
+        let sheet = ProcessedSheet(frames: frames, detectedCount: 6, usedEqualSplit: false)
+        let walk = GridRow(action: .walk, source: image(200), result: .success(sheet))
+
+        _ = GridImporter.save([walk], excluded: [.walk: [0, 1, 2, 3]], to: store)
+
+        XCTAssertEqual(try store.loadManifest().actions["sleep"]?.scale ?? 0, 40.0 / 10.0 * 0.55, accuracy: 1e-9)
+    }
+
+    func testRowsSavedWithoutWalkAreScaledAgainstTheStoredWalk() throws {
+        try storeAction(.walk, width: 30, height: 20, scale: 1.0)
+        let failedWalk = failedRow(.walk, .noFrames)
+
+        let outcome = GridImporter.save([failedWalk, blockRow(.run, width: 60, height: 40),
+                                         blockRow(.fall, width: 60, height: 40)], excluded: [:], to: store)
+
+        XCTAssertEqual(outcome.saved, [.run, .fall])
+        XCTAssertEqual(outcome.kept, [.walk])
+        let manifest = try store.loadManifest()
+        XCTAssertEqual(try XCTUnwrap(manifest.actions["run"]).scale, 20.0 / 40.0 * 0.95, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(manifest.actions["fall"]).scale, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(try store.loadAllFrames(.walk), blockFrames(width: 30, height: 20))
+    }
+
+    func testRowsSavedWithoutAnyWalkStayAtOne() throws {
+        let outcome = GridImporter.save([blockRow(.run, width: 60, height: 40)], excluded: [:], to: store)
+        XCTAssertEqual(outcome.saved, [.run])
+        XCTAssertEqual(outcome.kept, [])
+        XCTAssertEqual(try store.loadManifest().actions["run"]?.scale, 1.0)
+    }
+
+    /// The walk row is saved first even when `--rows` puts it later, so earlier rows do not get a scale
+    /// measured against the walk that is about to be replaced.
+    func testWalkLaterInTheRowsStillSetsTheSize() throws {
+        try storeAction(.walk, width: 30, height: 20, scale: 1.0)
+        let outcome = GridImporter.save([blockRow(.run, width: 60, height: 40), blockRow(.walk, width: 60, height: 40)],
+                                        excluded: [:], to: store)
+        XCTAssertEqual(outcome.saved, [.run, .walk])
+        XCTAssertEqual(outcome.kept, [])
+        XCTAssertEqual(try store.loadManifest().actions["run"]?.scale, 1.0)
     }
 
     // MARK: - Routing a dropped sheet

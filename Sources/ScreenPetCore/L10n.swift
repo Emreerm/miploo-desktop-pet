@@ -69,6 +69,7 @@ public enum L10n {
         case importGridWontSave
         case importGridSaved
         case importGridSkipped
+        case importGridKeptFromBefore
         case importGridReasonNoBackground
         case importGridReasonNoFrames
         case importGridReasonUnreadable
@@ -167,6 +168,7 @@ public enum L10n {
         case .importGridWontSave: return "Won’t be saved"
         case .importGridSaved: return "Saved: %@"
         case .importGridSkipped: return "Skipped: %@"
+        case .importGridKeptFromBefore: return "Kept from before: %@"
         case .importGridReasonNoBackground: return "too little magenta background"
         case .importGridReasonNoFrames: return "no frames found"
         case .importGridReasonUnreadable: return "couldn’t be cut into frames"
@@ -255,6 +257,7 @@ public enum L10n {
         case .importGridWontSave: return "Kaydedilmez"
         case .importGridSaved: return "Kaydedildi: %@"
         case .importGridSkipped: return "Atlandı: %@"
+        case .importGridKeptFromBefore: return "Önceden kalan: %@"
         case .importGridReasonNoBackground: return "macenta arka plan çok az"
         case .importGridReasonNoFrames: return "kare bulunamadı"
         case .importGridReasonUnreadable: return "karelere bölünemedi"

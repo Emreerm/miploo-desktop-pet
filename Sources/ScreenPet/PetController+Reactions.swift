@@ -77,13 +77,17 @@ extension PetController {
 
     // MARK: - Petting
 
-    /// The mouse rests on the pet with no button held, or `--demo-hover` is running. Petting starts only
-    /// over visible pixels; once petted the whole window counts, so a sprite with gaps under the cursor
-    /// cannot make petting flicker. Click-through stays pixel-based.
+    /// The user brought the mouse to rest on the pet with no button held (`HoverRules`), or `--demo-hover`
+    /// is running, which stands for exactly that. Petting starts only over visible pixels; once petted the
+    /// whole window counts, so a sprite with gaps under the cursor cannot make petting flicker.
+    /// Click-through stays pixel-based.
     func isHovered(mode: BehaviorMode) -> Bool {
         if demoHoverUntil != nil { return true }
+        let cursor = NSEvent.mouseLocation
         let area = mode == .petted ? window.frame : hitRect
-        return !isDragging && NSEvent.pressedMouseButtons == 0 && area.contains(NSEvent.mouseLocation)
+        let onPet = !isDragging && NSEvent.pressedMouseButtons == 0 && area.contains(cursor)
+        return hoverRules.update(cursorX: Double(cursor.x), cursorY: Double(cursor.y), onPet: onPet,
+                                 isPetted: mode == .petted)
     }
 
     /// Ends `--demo-hover` once its time is up.

@@ -35,8 +35,8 @@ let rest = Array(arguments.dropFirst())
 
 do {
     switch command {
-    case "import": try CLI.importSheet(rest)
-    case "import-sheet": try CLI.importGrid(rest)
+    case "import": try CLI.importAction(rest)
+    case "import-sheet": try CLI.importSheet(rest)
     case "exclude": try CLI.exclude(rest)
     case "prompt": try CLI.prompt(rest)
     case "status": try CLI.status(rest)

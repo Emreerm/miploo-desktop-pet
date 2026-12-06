@@ -36,6 +36,8 @@ final class PetController {
     let demo: PetDemo
     /// Until when `--demo-hover` counts the pet as hovered.
     var demoHoverUntil: CFTimeInterval?
+    /// Tracks where the cursor came to rest, so only a cursor the user moved onto the pet starts petting.
+    var hoverRules = HoverRules()
 
     init(store: PetStore, demo: PetDemo = PetDemo()) {
         self.store = store

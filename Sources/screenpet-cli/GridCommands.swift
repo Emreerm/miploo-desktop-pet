@@ -3,9 +3,10 @@ import ScreenPetCore
 
 /// `import-sheet`: imports every action of a grid sprite sheet, one action per row.
 extension CLI {
-    /// Validates all arguments and processes the whole sheet before writing anything, then saves action
-    /// by action; an action that cannot be saved is reported as `saved:false` and the others still are.
-    static func importGrid(_ raw: [String]) throws {
+    /// Validates all arguments and processes the whole sheet before writing anything, then saves through
+    /// `GridImporter.save`: one line per row (an action that cannot be saved is `saved:false` and the others
+    /// still are), then one `{"action":…,"kept":true}` line per action stored before and not replaced.
+    static func importSheet(_ raw: [String]) throws {
         let args = try Arguments(raw, options: ["rows", "preview-dir", "root"], repeatable: ["exclude"])
         let imagePath = try args.positionals("image")[0]
         let rows = try args.value("rows").map(Parse.rowList) ?? PetAction.gridOrder
@@ -20,13 +21,18 @@ extension CLI {
         try writeGridPreviews(previewDir, plans: plans)
 
         let store = PetStore(root: args.root)
-        var savedAny = false
-        for plan in plans {
-            let saved = plan.save(to: store)
-            savedAny = savedAny || saved.saved
-            print(saved.json)
+        let excluded = Dictionary(plans.map { ($0.row.action, $0.excluded) }, uniquingKeysWith: { first, _ in first })
+        var writeErrors: [PetAction: String] = [:]
+        let outcome = GridImporter.save(gridRows, excluded: excluded, to: store) { action, error in
+            writeErrors[action] = message(for: error)
         }
-        guard savedAny else { throw CLIError("no action was saved") }
+        for plan in plans {
+            print(plan.line(saved: outcome.saved.contains(plan.row.action), writeError: writeErrors[plan.row.action]))
+        }
+        for action in outcome.kept {
+            print("{\"action\":\"\(action.rawValue)\",\"kept\":true}")
+        }
+        guard !outcome.saved.isEmpty else { throw CLIError("no action was saved") }
         store.postChanged()
     }
 
@@ -95,18 +101,15 @@ private struct GridRowPlan {
         }
     }
 
-    /// Saves the row through `GridImporter.saveRow` and returns its JSON line.
-    func save(to store: PetStore) -> (saved: Bool, json: String) {
+    /// The row's JSON line once `GridImporter.save` ran: what was kept, or why it was not saved.
+    func line(saved: Bool, writeError: String?) -> String {
         let action = row.action
-        guard let sheet, skipReason == nil else { return (false, Self.failureLine(action, skipReason ?? "")) }
-        do {
-            try GridImporter.saveRow(row, excluded: excluded, to: store)
-        } catch {
-            return (false, Self.failureLine(action, message(for: error)))
+        guard saved, let sheet else {
+            return Self.failureLine(action, skipReason ?? writeError ?? "could not be saved")
         }
         let kept = sheet.frames.count - excluded.count
-        return (true, "{\"action\":\"\(action.rawValue)\",\"saved\":true,\"frames\":\(kept),"
-            + "\"detected\":\(sheet.detectedCount),\"usedEqualSplit\":\(sheet.usedEqualSplit)}")
+        return "{\"action\":\"\(action.rawValue)\",\"saved\":true,\"frames\":\(kept),"
+            + "\"detected\":\(sheet.detectedCount),\"usedEqualSplit\":\(sheet.usedEqualSplit)}"
     }
 
     private static func failureLine(_ action: PetAction, _ reason: String) -> String {

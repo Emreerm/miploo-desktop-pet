@@ -164,7 +164,7 @@ struct ImportView: View {
         }
     }
 
-    /// Two lines after a grid save: the actions saved, then the ones skipped with why.
+    /// Lines after a grid save: the actions saved, the ones skipped with why, then the ones kept from before.
     private func gridStatus(_ outcome: GridSaveOutcome) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if !outcome.saved.isEmpty {
@@ -177,6 +177,10 @@ struct ImportView: View {
                 }.joined(separator: ", ")
                 statusLabel(L10n.format(.importGridSkipped, names), symbol: "exclamationmark.triangle.fill",
                             color: .orange)
+            }
+            if !outcome.kept.isEmpty {
+                let names = outcome.kept.map { L10n.string($0.importTitleKey) }.joined(separator: ", ")
+                statusLabel(L10n.format(.importGridKeptFromBefore, names), symbol: "info.circle", color: .secondary)
             }
             if !model.walkIsImported {
                 statusLabel(.importNeedsWalk, symbol: "info.circle", color: .secondary)

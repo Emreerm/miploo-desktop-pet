@@ -160,7 +160,7 @@ final class ImportModel: ObservableObject {
             excluded = []
             scale = suggestedScale
         case let .success(.grid(image, rows)):
-            // The single-action fields stay empty; grid actions are saved at 1.0 with hint 6.
+            // The single-action fields stay empty; `GridImporter.save` picks each row's scale (hint 6).
             frames = []
             excluded = []
             detectedCount = 0

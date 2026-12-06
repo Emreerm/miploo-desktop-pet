@@ -33,6 +33,25 @@ final class PetStoreTests: XCTestCase {
         root.appendingPathComponent(action.rawValue, isDirectory: true)
     }
 
+    func testSetScaleRewritesOnlyTheScale() throws {
+        try store.saveAction(.sleep, source: frame(1), frames: frames(4), excluded: [2], scale: 1.0, frameCountHint: 6)
+        try store.setScale(0.7, for: .sleep)
+        let entry = try XCTUnwrap(try store.loadManifest().actions["sleep"])
+        XCTAssertEqual(entry.scale, 0.7)
+        XCTAssertEqual(entry.excludedFrames, [2])
+        XCTAssertEqual(entry.frameCountHint, 6)
+        XCTAssertEqual(try store.loadAllFrames(.sleep), frames(4))
+    }
+
+    func testSetScaleKeepsWalkAtOneAndIgnoresMissingActions() throws {
+        try store.saveAction(.walk, source: frame(1), frames: frames(4), excluded: [], scale: 1.0, frameCountHint: nil)
+        try store.setScale(0.7, for: .walk)
+        try store.setScale(0.7, for: .run)
+        let manifest = try store.loadManifest()
+        XCTAssertEqual(manifest.actions["walk"]?.scale, 1.0)
+        XCTAssertNil(manifest.actions["run"])
+    }
+
     func testLoadManifestIsEmptyWhenNothingSaved() throws {
         let manifest = try store.loadManifest()
         XCTAssertTrue(manifest.actions.isEmpty)

@@ -42,11 +42,16 @@ final class L10nTests: XCTestCase {
             .importGridRowSkippedHint, .importStepReview, .importGridReviewHint, .importGridKept,
             .importGridWontSave, .importGridSaved, .importGridSkipped, .importGridReasonNoBackground,
             .importGridReasonNoFrames, .importGridReasonUnreadable, .importGridReasonTooFew,
-            .importGridReasonSaveFailed,
+            .importGridReasonSaveFailed, .importGridKeptFromBefore,
         ]
         for key in gridKeys {
             XCTAssertNotEqual(L10n.string(key, language: "en-US"), L10n.string(key, language: "tr-TR"), "\(key)")
         }
+    }
+
+    func testKeptFromBeforeInBothLanguages() {
+        XCTAssertEqual(L10n.format(.importGridKeptFromBefore, "Sleep", language: "en-US"), "Kept from before: Sleep")
+        XCTAssertEqual(L10n.format(.importGridKeptFromBefore, "Uyku", language: "tr-TR"), "Önceden kalan: Uyku")
     }
 
     func testMismatchNoticeShowsBothCounts() {

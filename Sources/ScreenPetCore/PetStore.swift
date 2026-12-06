@@ -124,6 +124,15 @@ public final class PetStore {
         try writeManifest(manifest)
     }
 
+    /// Rewrites only the stored scale of `action` (walk stays 1.0); does nothing when it was never saved.
+    public func setScale(_ scale: Double, for action: PetAction) throws {
+        var manifest = try loadManifest()
+        guard var entry = manifest.actions[action.rawValue] else { return }
+        entry.scale = ScaleEstimator.effectiveScale(for: action, requested: scale)
+        manifest.actions[action.rawValue] = entry
+        try writeManifest(manifest)
+    }
+
     /// Frames for playback, with excluded frames removed. Empty when the action was never saved.
     public func loadFrames(_ action: PetAction) throws -> [RGBAImage] {
         guard let entry = try loadManifest().actions[action.rawValue] else { return [] }

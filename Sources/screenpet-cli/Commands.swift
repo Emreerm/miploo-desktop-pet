@@ -3,7 +3,8 @@ import ScreenPetCore
 
 /// The subcommands (`import-sheet` lives in GridCommands.swift). Each validates its arguments before touching the pet folder.
 enum CLI {
-    static func importSheet(_ raw: [String]) throws {
+    /// `import`: one single-row sheet saved as one action.
+    static func importAction(_ raw: [String]) throws {
         let args = try Arguments(raw, options: ["action", "frames", "exclude", "scale", "preview", "root"])
         let imagePath = try args.positionals("image")[0]
         let action = try Parse.action(args.required("action"))
@@ -119,21 +120,26 @@ enum CLI {
 
     // MARK: - Private
 
-    /// Keys the image once for both the sheet pipeline and the row check. Not a sprite sheet is reported
-    /// first; then an image with several row bands (a grid sheet) is refused, so it is never saved as one action.
+    /// Not a sprite sheet is reported first; then an image with several row bands (a grid sheet) is refused,
+    /// so it is never saved as one action. Which images are one action is `ImportedSheet`'s rule.
     private static func process(_ source: RGBAImage, hint: Int?, path: String) throws -> ProcessedSheet {
-        let keyed = ChromaKey.removeBackground(source)
         do {
-            let sheet = try SpriteSheetProcessor.process(keyed: keyed, frameCountHint: hint)
-            let rows = FrameSlicer.detectRows(in: keyed).count
-            guard rows <= 1 else {
-                throw CLIError("'\(path)' has \(rows) rows; use import-sheet for a sheet with all actions")
+            switch try ImportedSheet.process(source, frameCountHint: hint) {
+            case .single(let sheet):
+                return sheet
+            case .grid(let rows):
+                throw multiRowError(path, rows: rows.count)
             }
-            return sheet
+        } catch SpriteSheetError.rowCountMismatch(let found, _) {
+            throw multiRowError(path, rows: found)
         } catch SpriteSheetError.noBackground {
             throw CLIError(noBackgroundMessage(path))
         } catch SpriteSheetError.noFrames {
             throw CLIError("no frames found in '\(path)'")
         }
+    }
+
+    private static func multiRowError(_ path: String, rows: Int) -> CLIError {
+        CLIError("'\(path)' has \(rows) rows; use import-sheet for a sheet with all actions")
     }
 }

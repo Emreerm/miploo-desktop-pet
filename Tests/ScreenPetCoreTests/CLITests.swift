@@ -308,6 +308,50 @@ final class CLITests: XCTestCase {
         XCTAssertEqual(manifest.actions.count, 7)
     }
 
+    private func jsonLines(_ result: Result) throws -> [[String: Any]] {
+        try result.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.map(json)
+    }
+
+    /// An action stored before and not saved by the sheet stays, is reported after the row lines, and is
+    /// re-sized against the sheet's new walk.
+    func testImportSheetReportsKeptActionsAfterTheRows() throws {
+        let single = try cli(["import", try fixturePath(), "--action", "sleep"])
+        XCTAssertEqual(single.status, 0, single.stderr)
+
+        let result = try importGrid(["--exclude", "sleep:1,2,3,4,5"])
+        let lines = try jsonLines(result)
+        XCTAssertEqual(lines.count, 9, result.stdout)
+        XCTAssertEqual(lines.prefix(8).compactMap { $0["action"] as? String }, PetAction.gridOrder.map(\.rawValue))
+        XCTAssertEqual(lines[5]["saved"] as? Bool, false)
+        XCTAssertEqual(result.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.last,
+                       "{\"action\":\"sleep\",\"kept\":true}")
+
+        let store = PetStore(root: root)
+        let entry = try XCTUnwrap(try store.loadManifest().actions["sleep"])
+        XCTAssertEqual(entry.frameCount, 8, "the single-action sleep is still the one stored")
+        let expected = ScaleEstimator.suggestedScale(for: .sleep, frames: try store.loadFrames(.sleep),
+                                                     walkFrames: try store.loadFrames(.walk))
+        XCTAssertEqual(entry.scale, expected, accuracy: 1e-9)
+    }
+
+    /// With the walk row skipped and a walk already stored, the saved rows are sized against that walk.
+    func testImportSheetWithoutWalkSizesRowsAgainstTheStoredWalk() throws {
+        _ = try importWalk()
+        let result = try importGrid(["--exclude", "walk:1,2,3,4,5"])
+        let lines = try jsonLines(result)
+        XCTAssertEqual(lines.first?["saved"] as? Bool, false)
+        XCTAssertEqual(lines.last?["action"] as? String, "walk")
+        XCTAssertEqual(lines.last?["kept"] as? Bool, true)
+
+        let store = PetStore(root: root)
+        let manifest = try store.loadManifest()
+        XCTAssertEqual(manifest.actions["walk"]?.frameCount, 8)
+        let expected = ScaleEstimator.suggestedScale(for: .run, frames: try store.loadFrames(.run),
+                                                     walkFrames: try store.loadFrames(.walk))
+        XCTAssertEqual(try XCTUnwrap(manifest.actions["run"]).scale, expected, accuracy: 1e-9)
+        XCTAssertNotEqual(expected, 1.0)
+    }
+
     func testImportSheetWritesPreviews() throws {
         let previews = tempDir.appendingPathComponent("previews/nested", isDirectory: true)
         _ = try importGrid(["--preview-dir", previews.path, "--exclude", "walk:1"])
