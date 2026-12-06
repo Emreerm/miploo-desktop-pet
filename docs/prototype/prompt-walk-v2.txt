@@ -1,0 +1,41 @@
+Using the attached photo of my pet as the character reference, create a pixel art
+sprite sheet for a desktop pet animation.
+
+CHARACTER
+- This must be a faithful portrait of this exact animal, recognizable as the same
+  individual: same breed, same fur colors and markings in the same places, same eye
+  color and eye shape, same ear shape, same face structure, same body build, same
+  tail and fur length.
+- Realistic, natural anatomy and proportions. Do NOT make it chibi, cartoonish,
+  baby-like, or simplified. No oversized head, no oversized eyes.
+- The character must look identical in every frame. Only the pose changes.
+
+STYLE
+- Highly detailed, high-end pixel art, like a 128x128 sprite from a modern indie
+  game, scaled up.
+- Crisp square pixels with visible pixel structure. No blur, no smooth painterly
+  gradients, no vector look.
+- Rich palette: 5 to 6 shades per fur color, with fine fur texture, soft volume
+  shading, and subtle highlights. Light source at the top left.
+- Detailed eyes with iris color, pupil, and a small highlight.
+- Thin dark outline in a darker tone of the fur, not pure black.
+
+ANIMATION: WALK CYCLE
+- Strict side view, the animal walks toward the RIGHT with a natural, realistic gait
+  for its species.
+- 8 frames forming one seamless loop: frame 8 flows back into frame 1.
+- Legs clearly alternate from frame to frame; the tail and head move slightly.
+
+LAYOUT
+- Wide landscape image.
+- One single horizontal row of exactly 8 frames, read left to right.
+- Every frame sits in an equal-sized invisible cell with clear empty space between
+  neighbors. Frames never touch or overlap.
+- The character is the same size in every frame, and all paws rest on the same
+  horizontal baseline.
+
+BACKGROUND
+- Solid, flat, pure magenta (#FF00FF) across the entire image.
+- Do not use magenta or pink anywhere on the character.
+- No ground, no shadow under the character, no scenery, no grid lines, no borders,
+  no frame numbers, no text, no watermark.
