@@ -106,4 +106,24 @@ final class PetStoreTests: XCTestCase {
         XCTAssertNil(manifest.actions["sleep"])
         XCTAssertNotNil(manifest.actions["walk"])
     }
+    func testSaveActionRepairsCorruptManifest() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: root.appendingPathComponent("pet.json"))
+
+        try store.saveAction(.walk, source: frame(1), frames: frames(2), excluded: [], scale: 1.0, frameCountHint: nil)
+
+        let manifest = try store.loadManifest()
+        XCTAssertEqual(Array(manifest.actions.keys), ["walk"])
+        XCTAssertEqual(manifest.actions["walk"]?.frameCount, 2)
+    }
+
+    func testRemoveActionWithCorruptManifestDeletesNothing() throws {
+        try store.saveAction(.sleep, source: frame(1), frames: frames(2), excluded: [], scale: 0.5, frameCountHint: nil)
+        try Data("not json".utf8).write(to: root.appendingPathComponent("pet.json"))
+
+        XCTAssertThrowsError(try store.removeAction(.sleep)) { error in
+            XCTAssertEqual(error as? PetStoreError, .corruptManifest)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: actionFolder(.sleep).path))
+    }
 }

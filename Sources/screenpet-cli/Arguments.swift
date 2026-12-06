@@ -1,0 +1,115 @@
+import Foundation
+import ScreenPetCore
+
+/// A user-facing failure; `message` is printed as one line on stderr.
+struct CLIError: Error {
+    let message: String
+
+    init(_ message: String) {
+        self.message = message
+    }
+}
+
+/// Hand-written parser for `positional... --option value --flag`. Unknown options are errors.
+struct Arguments {
+    private(set) var positionals: [String] = []
+    private var values: [String: String] = [:]
+    private var flags: Set<String> = []
+
+    init(_ raw: [String], options: Set<String>, flags allowedFlags: Set<String> = []) throws {
+        var index = 0
+        while index < raw.count {
+            let arg = raw[index]
+            index += 1
+            guard arg.hasPrefix("--") else {
+                positionals.append(arg)
+                continue
+            }
+            let name = String(arg.dropFirst(2))
+            if allowedFlags.contains(name) {
+                flags.insert(name)
+            } else if options.contains(name) {
+                guard index < raw.count, !raw[index].hasPrefix("--") else {
+                    throw CLIError("missing value for --\(name)")
+                }
+                guard values[name] == nil else { throw CLIError("--\(name) given more than once") }
+                values[name] = raw[index]
+                index += 1
+            } else {
+                throw CLIError("unknown option \(arg)")
+            }
+        }
+    }
+
+    func value(_ name: String) -> String? {
+        values[name]
+    }
+
+    func required(_ name: String) throws -> String {
+        guard let value = values[name] else { throw CLIError("missing required option --\(name)") }
+        return value
+    }
+
+    func flag(_ name: String) -> Bool {
+        flags.contains(name)
+    }
+
+    /// Exactly `count` positional arguments, described by `names` in the error message.
+    func positionals(_ names: String...) throws -> [String] {
+        guard positionals.count == names.count else {
+            let expected = names.isEmpty ? "no arguments" : names.map { "<\($0)>" }.joined(separator: " ")
+            throw CLIError("expected \(expected), got \(positionals.count) argument(s)")
+        }
+        return positionals
+    }
+
+    /// The pet folder: `--root` when given, otherwise the app's default location.
+    var root: URL {
+        guard let path = values["root"] else { return PetStore.defaultRoot }
+        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+    }
+}
+
+/// Validation of option values at the CLI boundary.
+enum Parse {
+    static func action(_ text: String) throws -> PetAction {
+        guard let action = PetAction(rawValue: text) else {
+            let known = PetAction.allCases.map(\.rawValue).joined(separator: ", ")
+            throw CLIError("unknown action '\(text)' (expected one of: \(known))")
+        }
+        return action
+    }
+
+    static func positiveInt(_ text: String, option: String) throws -> Int {
+        guard let value = Int(text), value >= 1 else {
+            throw CLIError("\(option) must be an integer >= 1, got '\(text)'")
+        }
+        return value
+    }
+
+    static func scale(_ text: String) throws -> Double {
+        guard let value = Double(text), value.isFinite, value > 0 else {
+            throw CLIError("--scale must be a number > 0, got '\(text)'")
+        }
+        return value
+    }
+
+    /// Parses a 1-based list like "2,7" into 0-based indices. An empty string selects nothing.
+    /// Every index must lie in 1...frameCount, and at least one frame must stay visible.
+    static func frameList(_ text: String, frameCount: Int, option: String) throws -> Set<Int> {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return [] }
+        var indices = Set<Int>()
+        for part in trimmed.components(separatedBy: ",") {
+            let item = part.trimmingCharacters(in: .whitespaces)
+            guard let number = Int(item), (1...frameCount).contains(number) else {
+                throw CLIError("\(option): '\(item)' is not a frame number between 1 and \(frameCount)")
+            }
+            indices.insert(number - 1)
+        }
+        guard indices.count < frameCount else {
+            throw CLIError("\(option) would exclude every frame; at least one must stay")
+        }
+        return indices
+    }
+}

@@ -73,9 +73,15 @@ public final class PetStore {
 
     /// Writes the action into a temporary sibling folder and swaps it in,
     /// so a failed save leaves the previous version of the action intact.
+    /// A corrupt `pet.json` is replaced by a fresh manifest, so saving again repairs the store.
     public func saveAction(_ action: PetAction, source: RGBAImage, frames: [RGBAImage],
                            excluded: Set<Int>, scale: Double, frameCountHint: Int?) throws {
-        var manifest = try loadManifest()
+        var manifest: PetManifest
+        do {
+            manifest = try loadManifest()
+        } catch PetStoreError.corruptManifest {
+            manifest = PetManifest()
+        }
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
 
         let staging = root.appendingPathComponent(".\(action.rawValue)-\(UUID().uuidString)", isDirectory: true)
@@ -120,12 +126,13 @@ public final class PetStore {
         try loadImage(action, Self.sourceName)
     }
 
+    /// Reads the manifest first, so a corrupt manifest throws before anything is deleted.
     public func removeAction(_ action: PetAction) throws {
+        var manifest = try loadManifest()
         let folder = folder(for: action)
         if fileManager.fileExists(atPath: folder.path) {
             try fileManager.removeItem(at: folder)
         }
-        var manifest = try loadManifest()
         guard manifest.actions.removeValue(forKey: action.rawValue) != nil else { return }
         try writeManifest(manifest)
     }
