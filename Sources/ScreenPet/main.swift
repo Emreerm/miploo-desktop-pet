@@ -1,0 +1,3 @@
+import ScreenPetCore
+
+print("ScreenPet")
