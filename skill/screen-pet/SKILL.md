@@ -1,11 +1,11 @@
 ---
 name: screen-pet
-description: Use when the user wants to turn a photo of their pet (cat, dog, any animal) into an animated pixel art desktop pet on macOS, mentions Screen Pet or screenpet-cli, or has a ChatGPT sprite sheet on a magenta background to import as a walking, sitting or sleeping pet.
+description: Use when the user wants to turn a photo of their pet (cat, dog, any animal) into an animated pixel art desktop pet on macOS, wants to use Screen Pet to make, import, fix or update their pet's animations, or has a ChatGPT sprite sheet on a magenta background to import as a walking, sitting, sleeping, falling or petted pet.
 ---
 
 # Screen Pet
 
-Screen Pet is a macOS 14+ menu bar app that animates a pet along the bottom of the screen. Its frames come from sprite sheets the user generates in ChatGPT: one row of pixel art frames on a magenta (#FF00FF) background, one sheet per action. You guide the user through install, the ChatGPT step, import and a frame check.
+Screen Pet is a macOS 14+ menu bar app that animates a pet along the bottom of the screen. Its frames come from a sprite sheet the user generates in ChatGPT: pixel art on a magenta (#FF00FF) background, one row per action. The main path is **one image with eight rows** (walk, run, idle, sit, stretch, sleep, fall, petted). A single-row sheet for one action is the fallback for repairing a damaged action. You guide the user through install, the ChatGPT step, import and a frame check.
 
 **Talk to the user in their language.** Commands and prompts stay as written; the ChatGPT prompts are English on purpose.
 
@@ -23,13 +23,15 @@ The CLI ships inside the app. Shell variables do not persist between your comman
 
 | Command | Output / effect |
 |---|---|
-| `status` | `{"actions":{"walk":{"frames":8,"excluded":[7],"scale":1.0}}}` (excluded is 1-based) |
-| `prompt <action>` / `prompt <action> --follow-up` | Full ChatGPT prompt / short prompt for the same chat |
-| `import <png> --action <a> --preview <out.png> [--frames N]` | `{"action":"walk","frames":8,"detected":8,"expected":8,"usedEqualSplit":false,"scale":1.0}` |
-| `exclude --action <a> --frames 2,7 [--preview <out.png>]` | Replaces the whole excluded set (1-based). `--frames ""` clears it |
+| `status` | `{"actions":{"walk":{"frames":6,"excluded":[5],"scale":1.0}}}` (excluded is 1-based) |
+| `prompt --sheet` | ChatGPT prompt for the one image with all eight actions |
+| `prompt <action>` / `prompt <action> --follow-up` | Single-action prompt / short version for the same chat |
+| `import-sheet <png> --preview-dir <dir>` | Imports all eight rows. One JSON line per row: `{"action":"run","saved":true,"frames":6,"detected":6,"usedEqualSplit":false}` or `{"action":"fall","saved":false,"reason":"…"}`; `frames` is the number kept after exclusions. Writes `<dir>/<action>.png` for each saved row |
+| `import <png> --action <a> --preview <out.png> [--frames N]` | One single-row sheet: `{"action":"run","frames":8,"detected":8,"expected":8,"usedEqualSplit":false,"scale":1.0}` |
+| `exclude --action <a> --frames 2,5 [--preview <out.png>]` | Replaces the whole excluded set (1-based). `--frames ""` clears it |
 | `remove --action <a>` | Deletes an action |
 
-Actions and expected frame counts: `walk` 8, `idle` 6, `sit` 6, `run` 8, `stretch` 8, `sleep` 6. Only `walk` is required; the pet appears as soon as walk is imported. Every command updates a running app within about a second. Errors print one line on stderr and exit 1. Do not pass `--scale` for walk: walk is always 1.0 (the CLI rejects `--scale` with walk) and other actions are scaled to match it.
+Only `walk` is required; the pet appears as soon as walk is imported, and every other action is used once it exists. Every command updates a running app within about a second. Errors print one line on stderr and exit 1. Use `import-sheet` for the one image with all actions and `import` only for a single-action image; `import` refuses a multi-row image with `'<path>' has <n> rows; use import-sheet for a sheet with all actions`. Never pass `--scale` for walk.
 
 ## 1. Install the app (only if missing)
 
@@ -52,53 +54,67 @@ curl -fL -o "<work>/ScreenPet.zip" https://github.com/Emreerm/screen-pet-skill/r
 
 ## 2. See what already exists
 
-Run `status`. Walk missing means walk is next. Otherwise ask which of the missing actions the user wants next, suggesting the order idle, sit, run, stretch, sleep.
+Run `status`. If it is empty, go to step 3. If actions exist, the user may only want to repair one (go to step 5), or start over: importing the one image replaces every action it contains, so say that and ask before step 3.
 
-## 3. Hand over the ChatGPT prompt
+## 3. Hand over the one-image prompt
 
-Run `prompt <action>`, adding `--follow-up` if **any** action is already imported (status not empty). Print the output to the user verbatim in one fenced code block so they can copy it, then tell them:
+Run `prompt --sheet`. Print the output to the user verbatim in one fenced code block so they can copy it, then tell them:
 
-1. First sheet: open a new ChatGPT chat, attach a clear side photo of the pet and paste the prompt.
-2. Later sheets: use the **same** ChatGPT chat and paste the follow-up prompt. That keeps the character consistent across actions. If the old chat is gone, use the full prompt (`prompt <action>` without `--follow-up`) with the photo in a new chat.
-3. Download the generated image at full size (not a screenshot or a thumbnail) and tell you the file path. Dragging the file into the terminal pastes its path.
+1. Open a new ChatGPT chat, attach a clear side photo of the pet and paste the prompt.
+2. Download the generated image at full size (not a screenshot or a thumbnail) and tell you the file path. Dragging the file into the terminal pastes its path.
+3. Keep that chat open: if one action comes out damaged, it is fixed in the same chat.
 
-If the user wants all six actions at once, mention that the free ChatGPT plan has a daily image limit, so it can take more than one day. One sheet at a time works best.
+One generation covers all eight actions, which matters because the free ChatGPT plan has a daily image limit.
 
-## 4. Import and check the frames
+## 4. Import and check every action
 
-Import with a preview in the work folder; this also installs the action:
+```sh
+/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli import-sheet "<path>" --preview-dir "<work>/previews"
+```
+
+This saves every usable row at once. Errors (exit 1, nothing saved):
+
+- `found <n> rows, expected 8; pass --rows to name them`: ChatGPT drew a different number of rows (merged, missing or extra). Explain that and ask the user to regenerate in the same chat. `found 1 rows` usually means a single-action sheet: import it with `import --action` (step 5). Use `--rows walk,run,…` (the actions top to bottom, comma separated) only when the user knows the sheet holds a different set of rows, such as an older sheet without some actions.
+- `has too little magenta (#FF00FF) background`: not a sprite sheet, or the background drifted. Ask the user to regenerate.
+- `cannot read image`: wrong path or not an image. Ask for the path again.
+- `no action was saved`, after JSON lines that all say `"saved":false`: no row was usable. Tell the user the reasons and ask them to regenerate the sheet.
+
+**Read each JSON line.** `"saved":false` means that row was skipped (its `reason` says why); tell the user and repair that action in step 5. If `usedEqualSplit` is true or `detected` is not 6, ChatGPT drew a different number of frames in that row and it was cut into six equal cells, which can slice an animal in half or put parts of two animals in one frame: tell the user and check that preview especially carefully.
+
+**Look at every frame.** Read the preview of every action reported `"saved":true`, `<work>/previews/<action>.png`, with your image-reading tool (skipped rows have none). Each shows the action's frames left to right on a dark background, without numbers: count from 1 on the left. Excluded frames appear dimmed. Check each frame for:
+
+- a missing, faded or semi-transparent limb, or a leg that turns pink
+- smeared or blurred pixels, or a stray line or shape that is not part of the animal
+- a body part clipped at the frame edge, or parts of two animals in one frame
+- leftover magenta or pink fringes
+- a frame that does not fit the action (fall must hang in the air with legs down, not run; petted sits with eyes closed)
+
+The previews are wide and short, so small damage is easy to miss. When a frame looks suspicious, zoom in. Get the size with `sips -g pixelWidth -g pixelHeight "<work>/previews/<action>.png"`; frames are about width / 6 wide, frame n starts near x = (n - 1) * width / 6. Run `sips -c <height> <cellWidth> --cropOffset 0 <x> "<work>/previews/<action>.png" --out "<work>/zoom.png" && sips -Z 1200 "<work>/zoom.png"` and read `<work>/zoom.png`.
+
+Report per action and frame number (for example "sit, frame 4: the front leg is faded"), propose which frames to leave out, and apply only after the user agrees, one command per action:
+
+```sh
+/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli exclude --action <action> --frames 4 --preview "<work>/previews/<action>.png"
+```
+
+`--frames` replaces the previous list, so always pass the complete set. Keep at least 2 frames in each action. If more frames of an action are bad than good, or the whole row is damaged, repair that action in step 5 instead. If everything looks clean, say so and exclude nothing. Finish with `status` and summarize what each action has.
+
+If the user prefers to check frames visually: `open -a ScreenPet --args --open-import "<path>"` opens the app's import window with the image loaded, one tab per action, where they click frames to leave them out and save. Launch arguments only reach an app that is not running yet, so quit Screen Pet from the paw menu first if it is open.
+
+## 5. Repair one action (fallback)
+
+If walk itself is badly damaged or was skipped, ask the user to regenerate the whole one-image sheet (step 3) instead: the other actions are sized relative to the sheet's walk, so a separately drawn walk can leave them mismatched.
+
+For any other action that was skipped or came out damaged, run `prompt <action> --follow-up` and print it verbatim in a code block. The user pastes it into the **same** ChatGPT chat, which keeps the character consistent, and downloads the single-row image. If that chat is gone, use `prompt <action>` (the full prompt) with the photo in a new chat. Then:
 
 ```sh
 /Applications/ScreenPet.app/Contents/MacOS/screenpet-cli import "<path>" --action <action> --preview "<work>/preview.png"
 ```
 
-- `has too little magenta (#FF00FF) background`: the file is not a sprite sheet (or the background drifted). Ask the user to regenerate with the prompt from step 3.
-- `cannot read image`: wrong path or not an image. Ask for the path again.
+If `import` says `'<path>' has <n> rows; use import-sheet for a sheet with all actions`, the repair image holds a caption or a stray band besides the row: ask the user to regenerate it. Never answer that error with `import-sheet --rows`.
 
-**Count mismatch** (`detected` differs from `expected`, so frames merged or a frame broke apart): explain this to the user, then re-import with `--frames <expected>`, which cuts the sheet into equal cells. Read the new preview. If frames are still cut through the body or hold parts of two animals, ask the user to regenerate the sheet in ChatGPT.
+Single-row sheets have 8 frames for walk, run and stretch and 6 for the others (`expected` in the output). If `detected` differs, frames merged or broke apart: explain, re-import with `--frames <expected>` to cut equal cells, and read the new preview. If frames are still cut through the body or hold parts of two animals, ask the user to regenerate. Check the frames exactly as in step 4 and exclude with the same `exclude` command, using `<work>/preview.png`. Importing an action again replaces it, so a bad sheet can always be redone.
 
-**Look at every frame.** Read `<work>/preview.png` with your image-reading tool. It shows the frames left to right, numbered from 1, each cell being image width divided by the frame count; excluded frames appear dimmed. Check each frame for:
+## 6. Launch
 
-- a missing, faded or semi-transparent limb, or a leg that turns pink
-- smeared or blurred pixels
-- a body part clipped at the cell edge
-- two animals merged into one frame
-- leftover magenta or pink fringes
-
-The preview is wide and short, so small damage is easy to miss. When a frame looks suspicious, zoom in on it. Get the size with `sips -g pixelWidth -g pixelHeight "<work>/preview.png"`; cell width is width divided by the frame count, and frame n starts at x = (n - 1) * cell width. Then run `sips -c <height> <cellWidth> --cropOffset 0 <x> "<work>/preview.png" --out "<work>/zoom.png" && sips -Z 1200 "<work>/zoom.png"` and read `<work>/zoom.png`.
-
-Report what you see per frame number (for example "frame 7: the back leg is faded and pink"), propose which frames to leave out, and apply only after the user agrees:
-
-```sh
-/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli exclude --action <action> --frames 7 --preview "<work>/preview.png"
-```
-
-`--frames` replaces the previous list, so always pass the complete set. Keep at least 2 frames in; if more frames are bad than good, suggest regenerating instead. If everything looks clean, say so and exclude nothing.
-
-If the user prefers to check frames visually themselves: `open -a ScreenPet --args --open-import "<path>"` opens the app's import window with the sheet loaded, where they click frames to leave them out. Launch arguments only reach an app that is not running yet, so quit Screen Pet from the paw menu first if it is open.
-
-## 5. Launch and continue
-
-Run `open -a ScreenPet`. The paw icon appears in the menu bar and, once walk is imported, the pet walks along the bottom of the screen. If the app was already running, it has already picked up the change.
-
-Then offer the next missing action and repeat from step 3. Importing an action again replaces it, so a bad sheet can always be redone.
+Run `open -a ScreenPet`. The paw icon appears in the menu bar and the pet walks along the bottom of the screen. If the app was already running, it has already picked up the changes. Tell the user what the pet now does: it strolls, looks around, sits, naps (stretching before and after) and sprints, depending on which actions exist; dragged up and released, it falls back down; resting the mouse on it (without clicking) pets it, except while it sleeps.
