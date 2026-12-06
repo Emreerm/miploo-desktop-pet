@@ -12,6 +12,8 @@ public enum SpriteSheetError: Error, Equatable {
     case noBackground
     /// No frame with opaque content was found.
     case noFrames
+    /// A grid sheet had a different number of row bands than actions to assign.
+    case rowCountMismatch(found: Int, expected: Int)
 }
 
 /// The whole sheet pipeline: key out the background, find frames, align them.
@@ -24,8 +26,12 @@ public enum SpriteSheetProcessor {
     public static func process(
         _ source: RGBAImage, frameCountHint: Int? = nil, keying: KeyingOptions = .init()
     ) throws -> ProcessedSheet {
-        let keyed = ChromaKey.removeBackground(source, options: keying)
-        guard backgroundShare(keyed) >= minimumBackgroundShare else { throw SpriteSheetError.noBackground }
+        try process(keyed: ChromaKey.removeBackground(source, options: keying), frameCountHint: frameCountHint)
+    }
+
+    /// The pipeline after keying, for callers that already keyed the image.
+    static func process(keyed: RGBAImage, frameCountHint: Int?) throws(SpriteSheetError) -> ProcessedSheet {
+        try requireBackground(keyed)
 
         let detected = FrameSlicer.detectFrames(in: keyed)
         let useEqualSplit = frameCountHint.map { $0 != detected.count } ?? false
@@ -33,9 +39,14 @@ public enum SpriteSheetProcessor {
             ? FrameSlicer.equalCells(in: keyed, count: frameCountHint ?? 0)
             : detected
         let frames = FrameSlicer.align(keyed, rects: rects)
-        guard !frames.isEmpty else { throw SpriteSheetError.noFrames }
+        guard !frames.isEmpty else { throw .noFrames }
 
         return ProcessedSheet(frames: frames, detectedCount: detected.count, usedEqualSplit: useEqualSplit)
+    }
+
+    /// Throws `.noBackground` unless enough of the keyed image is background for it to be a sprite sheet.
+    static func requireBackground(_ keyed: RGBAImage) throws(SpriteSheetError) {
+        guard backgroundShare(keyed) >= minimumBackgroundShare else { throw .noBackground }
     }
 
     /// Fraction of pixels that keying made fully transparent; 0 for an empty image.

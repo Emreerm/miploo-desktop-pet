@@ -5,21 +5,17 @@ public enum FrameSlicer {
     /// Full-height rectangles for each run of columns that contain an opaque pixel.
     /// Runs narrower than `minWidth` (specks, stray marks) are dropped.
     public static func detectFrames(in keyed: RGBAImage, minWidth: Int = 20) -> [PixelRect] {
-        let occupied = occupiedColumns(keyed)
-        var rects = [PixelRect]()
-        var runStart: Int?
-        for x in 0...keyed.width {
-            let filled = x < keyed.width && occupied[x]
-            if filled, runStart == nil {
-                runStart = x
-            } else if !filled, let start = runStart {
-                if x - start >= minWidth {
-                    rects.append(PixelRect(x: start, y: 0, width: x - start, height: keyed.height))
-                }
-                runStart = nil
-            }
+        runs(in: occupiedColumns(keyed), minLength: minWidth).map {
+            PixelRect(x: $0.lowerBound, y: 0, width: $0.count, height: keyed.height)
         }
-        return rects
+    }
+
+    /// Full-width rectangles for each run of pixel rows that contain an opaque pixel, top to bottom.
+    /// Runs shorter than `minHeight` (specks, stray marks) are dropped.
+    public static func detectRows(in keyed: RGBAImage, minHeight: Int = 20) -> [PixelRect] {
+        runs(in: occupiedRows(keyed), minLength: minHeight).map {
+            PixelRect(x: 0, y: $0.lowerBound, width: keyed.width, height: $0.count)
+        }
     }
 
     /// `count` full-height cells of (near) equal width covering the whole sheet.
@@ -69,6 +65,32 @@ public enum FrameSlicer {
             }
         }
         return occupied
+    }
+
+    /// For each pixel row, whether it contains an opaque pixel.
+    static func occupiedRows(_ image: RGBAImage) -> [Bool] {
+        image.pixels.withUnsafeBufferPointer { px in
+            (0..<image.height).map { y in
+                let row = y * image.width * 4
+                return (0..<image.width).contains { px[row + $0 * 4 + 3] >= opaqueThreshold }
+            }
+        }
+    }
+
+    /// Index ranges of consecutive `true` values at least `minLength` long.
+    private static func runs(in occupied: [Bool], minLength: Int) -> [Range<Int>] {
+        var result = [Range<Int>]()
+        var runStart: Int?
+        for i in 0...occupied.count {
+            let filled = i < occupied.count && occupied[i]
+            if filled, runStart == nil {
+                runStart = i
+            } else if !filled, let start = runStart {
+                if i - start >= minLength { result.append(start..<i) }
+                runStart = nil
+            }
+        }
+        return result
     }
 
     private static func place(_ content: RGBAImage, x: Int, y: Int, cellWidth: Int, cellHeight: Int) -> RGBAImage {
