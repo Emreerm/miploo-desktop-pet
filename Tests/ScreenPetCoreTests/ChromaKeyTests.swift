@@ -61,4 +61,20 @@ final class ChromaKeyTests: XCTestCase {
         let out = ChromaKey.removeBackground(img)
         assertPixel(out, 6, 6, pink)
     }
+
+    func testPinkThreePixelsFromBackgroundIsDespilled() {
+        var img = RGBAImage(width: 8, height: 1, fill: fur)
+        img.setPixel(0, 0, magenta)
+        img.setPixel(3, 0, pink)
+        let out = ChromaKey.removeBackground(img)
+        assertPixel(out, 3, 0, (218, 170, 170, 255))
+    }
+
+    func testPinkFourPixelsFromBackgroundIsUnchanged() {
+        var img = RGBAImage(width: 9, height: 1, fill: fur)
+        img.setPixel(0, 0, magenta)
+        img.setPixel(4, 0, pink)
+        let out = ChromaKey.removeBackground(img)
+        assertPixel(out, 4, 0, pink)
+    }
 }
