@@ -16,6 +16,10 @@
   <a href="#building-from-source">Build from source</a>
 </p>
 
+<p align="center">
+  <img src="assets/walk.gif" alt="A pixel art cream tabby cat walking to the right, made from a ChatGPT sprite sheet" width="257">
+</p>
+
 ---
 
 ## How it works
@@ -60,6 +64,10 @@ For the first sheet, *Copy Prompt* copies the full prompt to send with the photo
 ## Importing a sprite sheet
 
 The import window walks through three steps:
+
+<p align="center">
+  <img src="assets/import-window.png" alt="The Import Sprite Sheet window with a walk sheet loaded: the magenta sheet, its eight cut-out frames, and the size preview" width="560">
+</p>
 
 1. **Sprite sheet.** Drop the PNG on the window or choose it. Pick the action it belongs to.
 2. **Check the frames.** Screen Pet shows the frames it found next to the count it expected. Click a frame to leave it out of the animation. If frames merged or broke apart, set the frame count and the sheet is cut into equal cells instead. At least two frames must stay in.
