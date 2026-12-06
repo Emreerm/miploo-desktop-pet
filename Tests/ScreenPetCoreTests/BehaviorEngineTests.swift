@@ -119,21 +119,95 @@ final class BehaviorEngineTests: XCTestCase {
         XCTAssertEqual(stepActions(of: .nap, actions: all), [.sleep, .idle])
     }
 
-    func testWalkOnlyPetAlternatesWalkAndHeldPause() {
+    func testWalkOnlyPetMostlyWalksWithHeldPauses() {
         var e = engine([.walk])
-        var sawHeld = false
-        var sawMoving = false
-        for _ in 0..<3_600 {
+        var heldTicks = 0
+        var movingTicks = 0
+        for _ in 0..<18_000 {
             let before = e.snapshot
             e.tick(dt: 1.0 / 30.0, minX: 0, maxX: 1000)
             XCTAssertEqual(e.snapshot.action, .walk)
-            if e.snapshot.holdsFirstFrame { sawHeld = true } else { sawMoving = true }
+            XCTAssertEqual(e.snapshot.routine, .stroll)
+            if e.snapshot.holdsFirstFrame { heldTicks += 1 } else { movingTicks += 1 }
             if before.holdsFirstFrame {
                 XCTAssertEqual(e.snapshot.x, before.x)
             }
         }
-        XCTAssertTrue(sawHeld)
-        XCTAssertTrue(sawMoving)
+        XCTAssertGreaterThan(heldTicks, 0)
+        XCTAssertGreaterThan(movingTicks, heldTicks)
+    }
+
+    func testLookAroundNeedsIdleSprite() {
+        let noIdle = routinePicks([.walk, .sit, .run], count: 2_000)
+        XCTAssertFalse(noIdle.contains(.lookAround))
+        XCTAssertTrue(noIdle.contains(.rest))
+        XCTAssertTrue(noIdle.contains(.sprint))
+        XCTAssertEqual(Set(routinePicks([.walk], count: 200)), [.stroll])
+        XCTAssertTrue(routinePicks([.walk, .idle], count: 200).contains(.lookAround))
+    }
+
+    func testPauseAfterPlaceIsNotARoutine() {
+        var pickedLookAround = false
+        for seed in UInt64(0)..<200 {
+            var e = engine(PetAction.allCases, seed: seed)
+            e.begin(.stroll)
+            e.place(x: 300)
+            XCTAssertEqual(e.snapshot.routine, .stroll, "a pause reports the last real routine")
+            e.tick(dt: 1_000, minX: 0, maxX: 1000)
+            XCTAssertEqual(e.stepIndex, 0)
+            XCTAssertNotEqual(e.snapshot.routine, .stroll, "no repeat of the last real routine")
+            if e.snapshot.routine == .lookAround { pickedLookAround = true }
+        }
+        XCTAssertTrue(pickedLookAround)
+    }
+
+    func testNapInterruptedBeforeSleepDoesNotStartCooldown() {
+        var e = engine(PetAction.allCases)
+        e.begin(.nap)
+        XCTAssertEqual(e.snapshot.action, .stretch)
+        e.place(x: 200)
+        XCTAssertEqual(e.timeSinceNap, .infinity)
+
+        var petted = engine(PetAction.allCases)
+        petted.begin(.nap)
+        for _ in 0..<60 {
+            petted.setHovered(true)
+            petted.tick(dt: 0.01, minX: 0, maxX: 1000)
+        }
+        XCTAssertEqual(petted.snapshot.mode, .petted)
+        XCTAssertEqual(petted.timeSinceNap, .infinity)
+    }
+
+    func testNapInterruptedOrFinishedAfterSleepStartsCooldown() {
+        var e = engine(PetAction.allCases)
+        e.begin(.nap)
+        e.tick(dt: 1_000, minX: 0, maxX: 1000)
+        XCTAssertEqual(e.snapshot.action, .sleep)
+        e.drop(x: 200, height: 300)
+        XCTAssertEqual(e.timeSinceNap, 0)
+
+        var finished = engine(PetAction.allCases)
+        finished.begin(.nap)
+        for _ in 0..<4 {
+            finished.tick(dt: 1_000, minX: 0, maxX: 1000)
+        }
+        XCTAssertNotEqual(finished.snapshot.routine, .nap)
+        XCTAssertEqual(finished.timeSinceNap, 0)
+        finished.tick(dt: 1, minX: 0, maxX: 1000)
+        XCTAssertEqual(finished.timeSinceNap, 1, accuracy: 1e-9)
+    }
+
+    func testEmptyPlanFallsBackToStroll() {
+        var e = engine([.walk])
+        e.begin(.rest, steps: [RoutineStep(.sit, .seconds(5...5))])
+        XCTAssertEqual(e.snapshot.routine, .stroll)
+        XCTAssertEqual(e.snapshot.action, .walk)
+        XCTAssertFalse(e.snapshot.holdsFirstFrame)
+        for _ in 0..<30 {
+            e.tick(dt: 0.1, minX: 0, maxX: 1000)
+        }
+        XCTAssertEqual(e.snapshot.elapsedInAction, 3, accuracy: 1e-9)
+        XCTAssertEqual(e.stepIndex, 0)
     }
 
     /// Returns the first `count` routines started after the initial one.
