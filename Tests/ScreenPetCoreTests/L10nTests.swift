@@ -106,6 +106,57 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testPetStripStringsInBothLanguages() {
+        XCTAssertEqual(L10n.string(.petNew, language: "en-US"), "New Pet")
+        XCTAssertEqual(L10n.string(.petNew, language: "tr-TR"), "Yeni Pet")
+        XCTAssertEqual(L10n.string(.petRename, language: "en-US"), "Rename")
+        XCTAssertEqual(L10n.string(.petRename, language: "tr-TR"), "Yeniden Adlandır")
+        XCTAssertEqual(L10n.string(.petDelete, language: "en-US"), "Delete Pet…")
+        XCTAssertEqual(L10n.string(.petDelete, language: "tr-TR"), "Peti Sil…")
+        XCTAssertEqual(L10n.format(.petNewLimit, 5, language: "en-US"),
+                       "You can have up to 5 pets. Delete one to add another.")
+        XCTAssertEqual(L10n.format(.petNewLimit, 5, language: "tr-TR"),
+                       "En fazla 5 pet olabilir. Yenisini eklemek için birini silin.")
+        // Followed by the pet's name, which is truncated on its own so the words stay readable.
+        XCTAssertEqual(L10n.string(.importSaveTarget, language: "en-US"), "Saves to")
+        XCTAssertEqual(L10n.string(.importSaveTarget, language: "tr-TR"), "Kaydedilecek pet:")
+        // Name problems each have their own message.
+        let nameKeys: [L10n.Key] = [.petNameEmpty, .petNameTooLong, .petNameDuplicate]
+        XCTAssertEqual(Set(nameKeys.map { L10n.string($0, language: "en-US") }).count, 3)
+        XCTAssertEqual(Set(nameKeys.map { L10n.string($0, language: "tr-TR") }).count, 3)
+    }
+
+    func testDeleteConfirmationNamesThePetAndTheTrash() {
+        XCTAssertEqual(L10n.format(.petDeleteTitle, "Şirin", language: "en-US"), "Delete “Şirin”?")
+        XCTAssertEqual(L10n.format(.petDeleteTitle, "Şirin", language: "tr-TR"), "“Şirin” silinsin mi?")
+        XCTAssertTrue(L10n.string(.petDeleteDetail, language: "en-US").contains("Trash"))
+        XCTAssertTrue(L10n.string(.petDeleteDetail, language: "en-US").contains("put"))
+        XCTAssertTrue(L10n.string(.petDeleteDetail, language: "tr-TR").contains("Çöp Sepeti"))
+        XCTAssertTrue(L10n.string(.petDeleteDetail, language: "tr-TR").contains("geri"))
+        XCTAssertTrue(L10n.format(.petDeleteFailed, "Rex", language: "en-US").contains("Rex"))
+    }
+
+    func testDiscardConfirmationSaysWhatIsLost() {
+        XCTAssertEqual(L10n.string(.discardConfirm, language: "en-US"), "Discard Changes")
+        XCTAssertEqual(L10n.string(.discardCancel, language: "tr-TR"), "Vazgeç")
+        XCTAssertTrue(L10n.format(.discardImageDetail, "Rex", language: "en-US").contains("sprite sheet"))
+        XCTAssertTrue(L10n.format(.discardMarksDetail, "Rex", language: "en-US").contains("frames"))
+        XCTAssertTrue(L10n.format(.discardMarksDetail, "Rex", language: "tr-TR").contains("kare"))
+    }
+
+    func testPetStripKeysDifferBetweenLanguages() {
+        let keys: [L10n.Key] = [
+            .petNew, .petNewLimit, .petRename, .petNameField, .petDelete, .petDeleteTitle, .petDeleteDetail,
+            .petDeleteConfirm, .petDeleteFailed, .petHidden, .petHiddenHelp, .petRenameCancel, .petsEmpty, .discardScaleDetail, .petNoWalkHelp, .petNameEmpty, .petNameTooLong,
+            .petNameDuplicate, .petAddFailed, .petRenameFailed, .petRemovedElsewhere, .petRemovedChangesDropped,
+            .petLibraryNewer, .petLibraryLocked, .petLibraryPaused, .importSaveTarget, .importPetGone, .discardTitle,
+            .discardImageDetail, .discardMarksDetail, .discardConfirm, .discardCancel,
+        ]
+        for key in keys {
+            XCTAssertNotEqual(L10n.string(key, language: "en-US"), L10n.string(key, language: "tr-TR"), "\(key)")
+        }
+    }
+
     private func placeholders(in text: String) -> [String] {
         let regex = try? NSRegularExpression(pattern: "%(\\d\\$)?[@dlf]+")
         let range = NSRange(text.startIndex..., in: text)

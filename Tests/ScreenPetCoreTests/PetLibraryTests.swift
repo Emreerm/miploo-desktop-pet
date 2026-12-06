@@ -451,6 +451,36 @@ final class PetLibraryTests: XCTestCase {
         XCTAssertEqual(notifications, notificationsBefore)
     }
 
+    // MARK: - Writing into a pet
+
+    func testWritingRunsOnTheListedPetsStore() throws {
+        let library = makeLibrary()
+        let pet = try library.addPet(named: "Kedi")
+        let written = try library.writing(to: pet.id) { store -> Bool in
+            try store.saveAction(.sit, source: RGBAImage(width: 2, height: 2, fill: (0, 0, 0, 255)),
+                                 frames: [RGBAImage(width: 2, height: 2, fill: (1, 0, 0, 255)),
+                                          RGBAImage(width: 2, height: 2, fill: (2, 0, 0, 255))],
+                                 excluded: [], scale: 1, frameCountHint: nil)
+            return true
+        }
+        XCTAssertTrue(written)
+        XCTAssertEqual(Array(try library.store(for: pet.id).loadManifest().actions.keys), ["sit"])
+        XCTAssertEqual(try library.pets(), [pet])
+    }
+
+    func testWritingIntoARemovedPetWritesNothing() throws {
+        let library = makeLibrary()
+        let kedi = try library.addPet(named: "Kedi")
+        let kopek = try library.addPet(named: "Köpek")
+        try library.remove(kedi.id)
+
+        XCTAssertThrowsError(try library.writing(to: kedi.id) { _ in XCTFail("must not run") }) { error in
+            XCTAssertEqual(error as? PetLibraryError, .unknownPet(kedi.id))
+        }
+        XCTAssertFalse(fileManager.fileExists(atPath: petFolder(kedi.id).path))
+        XCTAssertEqual(try library.pets(), [kopek])
+    }
+
     // MARK: - Concurrency
 
     func testConcurrentInstancesLoseNothingAndMigrateOnce() throws {

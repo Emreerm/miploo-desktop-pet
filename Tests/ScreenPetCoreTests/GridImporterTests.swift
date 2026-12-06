@@ -55,6 +55,20 @@ final class GridImporterTests: XCTestCase {
 
     // MARK: - save
 
+    func testPreparedRowsSaveTheSameAndSkipRowsThatCannotBeSaved() throws {
+        let walk = row(.walk, frames: 6, marker: 10)
+        let run = row(.run, frames: 6, marker: 50)
+        let fall = failedRow(.fall, .noFrames)
+        let excluded: [PetAction: Set<Int>] = [.run: [1, 4]]
+        let prepared = GridImporter.prepare([walk, run, fall], excluded: excluded, store: store)
+        XCTAssertEqual(Set(prepared.encoded.keys), [.walk, .run])
+
+        let outcome = GridImporter.save([walk, run, fall], excluded: excluded, to: store, prepared: prepared)
+        XCTAssertEqual(outcome.saved, [.walk, .run])
+        XCTAssertEqual(try store.loadAllFrames(.run), try XCTUnwrap(try? run.result.get()).frames)
+        XCTAssertEqual(try store.loadManifest().actions["run"]?.excludedFrames, [1, 4])
+    }
+
     func testSaveStoresEachRowLikeTheCLI() throws {
         let walk = row(.walk, frames: 6, marker: 10)
         let run = row(.run, frames: 6, marker: 50)
@@ -210,6 +224,20 @@ final class GridImporterTests: XCTestCase {
         // Rows saved with this walk keep the size they were drawn at.
         XCTAssertEqual(manifest.actions["run"]?.scale, 1.0)
         XCTAssertEqual(manifest.actions["walk"]?.scale, 1.0)
+    }
+
+    func testPreparedSaveRescalesKeptActionsTheSameWithoutDecodingUnderTheLock() throws {
+        try storeAction(.walk, width: 30, height: 20, scale: 1.0)
+        try storeAction(.sleep, width: 30, height: 10, scale: 1.1)
+        let newWalk = blockRow(.walk, width: 60, height: 40)
+        let prepared = GridImporter.prepare([newWalk], excluded: [:], store: store)
+        // The stored frames are gone by the time the save runs: the scale must come from `prepare`.
+        try FileManager.default.removeItem(at: root.appendingPathComponent("sleep/frame-00.png"))
+
+        let outcome = GridImporter.save([newWalk], excluded: [:], to: store, prepared: prepared)
+
+        XCTAssertEqual(outcome.kept, [.sleep])
+        XCTAssertEqual(try store.loadManifest().actions["sleep"]?.scale ?? 0, 40.0 / 10.0 * 0.55, accuracy: 1e-9)
     }
 
     func testRescaleUsesTheNewWalksVisibleFrames() throws {

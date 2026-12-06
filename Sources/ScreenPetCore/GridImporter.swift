@@ -49,10 +49,42 @@ public enum GridImporter {
     /// Saves one row at `scale` with hint `PetAction.gridFrameCount` and the row crop as source.
     /// Throws the row's `SpriteSheetError` when it failed, `PetStoreError.tooFewFrames` when fewer than
     /// `PetStore.minimumKeptFrames` stay visible, or the store's error when writing fails.
-    public static func saveRow(_ row: GridRow, excluded: Set<Int>, scale: Double = 1.0, to store: PetStore) throws {
+    /// With `encoded`, the row's PNG bytes were made beforehand (`encode`) and are only written here.
+    public static func saveRow(_ row: GridRow, excluded: Set<Int>, scale: Double = 1.0, to store: PetStore,
+                               encoded: PetStore.EncodedFrames? = nil) throws {
         let sheet = try row.result.get()
-        try store.saveAction(row.action, source: row.source, frames: sheet.frames, excluded: excluded,
-                             scale: scale, frameCountHint: PetAction.gridFrameCount)
+        if let encoded {
+            try store.saveAction(row.action, encoded: encoded, excluded: excluded, scale: scale,
+                                 frameCountHint: PetAction.gridFrameCount)
+        } else {
+            try store.saveAction(row.action, source: row.source, frames: sheet.frames, excluded: excluded,
+                                 scale: scale, frameCountHint: PetAction.gridFrameCount)
+        }
+    }
+
+    /// The slow parts of `save`, done ahead so they run before a lock is taken: every row's PNG bytes, the
+    /// stored walk, and the re-estimated scale of each stored action against the new walk. A row that fails to
+    /// encode is left out (`save` encodes it itself); an action stored after this ran is estimated by `save`.
+    public static func prepare(_ rows: [GridRow], excluded: [PetAction: Set<Int>],
+                               store: PetStore) -> GridSavePreparation {
+        var encoded: [PetAction: PetStore.EncodedFrames] = [:]
+        let saveable = rows.filter { skipReason(for: $0, excluded: excluded[$0.action] ?? []) == nil }
+        for row in saveable {
+            guard case .success(let sheet) = row.result,
+                  let frames = try? PetStore.encode(source: row.source, frames: sheet.frames) else { continue }
+            encoded[row.action] = frames
+        }
+        var keptScales: [PetAction: Double] = [:]
+        if let walkRow = saveable.first(where: { $0.action == .walk }) {
+            let newWalk = visibleFrames(walkRow, excluded: excluded[.walk] ?? [])
+            let saving = Set(saveable.map(\.action))
+            for action in storedActions(in: store) where action != .walk && !saving.contains(action) {
+                guard let frames = nonEmpty(try? store.loadFrames(action)) else { continue }
+                keptScales[action] = ScaleEstimator.suggestedScale(for: action, frames: frames, walkFrames: newWalk)
+            }
+        }
+        return GridSavePreparation(encoded: encoded, storedWalk: nonEmpty(try? store.loadFrames(.walk)),
+                                   keptScales: keptScales)
     }
 
     /// Saves every row that can be saved, walk first. Actions stored before and not saved now are kept, never
@@ -63,10 +95,14 @@ public enum GridImporter {
     /// - no walk at all: 1.0.
     /// `onSaveError` gets each write error (the row is also reported as `.saveFailed`).
     /// Does not post the change notification: the caller posts it once when anything was saved.
+    /// `prepared` (from `prepare`) supplies the encoded rows, the stored walk and the kept actions' new scales,
+    /// so only cheap reads and the writes happen here.
     public static func save(_ rows: [GridRow], excluded: [PetAction: Set<Int>], to store: PetStore,
+                            prepared: GridSavePreparation? = nil,
                             onSaveError: (PetAction, Error) -> Void = { _, _ in }) -> GridSaveOutcome {
         let storedBefore = storedActions(in: store)
-        let storedWalk = nonEmpty(try? store.loadFrames(.walk))
+        let storedWalk = prepared.map(\.storedWalk) ?? nonEmpty(try? store.loadFrames(.walk))
+        let encoded = prepared?.encoded ?? [:]
         var saved: Set<PetAction> = []
         var skipReasons: [PetAction: GridSkipReason] = [:]
         var newWalk: [RGBAImage]?
@@ -84,7 +120,7 @@ public enum GridImporter {
                 ScaleEstimator.suggestedScale(for: row.action, frames: visible, walkFrames: $0)
             } ?? 1.0
             do {
-                try saveRow(row, excluded: rowExcluded, scale: scale, to: store)
+                try saveRow(row, excluded: rowExcluded, scale: scale, to: store, encoded: encoded[row.action])
                 saved.insert(row.action)
                 if row.action == .walk { newWalk = visible }
             } catch {
@@ -95,7 +131,7 @@ public enum GridImporter {
 
         let kept = PetAction.allCases.filter { storedBefore.contains($0) && !saved.contains($0) }
         if let newWalk {
-            rescale(kept, against: newWalk, in: store)
+            rescale(kept, against: newWalk, in: store, known: prepared?.keptScales ?? [:])
         }
         return GridSaveOutcome(
             saved: rows.map(\.action).filter { saved.contains($0) },
@@ -117,9 +153,15 @@ public enum GridImporter {
         return sheet.frames.enumerated().filter { !excluded.contains($0.offset) }.map(\.element)
     }
 
-    /// Re-estimates each kept action against `walk`. An action whose frames cannot be read keeps its scale.
-    private static func rescale(_ actions: [PetAction], against walk: [RGBAImage], in store: PetStore) {
+    /// Re-estimates each kept action against `walk`, using `known` scales worked out beforehand.
+    /// An action whose frames cannot be read keeps its scale.
+    private static func rescale(_ actions: [PetAction], against walk: [RGBAImage], in store: PetStore,
+                                known: [PetAction: Double]) {
         for action in actions where action != .walk {
+            if let scale = known[action] {
+                try? store.setScale(scale, for: action)
+                continue
+            }
             guard let frames = nonEmpty(try? store.loadFrames(action)) else { continue }
             let scale = ScaleEstimator.suggestedScale(for: action, frames: frames, walkFrames: walk)
             try? store.setScale(scale, for: action)
@@ -130,6 +172,13 @@ public enum GridImporter {
         guard let frames, !frames.isEmpty else { return nil }
         return frames
     }
+}
+
+/// What `GridImporter.prepare` worked out ahead of a save.
+public struct GridSavePreparation: Sendable {
+    public let encoded: [PetAction: PetStore.EncodedFrames]
+    let storedWalk: [RGBAImage]?
+    let keptScales: [PetAction: Double]
 }
 
 /// A dropped sprite sheet, routed by its number of row bands: one band is a single action,

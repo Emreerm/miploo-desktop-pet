@@ -149,6 +149,16 @@ public final class PetLibrary {
         }
     }
 
+    /// Runs `body` on the pet's store while holding the library lock, right after checking that the index still
+    /// lists the pet. When it does not (removed by another window, the menu or the command line), throws
+    /// `unknownPet` and runs nothing, so a save never recreates a removed pet or lands in another one.
+    public func writing<T>(to id: String, _ body: (PetStore) throws -> T) throws -> T {
+        try withLockedIndex { records -> T in
+            _ = try position(of: id, in: records)
+            return try body(store(for: id))
+        }.value
+    }
+
     // MARK: - Layout
 
     private static let indexName = "pets.json"

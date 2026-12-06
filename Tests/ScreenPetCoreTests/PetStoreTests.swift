@@ -52,6 +52,26 @@ final class PetStoreTests: XCTestCase {
         XCTAssertNil(manifest.actions["run"])
     }
 
+    func testFirstFrameIsTheFirstOneKept() throws {
+        XCTAssertNil(try store.loadFirstFrame(.walk))
+        try store.saveAction(.walk, source: frame(1), frames: frames(4), excluded: [0, 1], scale: 1.0, frameCountHint: nil)
+        XCTAssertEqual(try store.loadFirstFrame(.walk)?.pixel(0, 0).r, 102)
+    }
+
+    func testEncodedSaveMatchesADirectSave() throws {
+        let encoded = try PetStore.encode(source: frame(1), frames: frames(3))
+        XCTAssertEqual(encoded.frameCount, 3)
+        try store.saveAction(.sit, encoded: encoded, excluded: [1], scale: 0.7, frameCountHint: 4)
+        XCTAssertEqual(try store.loadAllFrames(.sit), frames(3))
+        XCTAssertEqual(try store.loadSource(.sit), frame(1))
+        let entry = try XCTUnwrap(try store.loadManifest().actions["sit"])
+        XCTAssertEqual(entry.excludedFrames, [1])
+        XCTAssertEqual(entry.frameCountHint, 4)
+        XCTAssertEqual(entry.scale, 0.7, accuracy: 0.0001)
+        XCTAssertThrowsError(try store.saveAction(.run, encoded: encoded, excluded: [0, 1], scale: 1,
+                                                  frameCountHint: nil))
+    }
+
     func testLoadManifestIsEmptyWhenNothingSaved() throws {
         let manifest = try store.loadManifest()
         XCTAssertTrue(manifest.actions.isEmpty)

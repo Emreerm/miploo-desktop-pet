@@ -1,7 +1,7 @@
 import Foundation
 
 /// Why a pet name cannot be used.
-public enum PetNameProblem: Equatable {
+public enum PetNameProblem: Equatable, Sendable {
     case empty
     case tooLong(max: Int)
     /// Another pet already has this name, ignoring case.

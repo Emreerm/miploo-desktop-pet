@@ -6,6 +6,8 @@ import SwiftUI
 /// The chips wrap to a second line rather than truncate when a language needs more room.
 struct ActionPicker: View {
     @ObservedObject var model: ImportModel
+    /// Shows `action`; the window decides whether to ask first.
+    let onSelect: (PetAction) -> Void
 
     var body: some View {
         ChipFlow(spacing: 5, lineSpacing: 6) {
@@ -24,7 +26,7 @@ struct ActionPicker: View {
         let isSelected = model.action == action
         let marker = marker(for: action)
         return Button {
-            model.action = action
+            onSelect(action)
         } label: {
             HStack(spacing: 5) {
                 Text(L10n.string(action.importTitleKey))

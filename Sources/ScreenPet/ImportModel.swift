@@ -45,7 +45,11 @@ final class ImportModel: ObservableObject {
     @Published private(set) var grid: GridImportState?
     @Published private(set) var lastGridSave: GridSaveOutcome?
 
+    /// Runs a write into the pet's store once the library confirms the pet still exists; throws when it does not.
+    typealias GuardedWrite = (_ write: () throws -> Void) throws -> Void
+
     private let store: PetStore
+    private let guardedWrite: GuardedWrite
     private var source: RGBAImage?
     private var walkFrames: [RGBAImage]?
     /// True when the frames came from a file dropped in this window rather than from the store.
@@ -54,9 +58,17 @@ final class ImportModel: ObservableObject {
     private var sheetOrigin: FrameCountNotice.Origin = .fresh
     /// Bumped on every load, so a slow pipeline run cannot overwrite a newer one.
     private var generation = 0
+    /// The sheet on screen came from a file or a re-split and has not been saved since.
+    private var sheetIsUnsaved = false
+    /// Frames left out as last stored or saved, per action, for `unsavedChanges`.
+    private var savedMarks: [PetAction: Set<Int>] = [:]
+    /// The effective scale as last stored or saved for the action shown; nil when nothing stored is shown.
+    private var savedScale: Double?
 
-    init(store: PetStore) {
+    /// `guardedWrite` wraps every save; the window passes the library's check that the pet still exists.
+    init(store: PetStore, guardedWrite: @escaping GuardedWrite = { try $0() }) {
         self.store = store
+        self.guardedWrite = guardedWrite
         refreshStoreState()
         showStoredAction()
     }
@@ -72,6 +84,27 @@ final class ImportModel: ObservableObject {
         !frames.isEmpty && FrameCountNotice.shows(for: action, detected: detectedCount, origin: sheetOrigin)
     }
     var walkIsImported: Bool { importedActions.contains(.walk) }
+
+    /// What dropping the window's current work would lose; the rule lives in `UnsavedChanges`.
+    var unsavedChanges: UnsavedChanges {
+        if let grid {
+            return UnsavedChanges(hasFreshImage: sheetIsUnsaved || isProcessing, marks: grid.allExcluded,
+                                  savedMarks: savedMarks)
+        }
+        return UnsavedChanges(hasFreshImage: sheetIsUnsaved || isProcessing,
+                              marks: source == nil ? [:] : [action: excluded], savedMarks: savedMarks,
+                              scale: source == nil ? nil : ScaleEstimator.effectiveScale(for: action, requested: scale),
+                              savedScale: savedScale)
+    }
+
+    /// Whether picking another action tab would replace what is on screen and lose unsaved work.
+    /// A file loaded in this window and a grid sheet stay on screen across tabs.
+    var showingAnotherActionNeedsConfirmation: Bool {
+        unsavedChanges.needsConfirmationToShowAnotherAction(keepsSheet: grid != nil || hasPendingFile)
+    }
+
+    /// Step 1 shows the large drop zone (empty, working or failed) instead of the loaded sheet row.
+    var showsDropZone: Bool { sourceImage == nil || isProcessing }
     var suggestedScale: Double { Self.clampScale(ScaleEstimator.suggestedScale(for: action, frames: frames, walkFrames: walkFrames)) }
 
     /// The count the frame stepper shows: the hint when set, otherwise what was detected.
@@ -122,18 +155,33 @@ final class ImportModel: ObservableObject {
     func save() throws {
         if let grid {
             guard canSave else { throw ImportError.nothingToSave }
-            let outcome = grid.save(to: store)
-            if !outcome.saved.isEmpty { store.postChanged() }
+            // Encoding is the slow part; it runs before the library lock is taken.
+            let prepared = grid.prepare(for: store)
+            var outcome: GridSaveOutcome?
+            try guardedWrite { outcome = grid.save(to: store, prepared: prepared) }
+            guard let outcome else { throw ImportError.nothingToSave }
+            if !outcome.saved.isEmpty {
+                store.postChanged()
+                sheetIsUnsaved = false
+                savedMarks = grid.allExcluded
+            }
             refreshStoreState()
             lastGridSave = outcome
             return
         }
         guard let source, canSave else { throw ImportError.nothingToSave }
-        try store.saveAction(action, source: source, frames: frames, excluded: excluded,
-                             scale: ScaleEstimator.effectiveScale(for: action, requested: scale),
-                             frameCountHint: frameCountHint)
+        let (store, action, frames, excluded, hint) = (store, self.action, self.frames, self.excluded, frameCountHint)
+        let scale = ScaleEstimator.effectiveScale(for: action, requested: self.scale)
+        // Encoding is the slow part; it runs before the library lock is taken.
+        let encoded = try PetStore.encode(source: source, frames: frames)
+        try guardedWrite {
+            try store.saveAction(action, encoded: encoded, excluded: excluded, scale: scale, frameCountHint: hint)
+        }
         store.postChanged()
         hasPendingFile = false
+        sheetIsUnsaved = false
+        savedMarks = [action: excluded]
+        savedScale = scale
         refreshStoreState()
         lastSave = walkIsImported ? .saved : .savedNeedsWalk
     }
@@ -158,6 +206,7 @@ final class ImportModel: ObservableObject {
     private func apply(_ result: Result<LoadedSheet, Error>) {
         switch result {
         case let .success(.single(image, sheet)):
+            sheetIsUnsaved = true
             grid = nil
             source = image
             sourceImage = image.makeCGImage()
@@ -175,6 +224,9 @@ final class ImportModel: ObservableObject {
             source = image
             sourceImage = image.makeCGImage()
             grid = GridImportState(rows: rows)
+            sheetIsUnsaved = true
+            savedMarks = [:]
+            savedScale = nil
         case let .failure(error):
             hasPendingFile = false
             clearSheet()
@@ -227,6 +279,7 @@ final class ImportModel: ObservableObject {
             return
         }
         source = storedSource
+        sheetIsUnsaved = false
         sourceImage = storedSource.makeCGImage()
         sourceName = L10n.string(.importStoredSheet)
         frameCountHint = entry.frameCountHint
@@ -238,8 +291,10 @@ final class ImportModel: ObservableObject {
         }
         frames = stored
         excluded = Set(entry.excludedFrames.filter { stored.indices.contains($0) })
+        savedMarks = [action: excluded]
         let storedScale = entry.scale.isFinite ? Self.clampScale(entry.scale) : suggestedScale
         scale = ScaleEstimator.effectiveScale(for: action, requested: storedScale)
+        savedScale = scale
     }
 
     private func refreshDetectedCount(of image: RGBAImage) {
@@ -255,6 +310,9 @@ final class ImportModel: ObservableObject {
 
     private func clearSheet() {
         grid = nil
+        sheetIsUnsaved = false
+        savedMarks = [:]
+        savedScale = nil
         sheetOrigin = .fresh
         source = nil
         sourceImage = nil

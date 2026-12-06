@@ -71,6 +71,9 @@ struct GridImportState {
         excluded[action] ?? []
     }
 
+    /// Every row's left-out frames, for `UnsavedChanges`.
+    var allExcluded: [PetAction: Set<Int>] { excluded }
+
     func keptCount(_ action: PetAction) -> Int {
         (sheet(action)?.frames.count ?? 0) - excluded(action).count
     }
@@ -101,8 +104,13 @@ struct GridImportState {
         excluded[action] = set
     }
 
-    func save(to store: PetStore) -> GridSaveOutcome {
-        GridImporter.save(rows, excluded: excluded, to: store)
+    /// The slow part of Save (encoding, scale estimates); done before the library lock is taken.
+    func prepare(for store: PetStore) -> GridSavePreparation {
+        GridImporter.prepare(rows, excluded: excluded, store: store)
+    }
+
+    func save(to store: PetStore, prepared: GridSavePreparation) -> GridSaveOutcome {
+        GridImporter.save(rows, excluded: excluded, to: store, prepared: prepared)
     }
 }
 

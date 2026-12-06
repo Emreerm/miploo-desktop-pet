@@ -99,6 +99,22 @@ public struct RGBAImage: Equatable, Sendable {
         }
     }
 
+    /// The image as PNG bytes, for writing later (for example once a lock is held).
+    public func pngData() throws -> Data {
+        let data = NSMutableData()
+        guard
+            let cgImage = makeCGImage(),
+            let destination = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil)
+        else {
+            throw ImageError.unwritable("PNG data")
+        }
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            throw ImageError.unwritable("PNG data")
+        }
+        return data as Data
+    }
+
     public func pixel(_ x: Int, _ y: Int) -> (r: UInt8, g: UInt8, b: UInt8, a: UInt8) {
         let i = offset(x, y)
         return (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3])

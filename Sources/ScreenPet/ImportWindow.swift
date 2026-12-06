@@ -1,58 +1,126 @@
 import AppKit
-import os
+import Combine
 import ScreenPetCore
 import SwiftUI
-import UniformTypeIdentifiers
+
+/// Launch-argument requests for verification without a mouse; each runs once when the window first opens.
+struct ImportLaunchRequests {
+    var petName: String?
+    var rename = false
+    var renameText: String?
+    var confirmDelete = false
+    var confirmDiscard = false
+}
 
 /// Owns the single import window. Opening it again brings the same window forward;
 /// closing it only hides it, so the accessory app keeps running.
+///
+/// The window works on the pet selected in its strip: its `ImportModel` is rebuilt whenever the selection
+/// changes, and every save is checked under the library lock against that pet still existing. Anything that
+/// would drop unsaved work (another pet or action tab, a new pet, another file, closing, quitting) goes through
+/// `whenConfirmed`. An open rename is ended first by the Core rule (`RenameSession`) before selecting, adding,
+/// deleting, closing or quitting; an invalid name stops the request.
 @MainActor
 final class ImportWindowController: NSObject, NSWindowDelegate {
-    /// The pet the window imports into, asked for each time the window is created.
-    private let resolveStore: () throws -> PetStore
+    private let library: PetLibrary
+    private var requests: ImportLaunchRequests
     private var window: NSWindow?
+    private var pets: PetLibraryModel?
     private var model: ImportModel?
+    private var hosting: NSHostingController<ImportWindowContent>?
+    private var selectionObserver: AnyCancellable?
+    private var contentHeight: CGFloat = ImportStyle.windowSize.height
     private let appearanceOverride: NSAppearance?
-    private let logger = Logger(subsystem: "com.emreerim.ScreenPet", category: "import")
+    /// A confirmation sheet is up: drops and other requests are ignored until it closes.
+    private var isConfirming = false
+    private var closeConfirmed = false
 
-    init(resolveStore: @escaping () throws -> PetStore, appearanceOverride: NSAppearance? = nil) {
-        self.resolveStore = resolveStore
+    init(library: PetLibrary, requests: ImportLaunchRequests = ImportLaunchRequests(),
+         appearanceOverride: NSAppearance? = nil) {
+        self.library = library
+        self.requests = requests
         self.appearanceOverride = appearanceOverride
     }
 
     func show(loading url: URL? = nil) {
-        guard let window = self.window ?? makeWindow() else { return }
+        let isNew = window == nil
+        let window = self.window ?? makeWindow()
         NSApp.activate()
         if !window.isVisible {
             window.center()
         }
         window.makeKeyAndOrderFront(nil)
         if let url {
-            model?.load(url: url)
+            whenConfirmed { [weak self] in self?.model?.load(url: url) }
         }
+        if isNew {
+            runLaunchRequests()
+        }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if closeConfirmed { return true }
+        guard !isConfirming, pets?.endRename(before: .closeWindow) ?? true else { return false }
+        if !(model?.unsavedChanges.needsConfirmation ?? false) { return true }
+        whenConfirmed(boundToPet: false) { [weak self] in
+            self?.closeConfirmed = true
+            self?.window?.close()
+        }
+        return false
+    }
+
+    /// Quitting with unsaved work in the window asks the same question; `reply` gets the answer later.
+    /// No question when the window is closed or nothing is unsaved. An invalid open name cancels the quit.
+    func terminationReply(_ reply: @escaping (Bool) -> Void) -> NSApplication.TerminateReply {
+        guard let window else { return .terminateNow }
+        let bringForward = {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+        }
+        guard !isConfirming, pets?.endRename(before: .closeWindow) ?? true else {
+            bringForward()
+            return .terminateCancel
+        }
+        guard model?.unsavedChanges.needsConfirmation ?? false else { return .terminateNow }
+        bringForward()
+        whenConfirmed(boundToPet: false, cancelled: { reply(false) }) { reply(true) }
+        return .terminateLater
     }
 
     func windowWillClose(_ notification: Notification) {
         // A fresh model next time, so the window reopens on what is saved, not a half-finished import.
+        pets?.stop()
+        selectionObserver = nil
         window = nil
+        pets = nil
         model = nil
+        hosting = nil
+        closeConfirmed = false
+        isConfirming = false
     }
 
-    /// `nil` when the pet library cannot be read; the user is told so and nothing opens.
-    private func makeWindow() -> NSWindow? {
-        let store: PetStore
-        do {
-            store = try resolveStore()
-        } catch {
-            logger.error("Could not open the import window: \(String(describing: error), privacy: .public)")
-            NSApp.activate()
-            let alert = NSAlert()
-            alert.messageText = L10n.string(.petLibraryUnreadable)
-            alert.runModal()
-            return nil
+    // MARK: - Building
+
+    /// Reads the library as it opens; an unreadable library still opens, with the strip and Save disabled.
+    private func makeWindow() -> NSWindow {
+        let pets = PetLibraryModel(library: library)
+        pets.onSelectedPetRemoved = { [weak self] removed in
+            guard let self, let pets = self.pets else { return }
+            let dropped = self.model?.unsavedChanges.needsConfirmation ?? false
+            pets.notice = L10n.format(dropped ? .petRemovedChangesDropped : .petRemovedElsewhere, removed.name)
         }
-        let model = ImportModel(store: store)
+        pets.open(preferredName: requests.petName)
+        self.pets = pets
         let size = Self.fittedContentSize()
+        contentHeight = size.height
+        model = makeModel(for: pets.selectedID)
+        let hosting = NSHostingController(rootView: makeContent())
+        self.hosting = hosting
+        // Emits before the change lands, with the new id.
+        selectionObserver = pets.$selectedID.removeDuplicates().dropFirst().sink { [weak self] id in
+            MainActor.assumeIsolated { self?.selectionChanged(to: id) }
+        }
+
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -63,13 +131,57 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.appearance = appearanceOverride
-        window.contentViewController = NSHostingController(
-            rootView: ImportView(model: model, contentHeight: size.height) { [weak self] in self?.chooseFile() }
-        )
+        window.contentViewController = hosting
         window.setContentSize(size)
         self.window = window
-        self.model = model
         return window
+    }
+
+    private func makeModel(for id: String?) -> ImportModel? {
+        guard let id, let pets else { return nil }
+        return ImportModel(store: pets.store(for: id), guardedWrite: pets.guardedWrite(into: id))
+    }
+
+    private func makeContent() -> ImportWindowContent {
+        ImportWindowContent(
+            pets: pets ?? PetLibraryModel(library: library),
+            model: model,
+            contentHeight: contentHeight,
+            actions: ImportWindowActions(
+                select: { [weak self] id in self?.select(id) },
+                add: { [weak self] in
+                    guard self?.pets?.endRename(before: .addPet) ?? false else { return }
+                    self?.whenConfirmed { self?.pets?.add() }
+                },
+                delete: { [weak self] id in self?.confirmDelete(id) },
+                endRename: { [weak self] request in self?.pets?.endRename(before: request) },
+                chooseFile: { [weak self] in self?.whenConfirmed { self?.chooseFile() } },
+                dropFile: { [weak self] url in self?.whenConfirmed { self?.model?.load(url: url) } },
+                selectAction: { [weak self] action in self?.selectAction(action) },
+                saved: { [weak self] in self?.pets?.notice = nil },
+                petGone: { [weak self] in self?.pets?.reload() }
+            )
+        )
+    }
+
+    /// Clicking the pet already selected changes nothing, so it asks nothing. An open name is ended first.
+    private func select(_ id: String) {
+        guard let pets, id != pets.selectedID, pets.endRename(before: .selectOtherPet) else { return }
+        whenConfirmed { [weak self] in self?.pets?.select(id) }
+    }
+
+    /// A stored sheet with changes is replaced by another action's sheet, so that asks first; a loaded file
+    /// or a grid sheet stays on screen across tabs.
+    private func selectAction(_ action: PetAction) {
+        guard let model, action != model.action else { return }
+        let needed = model.showingAnotherActionNeedsConfirmation
+        whenConfirmed(needed: needed) { [weak model] in model?.action = action }
+    }
+
+    /// The work on screen belongs to the previous pet; it was confirmed away or its pet is gone.
+    private func selectionChanged(to id: String?) {
+        model = makeModel(for: id)
+        hosting?.rootView = makeContent()
     }
 
     /// The ideal size, made shorter on a screen too short for it (the steps then scroll).
@@ -82,6 +194,66 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
                                              visibleHeight: NSScreen.main.map { Double($0.visibleFrame.height) },
                                              titleBarHeight: titleBar)
         return CGSize(width: ideal.width, height: height.rounded(.down))
+    }
+
+    // MARK: - Confirmations
+
+    /// Runs `action` at once when nothing unsaved would be lost (or `needed` is false); otherwise asks first.
+    /// Cancel keeps everything and runs `cancelled`. Ignored (and `cancelled` run) while a question is already
+    /// up, so a second drop cannot slip past the first. With `boundToPet`, the answer only counts for the pet
+    /// and the work it was asked about: if that pet was removed while the question was up (its work already
+    /// dropped, with the footer notice), Discard does not run the action on the fallback pet.
+    private func whenConfirmed(needed: Bool? = nil, boundToPet: Bool = true, cancelled: @escaping () -> Void = {},
+                               _ action: @escaping () -> Void) {
+        guard !isConfirming else {
+            cancelled()
+            return
+        }
+        let loss = model?.unsavedChanges.loss
+        guard let window, needed ?? (loss != nil) else {
+            action()
+            return
+        }
+        isConfirming = true
+        let askedPet = pets?.selectedID
+        let askedModel = model.map(ObjectIdentifier.init)
+        let alert = ImportConfirmations.discard(loss ?? .frameMarks, petName: pets?.selectedPet?.name ?? "")
+        ImportConfirmations.present(alert, on: window) { [weak self] response in
+            guard let self else { return }
+            self.isConfirming = false
+            guard response == ImportConfirmations.proceed else {
+                cancelled()
+                return
+            }
+            let stillThere = self.pets?.selectedID == askedPet && self.model.map(ObjectIdentifier.init) == askedModel
+            if stillThere || !boundToPet { action() }
+        }
+    }
+
+    /// Deleting the selected pet drops its own unsaved work with it, so only the delete question is asked.
+    /// An open name is ended first. The sheet holds the id; a pet removed meanwhile is not deleted twice.
+    private func confirmDelete(_ id: String, perform: Bool = true) {
+        guard !isConfirming, let window, pets?.endRename(before: .deletePet) ?? false,
+              let pet = pets?.pets.first(where: { $0.id == id }) else { return }
+        isConfirming = true
+        ImportConfirmations.present(ImportConfirmations.delete(petName: pet.name), on: window) { [weak self] response in
+            self?.isConfirming = false
+            if perform && response == ImportConfirmations.proceed { self?.pets?.delete(id) }
+        }
+    }
+
+    private func runLaunchRequests() {
+        defer { requests = ImportLaunchRequests() }
+        if requests.rename, let id = pets?.selectedID {
+            pets?.beginRename(id, draft: requests.renameText)
+        }
+        if requests.confirmDelete, let id = pets?.selectedID {
+            // Shows the question only; neither button deletes anything.
+            confirmDelete(id, perform: false)
+        } else if requests.confirmDiscard {
+            // Shows the question only when there is unsaved work; Discard does nothing here.
+            whenConfirmed(boundToPet: false) {}
+        }
     }
 
     private func chooseFile() {
@@ -99,24 +271,40 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// The whole window: action picker on top, three numbered steps, Save in the footer.
+/// Everything below the pet strip, for the selected pet: action picker, three numbered steps, Save in the footer.
 /// A grid sheet swaps steps 2 and 3 for the selected row's frames and a review of every row.
 struct ImportView: View {
-    @ObservedObject var model: ImportModel
-    /// Below `ImportStyle.windowSize.height` on a short screen; the steps then scroll between the fixed top and footer.
-    let contentHeight: CGFloat
-    let onChooseFile: () -> Void
+    enum SaveFailure {
+        case failed
+        /// The library no longer lists the pet; nothing was written.
+        case petGone
+    }
 
-    @State private var isDropTargeted = false
-    @State private var saveFailed = false
+    @ObservedObject var model: ImportModel
+    /// True on a short screen; the steps then scroll between the fixed top and footer.
+    let isHeightCapped: Bool
+    let isDropTargeted: Bool
+    /// The selected pet's name when there are several pets, shown beside Save.
+    let saveTarget: String?
+    /// Set while the library cannot be read; Save is disabled.
+    let libraryNotice: String?
+    /// One line about a change made under the window (a pet deleted elsewhere, a failed delete).
+    let notice: String?
+    let onChooseFile: () -> Void
+    /// Picking an action tab; the controller asks first when that would drop unsaved work.
+    let onSelectAction: (PetAction) -> Void
+    let onSaved: () -> Void
+    /// A save was refused because the pet no longer exists.
+    let onPetGone: () -> Void
+
+    @State private var saveFailure: SaveFailure?
 
     private var hasFrames: Bool { !model.frames.isEmpty && !model.isProcessing }
     private var activeGrid: GridImportState? { model.isProcessing ? nil : model.grid }
     /// Step 1 shows the large drop zone (empty, working or failed) instead of the loaded sheet row.
-    private var showsDropZone: Bool { model.sourceImage == nil || model.isProcessing }
+    private var showsDropZone: Bool { model.showsDropZone }
     /// A single-action sheet is on screen (stored or chosen), so the one-image path is offered above it.
     private var offersOneImage: Bool { model.grid == nil && model.sourceImage != nil && !model.isProcessing }
-    private var isHeightCapped: Bool { contentHeight < ImportStyle.windowSize.height }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -124,7 +312,7 @@ struct ImportView: View {
                 OneImageBanner(onChooseFile: onChooseFile)
                 Divider()
             }
-            ActionPicker(model: model)
+            ActionPicker(model: model, onSelect: onSelectAction)
                 .padding(.horizontal, 24)
                 // Tighter under the one-image band, so the steps keep their room.
                 .padding(.vertical, offersOneImage ? 10 : 14)
@@ -139,17 +327,10 @@ struct ImportView: View {
             }
             footer
         }
-        .frame(width: ImportStyle.windowSize.width, height: contentHeight)
-        .overlay {
-            if isDropTargeted && !showsDropZone {
-                WindowDropHighlight()
-            }
-        }
-        // The whole window takes a drop in every state, empty areas included, not only the drop zone.
-        .contentShape(Rectangle())
-        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
-        .onChange(of: model.frames.count) { saveFailed = false }
-        .onChange(of: model.grid == nil) { saveFailed = false }
+        .frame(width: ImportStyle.windowSize.width)
+        .frame(maxHeight: .infinity)
+        .onChange(of: model.frames.count) { saveFailure = nil }
+        .onChange(of: model.grid == nil) { saveFailure = nil }
     }
 
     private var steps: some View {
@@ -186,14 +367,21 @@ struct ImportView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            status
+            VStack(alignment: .leading, spacing: 3) {
+                windowNotices
+                status
+            }
             Spacer()
+            if let saveTarget {
+                SaveTargetLabel(name: saveTarget)
+            }
             Button(L10n.string(.importSave), action: save)
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
                 .tint(ImportStyle.accent)
                 .controlSize(.large)
-                .disabled(!model.canSave)
+                .disabled(!model.canSave || libraryNotice != nil)
+                .accessibilityHint(saveTarget.map { "\(L10n.string(.importSaveTarget)) \($0)" } ?? "")
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
@@ -202,9 +390,20 @@ struct ImportView: View {
     }
 
     @ViewBuilder
+    private var windowNotices: some View {
+        if let libraryNotice {
+            statusLabel(libraryNotice, symbol: "exclamationmark.triangle.fill", color: .orange)
+        }
+        if let notice {
+            statusLabel(notice, symbol: "info.circle.fill", color: .orange)
+        }
+    }
+
+    @ViewBuilder
     private var status: some View {
-        if saveFailed {
-            statusLabel(.importErrorSaveFailed, symbol: "exclamationmark.triangle.fill", color: .orange)
+        if let saveFailure {
+            statusLabel(saveFailure == .petGone ? .importPetGone : .importErrorSaveFailed,
+                        symbol: "exclamationmark.triangle.fill", color: .orange)
         } else if let outcome = model.lastGridSave {
             gridStatus(outcome)
         } else if let grid = activeGrid {
@@ -261,19 +460,13 @@ struct ImportView: View {
     private func save() {
         do {
             try model.save()
-            saveFailed = false
+            saveFailure = nil
+            onSaved()
+        } catch PetLibraryError.unknownPet {
+            saveFailure = .petGone
+            onPetGone()
         } catch {
-            saveFailed = true
+            saveFailure = .failed
         }
-    }
-
-    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) })
-        else { return false }
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            guard let url else { return }
-            Task { @MainActor in model.load(url: url) }
-        }
-        return true
     }
 }

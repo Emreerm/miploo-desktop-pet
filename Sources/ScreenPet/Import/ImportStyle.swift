@@ -21,7 +21,11 @@ enum ImportStyle {
     static let panel = Color(nsColor: .controlBackgroundColor)
     static let hairline = Color(nsColor: .separatorColor)
 
-    static let windowSize = CGSize(width: 720, height: 764)
+    /// The steps were laid out for 764 pt; the pet strip and its divider sit on top of that.
+    static let windowSize = CGSize(width: 720, height: 764 + petStripHeight + 1)
+    static let petStripHeight: CGFloat = 54
+    static let petChipHeight: CGFloat = 34
+    static let petThumbnailSize: CGFloat = 26
     /// The shortest the window's content gets on a small screen; below the ideal height the steps scroll.
     static let minimumWindowHeight: CGFloat = 480
     static let cornerRadius: CGFloat = 10

@@ -80,6 +80,15 @@ public enum L10n {
         case importGridReasonUnreadable
         case importGridReasonTooFew
         case importGridReasonSaveFailed
+        // Import window: the pet strip, the save target and the discard confirmation
+        case petNew, petNewLimit, petRename, petNameField, petDelete
+        case petDeleteTitle, petDeleteDetail, petDeleteConfirm, petDeleteFailed
+        case petHidden, petHiddenHelp, petNoWalkHelp, petRenameCancel, petsEmpty
+        case petNameEmpty, petNameTooLong, petNameDuplicate
+        case petAddFailed, petRenameFailed, petRemovedElsewhere, petRemovedChangesDropped
+        case petLibraryNewer, petLibraryLocked, petLibraryPaused
+        case importSaveTarget, importPetGone
+        case discardTitle, discardImageDetail, discardMarksDetail, discardScaleDetail, discardConfirm, discardCancel
     }
 
     /// `"tr…"` selects Turkish; anything else selects English.
@@ -186,6 +195,38 @@ public enum L10n {
         case .importGridReasonUnreadable: return "couldn’t be cut into frames"
         case .importGridReasonTooFew: return "fewer than 2 frames kept"
         case .importGridReasonSaveFailed: return "couldn’t be written"
+        case .petNew: return "New Pet"
+        case .petNewLimit: return "You can have up to %d pets. Delete one to add another."
+        case .petRename: return "Rename"
+        case .petNameField: return "Pet name"
+        case .petDelete: return "Delete Pet…"
+        case .petDeleteTitle: return "Delete “%@”?"
+        case .petDeleteDetail: return "Its sprite sheets and frames go to the Trash. You can put them back from there."
+        case .petDeleteConfirm: return "Move to Trash"
+        case .petDeleteFailed: return "“%@” couldn’t be moved to the Trash. Nothing was deleted."
+        case .petHidden: return "Hidden"
+        case .petRenameCancel: return "Cancel Renaming"
+        case .petsEmpty: return "No pets yet. Add one with New Pet."
+        case .petHiddenHelp: return "Hidden on the desktop. Show it from the menu."
+        case .petNoWalkHelp: return "Not on the desktop until Walk is saved."
+        case .petNameEmpty: return "Enter a name."
+        case .petNameTooLong: return "Use at most %d characters."
+        case .petNameDuplicate: return "Another pet already has this name."
+        case .petAddFailed: return "The new pet couldn’t be added. Try again."
+        case .petRenameFailed: return "The name couldn’t be saved. Try again."
+        case .petRemovedElsewhere: return "“%@” was deleted outside this window."
+        case .petRemovedChangesDropped: return "“%@” was deleted outside this window. Its unsaved changes were dropped."
+        case .petLibraryNewer: return "The pet list was saved by a newer version of Screen Pet"
+        case .petLibraryLocked: return "The pet list is in use and can’t be opened"
+        case .petLibraryPaused: return "Adding, renaming, deleting and saving are paused until it can be read."
+        case .importSaveTarget: return "Saves to"
+        case .importPetGone: return "This pet no longer exists, so nothing was saved."
+        case .discardTitle: return "Discard unsaved changes?"
+        case .discardImageDetail: return "The sprite sheet you loaded for “%@” hasn’t been saved. It will be lost."
+        case .discardMarksDetail: return "The frames you left out or put back for “%@” haven’t been saved. These changes will be lost."
+        case .discardScaleDetail: return "The scale you set for “%@” hasn’t been saved. It will be lost."
+        case .discardConfirm: return "Discard Changes"
+        case .discardCancel: return "Cancel"
         }
     }
 
@@ -282,6 +323,38 @@ public enum L10n {
         case .importGridReasonUnreadable: return "karelere bölünemedi"
         case .importGridReasonTooFew: return "2’den az kare kaldı"
         case .importGridReasonSaveFailed: return "yazılamadı"
+        case .petNew: return "Yeni Pet"
+        case .petNewLimit: return "En fazla %d pet olabilir. Yenisini eklemek için birini silin."
+        case .petRename: return "Yeniden Adlandır"
+        case .petNameField: return "Pet adı"
+        case .petDelete: return "Peti Sil…"
+        case .petDeleteTitle: return "“%@” silinsin mi?"
+        case .petDeleteDetail: return "Sprite sayfaları ve kareleri Çöp Sepeti’ne taşınır. Oradan geri koyabilirsiniz."
+        case .petDeleteConfirm: return "Çöp Sepeti’ne Taşı"
+        case .petDeleteFailed: return "“%@” Çöp Sepeti’ne taşınamadı. Hiçbir şey silinmedi."
+        case .petHidden: return "Gizli"
+        case .petRenameCancel: return "Adlandırmadan Vazgeç"
+        case .petsEmpty: return "Henüz pet yok. Yeni Pet ile bir tane ekleyin."
+        case .petHiddenHelp: return "Masaüstünde gizli. Menüden gösterebilirsiniz."
+        case .petNoWalkHelp: return "Yürüme kaydedilene kadar masaüstünde görünmez."
+        case .petNameEmpty: return "Bir ad yazın."
+        case .petNameTooLong: return "En fazla %d karakter kullanın."
+        case .petNameDuplicate: return "Bu ad başka bir pette kullanılıyor."
+        case .petAddFailed: return "Yeni pet eklenemedi. Yeniden deneyin."
+        case .petRenameFailed: return "Ad kaydedilemedi. Yeniden deneyin."
+        case .petRemovedElsewhere: return "“%@” bu pencerenin dışında silindi."
+        case .petRemovedChangesDropped: return "“%@” bu pencerenin dışında silindi. Kaydedilmemiş değişiklikleri atıldı."
+        case .petLibraryNewer: return "Pet listesi Screen Pet’in daha yeni bir sürümüyle kaydedilmiş"
+        case .petLibraryLocked: return "Pet listesi kullanımda, açılamıyor"
+        case .petLibraryPaused: return "Liste okunabilene kadar ekleme, adlandırma, silme ve kaydetme durduruldu."
+        case .importSaveTarget: return "Kaydedilecek pet:"
+        case .importPetGone: return "Bu pet artık yok, bu yüzden hiçbir şey kaydedilmedi."
+        case .discardTitle: return "Kaydedilmemiş değişiklikler atılsın mı?"
+        case .discardImageDetail: return "“%@” için yüklediğiniz sprite sayfası kaydedilmedi. Atılacak."
+        case .discardMarksDetail: return "“%@” için çıkardığınız ya da geri aldığınız kareler kaydedilmedi. Bu değişiklikler atılacak."
+        case .discardScaleDetail: return "“%@” için ayarladığınız ölçek kaydedilmedi. Atılacak."
+        case .discardConfirm: return "Değişiklikleri At"
+        case .discardCancel: return "Vazgeç"
         }
     }
 }

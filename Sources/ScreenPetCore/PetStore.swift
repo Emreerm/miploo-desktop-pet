@@ -90,7 +90,19 @@ public final class PetStore {
     /// Walk's scale is always stored as 1.0 (`ScaleEstimator.effectiveScale`), whatever is passed.
     public func saveAction(_ action: PetAction, source: RGBAImage, frames: [RGBAImage],
                            excluded: Set<Int>, scale: Double, frameCountHint: Int?) throws {
-        guard Self.keepsEnoughFrames(frameCount: frames.count, excluded: excluded) else {
+        try save(action, frameCount: frames.count, excluded: excluded, scale: scale,
+                 frameCountHint: frameCountHint) { staging in
+            try source.writePNG(to: staging.appendingPathComponent(Self.sourceName))
+            for (index, frame) in frames.enumerated() {
+                try frame.writePNG(to: staging.appendingPathComponent(Self.frameName(index)))
+            }
+        }
+    }
+
+    /// The shared save: `writeFiles` fills the staging folder, which is then swapped in.
+    private func save(_ action: PetAction, frameCount: Int, excluded: Set<Int>, scale: Double,
+                      frameCountHint: Int?, writeFiles: (URL) throws -> Void) throws {
+        guard Self.keepsEnoughFrames(frameCount: frameCount, excluded: excluded) else {
             throw PetStoreError.tooFewFrames
         }
         var manifest: PetManifest
@@ -104,10 +116,7 @@ public final class PetStore {
         let staging = root.appendingPathComponent(".\(action.rawValue)-\(UUID().uuidString)", isDirectory: true)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
         do {
-            try source.writePNG(to: staging.appendingPathComponent(Self.sourceName))
-            for (index, frame) in frames.enumerated() {
-                try frame.writePNG(to: staging.appendingPathComponent(Self.frameName(index)))
-            }
+            try writeFiles(staging)
             try swapIn(staging, at: folder(for: action))
         } catch {
             try? fileManager.removeItem(at: staging)
@@ -115,13 +124,37 @@ public final class PetStore {
         }
 
         manifest.actions[action.rawValue] = ActionManifest(
-            frameCount: frames.count,
+            frameCount: frameCount,
             excludedFrames: excluded.sorted(),
             scale: ScaleEstimator.effectiveScale(for: action, requested: scale),
             fps: action.defaultFPS,
             frameCountHint: frameCountHint
         )
         try writeManifest(manifest)
+    }
+
+    /// PNG bytes of one action, encoded ahead of a save so the slow part can run before a lock is taken.
+    public struct EncodedFrames: Sendable {
+        public let source: Data
+        public let frames: [Data]
+        public var frameCount: Int { frames.count }
+    }
+
+    /// Encodes the source and every frame as PNG. Slow; run it before taking any lock.
+    public static func encode(source: RGBAImage, frames: [RGBAImage]) throws -> EncodedFrames {
+        EncodedFrames(source: try source.pngData(), frames: try frames.map { try $0.pngData() })
+    }
+
+    /// `saveAction` with frames already encoded: writes the bytes, swaps the folder in and updates the manifest.
+    public func saveAction(_ action: PetAction, encoded: EncodedFrames, excluded: Set<Int>, scale: Double,
+                           frameCountHint: Int?) throws {
+        try save(action, frameCount: encoded.frameCount, excluded: excluded, scale: scale,
+                 frameCountHint: frameCountHint) { staging in
+            try encoded.source.write(to: staging.appendingPathComponent(Self.sourceName))
+            for (index, data) in encoded.frames.enumerated() {
+                try data.write(to: staging.appendingPathComponent(Self.frameName(index)))
+            }
+        }
     }
 
     /// Rewrites only the stored scale of `action` (walk stays 1.0); does nothing when it was never saved.
@@ -140,6 +173,15 @@ public final class PetStore {
         return try (0..<entry.frameCount)
             .filter { !excluded.contains($0) }
             .map { try loadImage(action, Self.frameName($0)) }
+    }
+
+    /// The first frame played (excluded frames skipped), for a thumbnail; nil when the action was never saved.
+    /// Reads one image, not the whole animation.
+    public func loadFirstFrame(_ action: PetAction) throws -> RGBAImage? {
+        guard let entry = try loadManifest().actions[action.rawValue] else { return nil }
+        let excluded = Set(entry.excludedFrames)
+        guard let first = (0..<entry.frameCount).first(where: { !excluded.contains($0) }) else { return nil }
+        return try loadImage(action, Self.frameName(first))
     }
 
     /// Every saved frame, including excluded ones. Empty when the action was never saved.

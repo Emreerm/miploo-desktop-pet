@@ -7,13 +7,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let launchOptions = LaunchOptions(arguments: CommandLine.arguments)
     private var coordinator: PetCoordinator?
     private var statusMenu: StatusMenu?
-    /// Until the import window can choose a pet, it works on the default pet, resolved each time it opens
-    /// so migrations and command-line changes made since launch count. Opening it with no pets creates "Pet 1".
+    /// Reads the library each time it opens, so migrations and command-line changes made since launch count.
+    /// Opening it with no pets creates "Pet 1".
     private lazy var importWindow = ImportWindowController(
-        resolveStore: { [library] in
-            guard let pet = try library.defaultPet(createIfNone: true) else { throw PetLibraryError.unknownPet("") }
-            return library.store(for: pet.id)
-        },
+        library: library,
+        requests: launchOptions.importRequests,
         appearanceOverride: launchOptions.appearance
     )
 
@@ -27,6 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Unsaved work in the import window is asked about first; Cancel keeps the app running.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        importWindow.terminationReply { sender.reply(toApplicationShouldTerminate: $0) }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         coordinator?.stop()
     }
@@ -34,12 +37,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// `--open-import [path]` opens the import window at launch and, with a path, loads that file.
 /// `--appearance dark|light` forces the import window's appearance.
+/// For checking the import window without a mouse (each needs `--open-import` and runs once;
+/// none deletes, saves or hides anything on its own):
+/// `--import-pet <name>` selects that pet (matched ignoring case) instead of the last selected one;
+/// `--import-rename [text]` opens the selected pet's name for editing; `text`, when given, is placed in the field and
+/// checked against the name rules at once. Like typed text, it is saved if Return or focus loss commits a valid name;
+/// `--import-confirm-delete` shows the delete question for the selected pet (neither button deletes);
+/// `--import-confirm-discard` shows the unsaved-changes question when there is unsaved work (neither button acts).
 /// `--demo-drop <points>` and `--demo-hover <seconds>` trigger a reaction once at launch on the default pet (see `PetDemo`).
 struct LaunchOptions {
     let opensImport: Bool
     let importURL: URL?
     let appearance: NSAppearance?
     let demo: PetDemo
+    let importRequests: ImportLaunchRequests
 
     init(arguments: [String]) {
         let rest = Array(arguments.dropFirst())
@@ -56,8 +67,22 @@ struct LaunchOptions {
         case "light": appearance = NSAppearance(named: .aqua)
         default: appearance = nil
         }
+        importRequests = ImportLaunchRequests(
+            petName: Self.value(after: "--import-pet", in: rest),
+            rename: rest.contains("--import-rename"),
+            renameText: Self.value(after: "--import-rename", in: rest),
+            confirmDelete: rest.contains("--import-confirm-delete"),
+            confirmDiscard: rest.contains("--import-confirm-discard")
+        )
         demo = PetDemo(dropHeight: Self.number(after: "--demo-drop", in: rest),
                        hoverSeconds: Self.number(after: "--demo-hover", in: rest))
+    }
+
+    /// The argument after `flag`, unless it is another flag.
+    private static func value(after flag: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1),
+              !arguments[index + 1].hasPrefix("--") else { return nil }
+        return arguments[index + 1]
     }
 
     private static func number(after flag: String, in arguments: [String]) -> Double? {
