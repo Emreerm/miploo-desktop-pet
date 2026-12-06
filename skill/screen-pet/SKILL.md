@@ -31,15 +31,24 @@ The CLI ships inside the app. Shell variables do not persist between your comman
 | `exclude --pet '<name>' --action <a> --frames 2,5 [--preview <out.png>]` | Replaces the whole excluded set (1-based). `--frames ""` clears it |
 | `remove --pet '<name>' --action <a>` | Deletes an action of that pet |
 | `pets` | One line per pet, in order: `{"name":"Rex","hidden":false,"actions":["walk","run"]}`. Prints nothing when there are no pets |
-| `add-pet '<name>'` | Adds an empty pet: `{"name":"Mia","added":true}`. Fails with `a pet named '<name>' already exists`, `the name must be 1-30 characters` or `at most 5 pets` |
+| `add-pet '<name>'` | Adds an empty pet: `{"name":"Mia","added":true}` (line breaks and tabs in the name become spaces). Fails with `a pet named '<name>' already exists`, `the name must be 1-30 characters`, `the name contains characters that cannot be used` or `at most 5 pets` |
 
-`--pet` is matched ignoring case; without it these commands use the first pet that `pets` lists (an import into an empty list creates "Pet 1"). An unknown name fails with `no pet named '<name>'; pets: <names>` before anything is read or written. `prompt` takes no pet.
+`--pet` is matched exactly first, then ignoring case; without it these commands use the first pet that `pets` lists (an import into an empty list creates "Pet 1"). An unknown name fails with `no pet named '<name>'; pets: <names>` before anything is read or written. A name that matches several pets ignoring case (such as `ISIK` with pets `isik` and `ısık`) fails with `the name '<name>' matches more than one pet: <names>; type the name exactly`: pass the name exactly as `pets` printed it. `prompt` takes no pet.
 
-Only `walk` is required; the pet appears as soon as walk is imported, and every other action is used once it exists. Every command updates a running app within about a second. Errors print one line on stderr and exit 1. Use `import-sheet` for the one image with all actions and `import` only for a single-action image; `import` refuses a multi-row image with `'<path>' has <n> rows; use import-sheet for a sheet with all actions`. Never pass `--scale` for walk.
+Only `walk` is required; the pet appears as soon as walk is imported, and every other action is used once it exists. Every command updates a running app within about a second. Errors print one line on stderr and exit 1. `the pet library is busy; try again` means the app or another command held the pet list for more than about five seconds: run the same command once more. Use `import-sheet` for the one image with all actions and `import` only for a single-action image; `import` refuses a multi-row image with `'<path>' has <n> rows; use import-sheet for a sheet with all actions`. Never pass `--scale` for walk.
 
 ## 1. Install the app (only if missing)
 
-Check `ls -d /Applications/ScreenPet.app`. If it exists, use it and go to step 2. If the user asks to update an existing copy, ask before removing it.
+Check `ls -d /Applications/ScreenPet.app`. If it exists, run its `pets` command (step 2 needs it anyway):
+
+```sh
+/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli pets
+```
+
+- If it prints pet lines or nothing and exits 0, use this app and go to step 2.
+- If it fails with `screenpet-cli: unknown command 'pets'; usage: screenpet-cli <import|import-sheet|exclude|prompt|status|remove> [options] [--root <dir>]` (or any `unknown command 'pets'` line), the installed app is **older than this skill**: it keeps a single pet in a different place, and anything imported with it would land outside the pets this skill manages. Stop here and run **no** `import`, `import-sheet`, `exclude`, `remove` or `status` with it. Tell the user their Screen Pet is out of date and offer to update it as described under *Updating an older copy* below.
+
+If the user asks to update an existing copy, ask before removing it.
 
 If it is missing, tell the user exactly this before doing anything, and wait for a yes: you will download `ScreenPet.zip` (the signed, notarized release) from `https://github.com/Emreerm/screen-pet-skill/releases/latest`, check its signature with Gatekeeper, and copy `ScreenPet.app` into `/Applications`. Never use `sudo`.
 
@@ -56,13 +65,21 @@ curl -fL -o "<work>/ScreenPet.zip" https://github.com/Emreerm/screen-pet-skill/r
   ```
   A source build is ad-hoc signed, so `spctl` rejects it by design. Skip the `spctl` check for a source build; it applies only to the downloaded release.
 
+**Updating an older copy.** Tell the user what will happen and wait for a yes: you will download `ScreenPet.zip` from the same release page (or, if no release is published, build it from source as above, which needs their agreement and the Xcode command line tools), check the download with `spctl`, move their current `/Applications/ScreenPet.app` into `<work>` (the temporary work folder; nothing is deleted, but the system clears that folder eventually) and copy the new app into `/Applications`. Never use `sudo`. Ask the user to quit Screen Pet first (paw menu, *Quit*): a copy left running keeps the new one from starting. Then run, as one command (for a source build, replace the first three steps with the build command above without its final copy, and use `dist/ScreenPet.app` as the source):
+
+```sh
+curl -fL -o "<work>/ScreenPet.zip" https://github.com/Emreerm/screen-pet-skill/releases/latest/download/ScreenPet.zip && ditto -x -k "<work>/ScreenPet.zip" "<work>/unzipped" && spctl -a -vv "<work>/unzipped/ScreenPet.app" && mv /Applications/ScreenPet.app "<work>/ScreenPet-previous.app" && ditto "<work>/unzipped/ScreenPet.app" /Applications/ScreenPet.app
+```
+
+Then run `pets` again. The pet the old version kept becomes "Pet 1", with all of its actions; nothing is deleted. If `pets` still fails with `unknown command 'pets'`, stop and show the user the output.
+
 ## 2. Choose the pet and see what it has
 
 Run `pets`, then settle which pet this session works on **before importing anything**:
 
 - **No pets:** the first import creates "Pet 1".
 - **One pet, and the user is clearly talking about that same pet** (fixing, checking or redoing it): use it.
-- **Anything else** (two or more pets; or one pet and the user says "another", "too", "also", "my other …", uses a different name, or you cannot tell whether it is the same animal): ask once which pet this is for, offering the names from `pets` and "a new pet". Never import over an existing pet just because it is the only one. For a new pet, ask for a name (suggest one from what they call the animal) and run `add-pet` with it. If it fails as taken or too long, say so and ask for another. Suggest names that do not start with a dash: a name starting with `--` cannot be passed on the command line (`missing value for --pet`, or `unknown option …` from `add-pet`); if an existing pet has one, the user can rename it in the import window. If `add-pet` prints `at most 5 pets`, or `pets` lists five or more, explain that five is the limit and that they can delete a pet in the app's import window (paw menu, *Import Sprite Sheet…*, pet strip at the top, *Delete Pet…*; it goes to the Trash). You never delete a pet.
+- **Anything else** (two or more pets; or one pet and the user says "another", "too", "also", "my other …", uses a different name, or you cannot tell whether it is the same animal): ask once which pet this is for, offering the names from `pets` and "a new pet". Never import over an existing pet just because it is the only one. For a new pet, ask for a name (suggest one from what they call the animal) and run `add-pet` with it. If it fails as taken, too long or with characters that cannot be used, say so and ask for another. Suggest names that do not start with a dash: a name starting with `--` cannot be passed on the command line (`missing value for --pet`, or `unknown option …` from `add-pet`); if an existing pet has one, the user can rename it in the import window. If `add-pet` prints `at most 5 pets`, or `pets` lists five or more, explain that five is the limit and that they can delete a pet in the app's import window (paw menu, *Import Sprite Sheet…*, pet strip at the top, *Delete Pet…*; it goes to the Trash). You never delete a pet.
 
 **Every** `import`, `import-sheet`, `exclude`, `status` and `remove` command below shows `--pet '<name>'`. Leave it out only when `pets` listed zero or one pet and the work is for that pet; otherwise always pass it. Write the name exactly as `pets` or `add-pet` printed it, fully decoded from JSON (every `\` escape: `\"`, `\\`, `\n`, `\u00e9` and so on), in single quotes, writing each `'` inside it as `'\''`. This is safe for spaces, apostrophes and any letters:
 
@@ -70,7 +87,7 @@ Run `pets`, then settle which pet this session works on **before importing anyth
 /Applications/ScreenPet.app/Contents/MacOS/screenpet-cli status --pet 'Kedi'\''m Şans'
 ```
 
-If a command fails with `no pet named …` (the user may have renamed or deleted the pet in the app), run `pets` again and ask which pet to use; never take the names from the error line.
+If a command fails with `no pet named …` or `the pet '<name>' was removed; nothing was saved` (the user may have renamed or deleted the pet in the app), run `pets` again and ask which pet to use; never take the names from the error line.
 
 If the pet you will work on shows `"hidden":true` in `pets`, tell the user it is hidden and that they can show it by clicking its name in the Pets section of the paw menu; do not try to unhide it. Renaming and deleting pets happen only in the import window (*Rename*, *Delete Pet…*); say so if asked.
 

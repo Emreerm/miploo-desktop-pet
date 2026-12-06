@@ -4,15 +4,15 @@ import QuartzCore
 import ScreenPetCore
 
 /// Loads one pet from its store, drives `BehaviorEngine` at 30 Hz and places the pet window above the floor
-/// at the engine's height. The timer runs only while a pet is loaded; `stop()` releases the timer, the
-/// observers and the window. Dragging, dropping and petting live in `PetController+Reactions.swift`.
+/// at the engine's height. Ticks come from the coordinator's shared `PetTicker`, and only while a pet is loaded;
+/// `stop()` leaves the ticker and releases the observers and the window. Dragging, dropping and petting live in `PetController+Reactions.swift`.
 @MainActor
 final class PetController {
-    private static let tickInterval: TimeInterval = 1.0 / 30.0
     /// Longest step fed to the engine, so a stalled run loop (sleep, debugger) does not teleport the pet.
     private static let maxStep: TimeInterval = 0.25
 
     private let store: PetStore
+    private let ticker: PetTicker
     /// Where the pet starts walking on its first load; later reloads keep the engine's position.
     private let startX: Double?
     /// Names the pet in log messages (its library id).
@@ -24,7 +24,6 @@ final class PetController {
 
     private(set) var pet: LoadedPet?
     var engine: BehaviorEngine<SystemRandomNumberGenerator>?
-    private var timer: Timer?
     private var isStarted = false
     /// `pet.json` as of the last load attempt; a change notification reloads only when it differs.
     private var attempted: PetFingerprint?
@@ -47,8 +46,9 @@ final class PetController {
     /// Tracks where the cursor came to rest, so only a cursor the user moved onto the pet starts petting.
     var hoverRules = HoverRules()
 
-    init(store: PetStore, demo: PetDemo = PetDemo(), startX: Double? = nil, label: String = "pet") {
+    init(store: PetStore, ticker: PetTicker, demo: PetDemo = PetDemo(), startX: Double? = nil, label: String = "pet") {
         self.store = store
+        self.ticker = ticker
         self.demo = demo
         self.startX = startX.flatMap { $0.isFinite ? $0 : nil }
         self.label = label
@@ -111,7 +111,7 @@ final class PetController {
         startDemo()
     }
 
-    /// Stops for good: no timer, no observers, the window closed. Nothing keeps the controller alive.
+    /// Stops for good: out of the ticker, no observers, the window closed. Nothing keeps the controller alive.
     func stop() {
         isStarted = false
         stopTicking()
@@ -127,19 +127,11 @@ final class PetController {
     // MARK: - Ticking
 
     private func startTicking() {
-        guard timer == nil else { return }
-        let timer = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.step() }
-        }
-        // A little slack lets the system batch wake-ups; a few milliseconds are invisible at 30 Hz.
-        timer.tolerance = Self.tickInterval / 10
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        ticker.add(self) { [weak self] in self?.step() }
     }
 
     private func stopTicking() {
-        timer?.invalidate()
-        timer = nil
+        ticker.remove(self)
         lastTickTime = nil
     }
 

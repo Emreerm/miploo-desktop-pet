@@ -51,4 +51,36 @@ final class PetNameTests: XCTestCase {
         XCTAssertEqual(PetName.firstFree(existing: []), "Pet 1")
         XCTAssertEqual(PetName.firstFree(existing: ["PET 1", "Pet 2"]), "Pet 3")
     }
+
+    // MARK: - Characters
+
+    func testNormalizedCollapsesRunsOfWhitespaceIntoOneSpace() {
+        XCTAssertEqual(PetName.normalized("Ke\ndi"), "Ke di")
+        XCTAssertEqual(PetName.normalized(" Kedi \t\t  Şans "), "Kedi Şans")
+    }
+
+    func testControlAndBidiCharactersAreRejected() {
+        XCTAssertEqual(PetName.problem("Ke\u{0}di", existing: []), .invalidCharacters)
+        XCTAssertEqual(PetName.problem("Ke\u{7F}di", existing: []), .invalidCharacters)
+        XCTAssertEqual(PetName.problem("\u{202E}Kedi", existing: []), .invalidCharacters)
+        XCTAssertEqual(PetName.problem("Ke\u{200F}di", existing: []), .invalidCharacters)
+        XCTAssertEqual(PetName.problem("Ke\u{2066}di\u{2069}", existing: []), .invalidCharacters)
+        XCTAssertNil(PetName.problem("Ke\ndi", existing: []), "a newline becomes a space")
+        XCTAssertNil(PetName.problem("Kedi'm Şans", existing: []))
+    }
+
+    // MARK: - Matching
+
+    func testExactNameWinsOverCaseFoldedMatches() {
+        let names = ["isik", "ısık"]
+        XCTAssertEqual(PetName.match("isik", in: names), .one(0))
+        XCTAssertEqual(PetName.match(" ısık ", in: names), .one(1))
+        XCTAssertEqual(PetName.match("ISIK", in: names), .ambiguous([0, 1]))
+        XCTAssertEqual(PetName.match("Kedi", in: names), .none)
+    }
+
+    func testCaseFoldedMatchFindsTheOnlyCandidate() {
+        XCTAssertEqual(PetName.match("kedi", in: ["Tom", "KEDİ"]), .one(1))
+        XCTAssertEqual(PetName.match("Kas\u{0327}", in: ["Ka\u{015F}"]), .one(0), "canonical equivalents match exactly")
+    }
 }

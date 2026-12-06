@@ -49,4 +49,12 @@ final class RenameSessionTests: XCTestCase {
         XCTAssertTrue(RenameSession.Resolution.commit(petID: "a", name: "b").letsRequestProceed)
         XCTAssertFalse(RenameSession.Resolution.keepOpen(.empty).letsRequestProceed)
     }
+
+    /// A name stored before the character rules keeps working: opening and closing its field writes nothing.
+    func testUnchangedOldNameThatBreaksTheRulesJustEnds() {
+        let session = RenameSession(petID: "pet-1", originalName: "Ke\ndi")
+        XCTAssertEqual(session.resolve(before: .focusLoss, otherNames: []), .end)
+        let bidi = RenameSession(petID: "pet-2", originalName: "\u{202E}Kedi")
+        XCTAssertEqual(bidi.resolve(before: .submit, otherNames: []), .end)
+    }
 }

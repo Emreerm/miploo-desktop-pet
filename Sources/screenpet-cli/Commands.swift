@@ -1,7 +1,8 @@
 import Foundation
 import ScreenPetCore
 
-/// The subcommands (`import-sheet` lives in GridCommands.swift). Each validates its arguments before touching the pet folder.
+/// The subcommands (`import-sheet` lives in GridCommands.swift). Each validates its arguments before touching the pet
+/// folder, does its slow work (decoding, slicing, encoding) next, and writes last through `Arguments.write`.
 enum CLI {
     /// `import`: one single-row sheet saved as one action.
     static func importAction(_ raw: [String]) throws {
@@ -24,15 +25,18 @@ enum CLI {
         } ?? []
         try Parse.requireEnoughFrames(frameCount: sheet.frames.count, excluded: excluded)
 
-        let store = try args.store(forWriting: true)
+        guard let target = try args.target(forWriting: true) else { throw CLIError("no pet to import into") }
+        let store = target.store
         let visible = sheet.frames.enumerated().filter { !excluded.contains($0.offset) }.map(\.element)
         let scale = scaleOverride ?? ScaleEstimator.suggestedScale(
             for: action, frames: visible, walkFrames: action == .walk ? nil : try? store.loadFrames(.walk)
         )
 
         try writePreview(args.value("preview"), frames: sheet.frames, excluded: excluded)
-        try store.saveAction(action, source: source, frames: sheet.frames,
-                             excluded: excluded, scale: scale, frameCountHint: hint)
+        let encoded = try PetStore.encode(source: source, frames: sheet.frames)
+        try args.write(to: target) { store in
+            try store.saveAction(action, encoded: encoded, excluded: excluded, scale: scale, frameCountHint: hint)
+        }
         store.postChanged()
 
         print("{\"action\":\"\(action.rawValue)\",\"frames\":\(sheet.frames.count),"
@@ -40,25 +44,30 @@ enum CLI {
             + "\"usedEqualSplit\":\(sheet.usedEqualSplit),\"scale\":\(scale)}")
     }
 
-    /// Re-selects excluded frames of an imported action, keeping its frames, scale and hint.
+    /// Re-selects excluded frames of an imported action, keeping its frames, scale and hint: only `pet.json` is
+    /// rewritten. Under the lock it checks the action still has the frames the list was checked against.
     static func exclude(_ raw: [String]) throws {
         let args = try Arguments(raw, options: ["action", "frames", "preview", "root", "pet", "library"])
         _ = try args.positionals()
         let action = try Parse.action(args.required("action"))
         let list = try args.required("frames")
+        let notImported = CLIError("action '\(action.rawValue)' has not been imported yet")
 
-        let store = try args.store(forWriting: false)
-        guard let entry = try store.loadManifest().actions[action.rawValue] else {
-            throw CLIError("action '\(action.rawValue)' has not been imported yet")
-        }
+        guard let target = try args.target(forWriting: false),
+              let entry = try target.store.loadManifest().actions[action.rawValue] else { throw notImported }
         let excluded = try Parse.frameList(list, frameCount: entry.frameCount, option: "--frames")
-        let frames = try store.loadAllFrames(action)
-        let source = try store.loadSource(action)
+        if let preview = args.value("preview") {
+            try writePreview(preview, frames: try target.store.loadAllFrames(action), excluded: excluded)
+        }
 
-        try writePreview(args.value("preview"), frames: frames, excluded: excluded)
-        try store.saveAction(action, source: source, frames: frames,
-                             excluded: excluded, scale: entry.scale, frameCountHint: entry.frameCountHint)
-        store.postChanged()
+        try args.write(to: target) { store in
+            guard let current = try store.loadManifest().actions[action.rawValue] else { throw notImported }
+            guard current.frameCount == entry.frameCount else {
+                throw CLIError("action '\(action.rawValue)' was replaced while this ran; nothing was saved, try again")
+            }
+            try store.setExcludedFrames(excluded, for: action)
+        }
+        target.store.postChanged()
     }
 
     static func prompt(_ raw: [String]) throws {
@@ -78,7 +87,7 @@ enum CLI {
     static func status(_ raw: [String]) throws {
         let args = try Arguments(raw, options: ["root", "pet", "library"])
         _ = try args.positionals()
-        guard let store = try args.pet(forWriting: false) else { return }
+        guard let store = try args.target(forWriting: false)?.store else { return }
         let manifest = try store.loadManifest()
         let entries = PetAction.allCases.compactMap { action -> String? in
             guard let entry = manifest.actions[action.rawValue] else { return nil }
@@ -93,9 +102,10 @@ enum CLI {
         let args = try Arguments(raw, options: ["action", "root", "pet", "library"])
         _ = try args.positionals()
         let action = try Parse.action(args.required("action"))
-        let store = try args.store(forWriting: false)
-        try store.removeAction(action)
-        store.postChanged()
+        // A library with no pets has nothing to remove.
+        guard let target = try args.target(forWriting: false) else { return }
+        try args.write(to: target) { try $0.removeAction(action) }
+        target.store.postChanged()
     }
 
     // MARK: - Shared with import-sheet

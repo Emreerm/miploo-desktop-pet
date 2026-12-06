@@ -34,6 +34,7 @@ struct ImportWindowContent: View {
                            isHeightCapped: contentHeight < ImportStyle.windowSize.height,
                            isDropTargeted: isDropTargeted,
                            saveTarget: pets.pets.count > 1 ? pets.selectedPet?.name : nil,
+                           hiddenPetName: hiddenPetName,
                            libraryNotice: libraryNotice,
                            notice: pets.notice,
                            onChooseFile: actions.chooseFile,
@@ -56,6 +57,12 @@ struct ImportWindowContent: View {
         // The whole window takes a drop in every state, the strip and empty areas included.
         .contentShape(Rectangle())
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
+    }
+
+    /// The selected pet's name while it is not shown on the desktop; read when the view is drawn, as after a save.
+    private var hiddenPetName: String? {
+        guard let pet = pets.selectedPet, !pet.isShown(allHidden: Settings.shared.isHidden) else { return nil }
+        return pet.name
     }
 
     /// Why the strip and Save are disabled, while the library cannot be read.

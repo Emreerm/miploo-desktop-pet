@@ -3,11 +3,13 @@ import os
 import ScreenPetCore
 
 /// Runs one `PetController` per shown pet. A pet is shown when the library lists it as not hidden and
-/// "Hide All Pets" is off; every other pet has no controller, so no window and no timer.
+/// "Hide All Pets" is off; every other pet has no controller, so no window and no ticks. All shown pets are
+/// stepped by one shared 30 Hz `PetTicker`, which has no timer while no pet is ticking.
 ///
-/// Re-reads the library when "Hide All Pets" flips and after change notifications, once per run-loop turn
-/// however many arrive: starts controllers for newly shown pets, stops and drops the ones for removed or
-/// hidden pets and leaves the rest running (each reloads its sprites only when its own folder changed).
+/// Re-reads the library when "Hide All Pets" flips, after change notifications and after `LibraryWatcher` sees
+/// the library folders change (a pet put back from the Trash), once per run-loop turn however many arrive: starts
+/// controllers for newly shown pets, stops and drops the ones for removed or hidden pets and leaves the rest
+/// running (each reloads its sprites only when its own folder changed).
 /// A pet shown again comes back where it was this session; a pet not seen yet takes a spawn position.
 /// A library that cannot be read shows no pets until a later notification.
 @MainActor
@@ -18,6 +20,7 @@ final class PetCoordinator {
     /// Launch-argument reactions, given to the default pet's controller on the first listing only.
     private var pendingDemo: PetDemo
     private var controllers: [String: PetController] = [:]
+    private let ticker = PetTicker()
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var isRunning = false
     /// "Hide All Pets" as of the last reload, so a size change does not re-read the library.
@@ -45,6 +48,7 @@ final class PetCoordinator {
         }
         observers.removeAll()
         stopControllers { _ in true }
+        ticker.stop()
     }
 
     func reload() {
@@ -61,16 +65,20 @@ final class PetCoordinator {
         let demo = pendingDemo
         pendingDemo = PetDemo()
 
-        let shown = settings.isHidden ? [] : records.filter { !$0.hidden }
+        let shown = records.filter { $0.isShown(allHidden: settings.isHidden) }
         let shownIDs = Set(shown.map(\.id))
         stopControllers { !shownIDs.contains($0) }
+        // A folder moved out or back by hand leaves the index as it was; each pet checks its own folder.
+        for controller in controllers.values {
+            controller.reloadIfChanged()
+        }
 
         let added = shown.filter { controllers[$0.id] == nil }
         guard !added.isEmpty else { return }
         let starts = startPositions(for: added.map(\.id))
         let defaultID = records.first?.id
         for record in added {
-            let controller = PetController(store: library.store(for: record.id),
+            let controller = PetController(store: library.store(for: record.id), ticker: ticker,
                                            demo: record.id == defaultID ? demo : PetDemo(),
                                            startX: starts[record.id],
                                            label: record.id)
@@ -140,6 +148,13 @@ final class PetCoordinator {
         observers.append((distributed, petToken))
 
         let local = NotificationCenter.default
+        let folderToken = local.addObserver(
+            forName: LibraryWatcher.changedNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleReload() }
+        }
+        observers.append((local, folderToken))
+
         let settingsToken = local.addObserver(
             forName: Settings.changedNotification, object: nil, queue: .main
         ) { [weak self] _ in

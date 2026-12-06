@@ -82,16 +82,17 @@ struct Arguments {
     }
 
     /// The pet a command works on: the folder at `--root`; otherwise, in `library`, the pet named by `--pet`
-    /// (ignoring case) or else the default pet, which `forWriting` creates when the library has none.
-    /// `nil` only when reading a library with no pets; nothing is created on disk then.
-    func pet(forWriting: Bool) throws -> PetStore? {
-        if let path = value("root") { return PetStore(root: Self.directory(path)) }
+    /// (`PetName.match`: the exact name, else the one pet matching ignoring case) or else the default pet, which
+    /// `forWriting` creates when the library has none. `nil` only when reading a library with no pets; nothing is
+    /// created on disk then.
+    func target(forWriting: Bool) throws -> PetTarget? {
+        if let path = value("root") { return .folder(PetStore(root: Self.directory(path))) }
         let library = self.library
         return try LibraryCall.run {
             guard let name = value("pet") else {
-                return try library.defaultPet(createIfNone: forWriting).map { library.store(for: $0.id) }
+                return try PetTarget.resolve(in: library, named: nil, createIfNone: forWriting)
             }
-            return library.store(for: try Self.pet(named: name, in: library).id)
+            return .pet(library, try Self.pet(named: name, in: library))
         }
     }
 
@@ -102,14 +103,30 @@ struct Arguments {
         _ = try LibraryCall.run { try Self.pet(named: name, in: library) }
     }
 
-    /// `pet(forWriting:)`, with an empty store that reports nothing in place of "no pet": it has no manifest,
-    /// and since nothing can be created under `/dev/null`, a write to it fails instead of creating files.
-    func store(forWriting: Bool) throws -> PetStore {
-        try pet(forWriting: forWriting) ?? PetStore(root: URL(fileURLWithPath: "/dev/null", isDirectory: true))
+    /// Runs `body` through `target.write`: in a library under the lock, and only while the index still lists the
+    /// pet. A pet removed since it was resolved fails with one line, and nothing is written or re-created.
+    /// `--root` writes without a library or its lock. Errors of `body` itself pass through unchanged.
+    func write<T>(to target: PetTarget, _ body: (PetStore) throws -> T) throws -> T {
+        do {
+            return try target.write(body)
+        } catch PetLibraryError.unknownPet {
+            throw CLIError("the pet '\(target.record?.name ?? "")' was removed; nothing was saved")
+        } catch let error as PetLibraryError {
+            throw CLIError(LibraryCall.message(for: error))
+        } catch let error as FileLockError {
+            throw CLIError(LibraryCall.message(for: error))
+        }
     }
 
     private static func pet(named name: String, in library: PetLibrary) throws -> PetRecord {
-        if let record = try library.pet(named: name) { return record }
+        let found: PetRecord?
+        do {
+            found = try library.pet(named: name)
+        } catch PetLibraryError.ambiguousName(let names) {
+            throw CLIError("the name '\(name)' matches more than one pet: \(names.joined(separator: ", ")); "
+                + "type the name exactly")
+        }
+        if let found { return found }
         let names = try library.pets().map(\.name)
         throw CLIError(names.isEmpty
             ? "no pet named '\(name)'; there are no pets yet"

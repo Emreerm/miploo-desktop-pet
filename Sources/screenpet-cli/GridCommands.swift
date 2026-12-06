@@ -3,8 +3,8 @@ import ScreenPetCore
 
 /// `import-sheet`: imports every action of a grid sprite sheet, one action per row.
 extension CLI {
-    /// Validates all arguments and processes the whole sheet before writing anything, then saves through
-    /// `GridImporter.save`: one line per row (an action that cannot be saved is `saved:false` and the others
+    /// Validates all arguments, processes and encodes the whole sheet (`GridImporter.prepare`) before writing
+    /// anything, then saves through `GridImporter.save` under the library lock: one line per row (an action that cannot be saved is `saved:false` and the others
     /// still are), then one `{"action":…,"kept":true}` line per action stored before and not replaced.
     static func importSheet(_ raw: [String]) throws {
         let args = try Arguments(raw, options: ["rows", "preview-dir", "root", "pet", "library"],
@@ -22,11 +22,15 @@ extension CLI {
         let plans = try gridRows.map { try GridRowPlan($0, excludeText: exclusions[$0.action]) }
         try writeGridPreviews(previewDir, plans: plans)
 
-        let store = try args.store(forWriting: true)
+        guard let target = try args.target(forWriting: true) else { throw CLIError("no pet to import into") }
+        let store = target.store
         let excluded = Dictionary(plans.map { ($0.row.action, $0.excluded) }, uniquingKeysWith: { first, _ in first })
+        let prepared = GridImporter.prepare(gridRows, excluded: excluded, store: store)
         var writeErrors: [PetAction: String] = [:]
-        let outcome = GridImporter.save(gridRows, excluded: excluded, to: store) { action, error in
-            writeErrors[action] = message(for: error)
+        let outcome = try args.write(to: target) { store in
+            GridImporter.save(gridRows, excluded: excluded, to: store, prepared: prepared) { action, error in
+                writeErrors[action] = message(for: error)
+            }
         }
         for plan in plans {
             print(plan.line(saved: outcome.saved.contains(plan.row.action), writeError: writeErrors[plan.row.action]))

@@ -62,6 +62,8 @@ enum LibraryCall {
         switch error {
         case let error as PetLibraryError:
             return message(for: error)
+        case FileLockError.timedOut:
+            return "the pet library is busy; try again"
         case FileLockError.openFailed(let code), FileLockError.lockFailed(let code):
             return "the pet library is busy or cannot be locked: \(describe(errno: code))"
         case let error as CocoaError where isReadError(error):
@@ -79,11 +81,16 @@ enum LibraryCall {
             return "the name must be 1-\(PetName.maxLength) characters"
         case .invalidName(.duplicate):
             return "a pet with that name already exists"
+        case .invalidName(.invalidCharacters):
+            return "the name contains characters that cannot be used"
         case .limitReached(let maximum):
             return "at most \(maximum) pets"
-        // Thrown only by rename, hide and remove, which the CLI does not offer; listed so the switch stays exhaustive.
+        // Commands that write map this to a line naming the pet (`Arguments.write`); kept as a fallback.
         case .unknownPet:
             return "that pet no longer exists"
+        // `Arguments` names the typed name in its own line; kept as a fallback.
+        case .ambiguousName(let names):
+            return "the name matches more than one pet: \(names.joined(separator: ", ")); type the name exactly"
         case .trashFailed:
             return "the pet could not be moved to the Trash"
         case .unsupportedVersion(let version):

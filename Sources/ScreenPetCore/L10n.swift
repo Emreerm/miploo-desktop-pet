@@ -84,10 +84,12 @@ public enum L10n {
         case petNew, petNewLimit, petRename, petNameField, petDelete
         case petDeleteTitle, petDeleteDetail, petDeleteConfirm, petDeleteFailed
         case petHidden, petHiddenHelp, petNoWalkHelp, petRenameCancel, petsEmpty
-        case petNameEmpty, petNameTooLong, petNameDuplicate
+        case petNameEmpty, petNameTooLong, petNameDuplicate, petNameInvalidCharacters
         case petAddFailed, petRenameFailed, petRemovedElsewhere, petRemovedChangesDropped
         case petLibraryNewer, petLibraryLocked, petLibraryPaused
-        case importSaveTarget, importPetGone
+        case importSaveTarget, importPetGone, importLibraryBusy
+        // A save into a pet that is not on the desktop
+        case importSavedHidden, importPetHidden
         case discardTitle, discardImageDetail, discardMarksDetail, discardScaleDetail, discardConfirm, discardCancel
     }
 
@@ -212,6 +214,7 @@ public enum L10n {
         case .petNameEmpty: return "Enter a name."
         case .petNameTooLong: return "Use at most %d characters."
         case .petNameDuplicate: return "Another pet already has this name."
+        case .petNameInvalidCharacters: return "This name has characters that can’t be used."
         case .petAddFailed: return "The new pet couldn’t be added. Try again."
         case .petRenameFailed: return "The name couldn’t be saved. Try again."
         case .petRemovedElsewhere: return "“%@” was deleted outside this window."
@@ -221,6 +224,9 @@ public enum L10n {
         case .petLibraryPaused: return "Adding, renaming, deleting and saving are paused until it can be read."
         case .importSaveTarget: return "Saves to"
         case .importPetGone: return "This pet no longer exists, so nothing was saved."
+        case .importLibraryBusy: return "The pet list is busy, so nothing was saved. Try again."
+        case .importSavedHidden: return "Saved. “%@” is hidden; show it from the menu."
+        case .importPetHidden: return "“%@” is hidden; show it from the menu."
         case .discardTitle: return "Discard unsaved changes?"
         case .discardImageDetail: return "The sprite sheet you loaded for “%@” hasn’t been saved. It will be lost."
         case .discardMarksDetail: return "The frames you left out or put back for “%@” haven’t been saved. These changes will be lost."
@@ -340,6 +346,7 @@ public enum L10n {
         case .petNameEmpty: return "Bir ad yazın."
         case .petNameTooLong: return "En fazla %d karakter kullanın."
         case .petNameDuplicate: return "Bu ad başka bir pette kullanılıyor."
+        case .petNameInvalidCharacters: return "Bu adda kullanılamayan karakterler var."
         case .petAddFailed: return "Yeni pet eklenemedi. Yeniden deneyin."
         case .petRenameFailed: return "Ad kaydedilemedi. Yeniden deneyin."
         case .petRemovedElsewhere: return "“%@” bu pencerenin dışında silindi."
@@ -349,6 +356,9 @@ public enum L10n {
         case .petLibraryPaused: return "Liste okunabilene kadar ekleme, adlandırma, silme ve kaydetme durduruldu."
         case .importSaveTarget: return "Kaydedilecek pet:"
         case .importPetGone: return "Bu pet artık yok, bu yüzden hiçbir şey kaydedilmedi."
+        case .importLibraryBusy: return "Pet listesi meşgul, bu yüzden hiçbir şey kaydedilmedi. Yeniden deneyin."
+        case .importSavedHidden: return "Kaydedildi. “%@” gizli; menüden gösterebilirsiniz."
+        case .importPetHidden: return "“%@” gizli; menüden gösterebilirsiniz."
         case .discardTitle: return "Kaydedilmemiş değişiklikler atılsın mı?"
         case .discardImageDetail: return "“%@” için yüklediğiniz sprite sayfası kaydedilmedi. Atılacak."
         case .discardMarksDetail: return "“%@” için çıkardığınız ya da geri aldığınız kareler kaydedilmedi. Bu değişiklikler atılacak."

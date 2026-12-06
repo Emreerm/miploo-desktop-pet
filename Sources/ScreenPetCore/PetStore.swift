@@ -166,6 +166,19 @@ public final class PetStore {
         try writeManifest(manifest)
     }
 
+    /// Rewrites only which frames of `action` are left out; its frames, scale and hint stay. Throws `tooFewFrames`
+    /// before writing when fewer than `minimumKeptFrames` would stay visible; does nothing when it was never saved.
+    public func setExcludedFrames(_ excluded: Set<Int>, for action: PetAction) throws {
+        var manifest = try loadManifest()
+        guard var entry = manifest.actions[action.rawValue] else { return }
+        guard Self.keepsEnoughFrames(frameCount: entry.frameCount, excluded: excluded) else {
+            throw PetStoreError.tooFewFrames
+        }
+        entry.excludedFrames = excluded.filter { (0..<entry.frameCount).contains($0) }.sorted()
+        manifest.actions[action.rawValue] = entry
+        try writeManifest(manifest)
+    }
+
     /// Frames for playback, with excluded frames removed. Empty when the action was never saved.
     public func loadFrames(_ action: PetAction) throws -> [RGBAImage] {
         guard let entry = try loadManifest().actions[action.rawValue] else { return [] }

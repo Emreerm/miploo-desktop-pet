@@ -59,6 +59,7 @@ extension PetNameProblem {
         case .empty: return .petNameEmpty
         case .tooLong: return .petNameTooLong
         case .duplicate: return .petNameDuplicate
+        case .invalidCharacters: return .petNameInvalidCharacters
         }
     }
 
@@ -66,7 +67,7 @@ extension PetNameProblem {
     public func message(language: String = Locale.preferredLanguages.first ?? "en") -> String {
         switch self {
         case .tooLong(let max): return L10n.format(messageKey, max, language: language)
-        case .empty, .duplicate: return L10n.string(messageKey, language: language)
+        case .empty, .duplicate, .invalidCharacters: return L10n.string(messageKey, language: language)
         }
     }
 }

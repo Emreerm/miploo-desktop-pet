@@ -11,6 +11,11 @@ public struct PetRecord: Codable, Equatable, Sendable, Identifiable {
         self.name = name
         self.hidden = hidden
     }
+
+    /// Whether the pet walks on the desktop: not hidden itself, and "Hide All Pets" (`allHidden`) is off.
+    public func isShown(allHidden: Bool) -> Bool {
+        !allHidden && !hidden
+    }
 }
 
 public enum PetLibraryError: Error, Equatable {
@@ -22,6 +27,8 @@ public enum PetLibraryError: Error, Equatable {
     case trashFailed
     /// The index was written by a newer version of Screen Pet; it is neither repaired nor rewritten.
     case unsupportedVersion(Int)
+    /// A typed name matches several pets ignoring case and none exactly; these are their names, in index order.
+    case ambiguousName([String])
 }
 
 /// Several pet folders and their index:
@@ -29,7 +36,12 @@ public enum PetLibraryError: Error, Equatable {
 ///
 /// Every read migrates the legacy `<root>/pet` folder, adopts unindexed folders with a manifest
 /// and sets aside an unreadable index. Every change to the index happens under an exclusive
-/// `flock` on `pets.lock`: lock, re-read, change, atomic write, unlock, then notify.
+/// `flock` on `pets.lock`: lock, re-read, change, atomic write, unlock, then notify. Waiting for the lock
+/// gives up after `FileLock.defaultTimeout` with `FileLockError.timedOut`.
+///
+/// Once the library lists a pet, a regular file (the tombstone) sits at the legacy `<root>/pet` path, so an
+/// older Screen Pet fails to create its single pet folder there instead of starting a second pet. A regular file
+/// at that path is never migrated, replaced or removed.
 public final class PetLibrary {
     public static let maximumPets = 5
 
@@ -41,6 +53,7 @@ public final class PetLibrary {
     private let root: URL
     private let trash: (URL) throws -> Void
     private let notify: () -> Void
+    private let lockTimeout: TimeInterval
     private let fileManager = FileManager.default
 
     public convenience init(root: URL) {
@@ -51,11 +64,14 @@ public final class PetLibrary {
         )
     }
 
-    /// `trash` moves a folder out of the library; `notify` runs after each successful index write.
-    init(root: URL, trash: @escaping (URL) throws -> Void, notify: @escaping () -> Void) {
+    /// `trash` moves a folder out of the library; `notify` runs after each successful index write;
+    /// `lockTimeout` is how long a call waits for another holder of the lock.
+    init(root: URL, trash: @escaping (URL) throws -> Void, notify: @escaping () -> Void,
+         lockTimeout: TimeInterval = FileLock.defaultTimeout) {
         self.root = root
         self.trash = trash
         self.notify = notify
+        self.lockTimeout = lockTimeout
     }
 
     /// The index in order, after migration and repair. Never creates a pet; a clean read writes nothing.
@@ -74,9 +90,15 @@ public final class PetLibrary {
         PetStore(root: petFolder(id))
     }
 
-    /// The pet whose name matches `name`, ignoring case and surrounding whitespace.
+    /// The pet `name` refers to by `PetName.match`: the exact name first, otherwise the one pet whose name matches
+    /// ignoring case. Throws `ambiguousName` when several match ignoring case and none exactly.
     public func pet(named name: String) throws -> PetRecord? {
-        try pets().first { PetName.same($0.name, name) }
+        let records = try pets()
+        switch PetName.match(name, in: records.map(\.name)) {
+        case .none: return nil
+        case .one(let index): return records[index]
+        case .ambiguous(let indices): throw PetLibraryError.ambiguousName(indices.map { records[$0].name })
+        }
     }
 
     /// The first pet in the index. With `createIfNone`, an empty library gets an empty "Pet 1".
@@ -169,6 +191,23 @@ public final class PetLibrary {
     private var lockURL: URL { root.appendingPathComponent("pets.lock") }
     private var petsFolder: URL { root.appendingPathComponent("pets", isDirectory: true) }
     private var legacyFolder: URL { root.appendingPathComponent("pet", isDirectory: true) }
+    private var tombstoneURL: URL { root.appendingPathComponent("pet", isDirectory: false) }
+
+    /// The first line of the tombstone; the rest names the version that wrote it.
+    public static let tombstonePrefix = "Screen Pet keeps its pets in the \"pets\" folder next to this file."
+
+    static var tombstoneText: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        let writer = version.map { "Screen Pet \($0)" } ?? "a development build of Screen Pet"
+        return [
+            tombstonePrefix,
+            "Written by \(writer) (pet library format \(currentVersion)) when it moved the pet that lived in a "
+                + "\"pet\" folder here, or when it created the first pet.",
+            "It stops older versions of Screen Pet from starting a separate pet in a \"pet\" folder. Keep it, and "
+                + "update every copy of Screen Pet (including the one in /Applications) instead.",
+            "",
+        ].joined(separator: "\n")
+    }
 
     private func petFolder(_ id: String) -> URL {
         petsFolder.appendingPathComponent(id, isDirectory: true)
@@ -250,6 +289,7 @@ public final class PetLibrary {
 
     private func needsRepair(_ records: [PetRecord]) throws -> Bool {
         if hasManifest(legacyFolder) { return true }
+        if !records.isEmpty && !Self.itemExists(at: tombstoneURL) { return true }
         let indexed = Set(records.map(\.id))
         return try folderIDsWithManifest().contains { !indexed.contains($0) }
     }
@@ -265,13 +305,16 @@ public final class PetLibrary {
         defer {
             if wrote { notify() }
         }
-        return try FileLock.withExclusiveLock(at: lockURL) {
+        return try FileLock.withExclusiveLock(at: lockURL, timeout: lockTimeout) {
             var records = try repairedIndex(wrote: &wrote)
             let before = records
             let value = try body(&records)
             if records != before {
                 try writeIndex(records)
                 wrote = true
+            }
+            if !records.isEmpty {
+                writeTombstoneIfMissing()
             }
             return (value, records)
         }
@@ -321,6 +364,14 @@ public final class PetLibrary {
         return records
     }
 
+    /// Creates the tombstone when nothing at all is at the legacy path. Never replaces an existing item (a folder
+    /// without a manifest, someone's file, a link). Best effort: when it cannot be written, the next locked call
+    /// tries again, and nothing else depends on it.
+    private func writeTombstoneIfMissing() {
+        guard !Self.itemExists(at: tombstoneURL) else { return }
+        try? Self.writeDurably(Data(Self.tombstoneText.utf8), to: tombstoneURL)
+    }
+
     /// Moves an undecodable index aside; it holds no names worth keeping in place.
     private func setAsideCorruptIndex() throws {
         try Self.renameExclusively(indexURL, to: freeCorruptURL())
@@ -365,6 +416,12 @@ public final class PetLibrary {
 
     private static func posixError() -> POSIXError {
         POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    /// Whether anything (file, folder, link, even a dangling one) is at `url`; links are not followed.
+    private static func itemExists(at url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0
     }
 
     /// `rename(2)` that never copies (fails with EXDEV across volumes) and never replaces an existing item.

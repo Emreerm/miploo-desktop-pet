@@ -75,4 +75,21 @@ final class PetSelectionTests: XCTestCase {
         XCTAssertFalse(PetSelection.createsFirstPet(after: .outsideChange, petsLeft: 0))
         XCTAssertFalse(PetSelection.createsFirstPet(after: .windowOpened, petsLeft: 1))
     }
+
+    func testAPetIsShownOnlyWhenNeitherItNorAllPetsAreHidden() {
+        let shown = PetRecord(id: "a", name: "Kedi", hidden: false)
+        let hidden = PetRecord(id: "b", name: "Tom", hidden: true)
+        XCTAssertTrue(shown.isShown(allHidden: false))
+        XCTAssertFalse(shown.isShown(allHidden: true))
+        XCTAssertFalse(hidden.isShown(allHidden: false))
+        XCTAssertFalse(hidden.isShown(allHidden: true))
+    }
+
+    func testInvalidCharactersHaveTheirOwnMessage() {
+        XCTAssertEqual(PetNameProblem.invalidCharacters.messageKey, .petNameInvalidCharacters)
+        XCTAssertEqual(PetNameProblem.invalidCharacters.message(language: "en"),
+                       "This name has characters that can’t be used.")
+        XCTAssertEqual(PetNameProblem.invalidCharacters.message(language: "tr"),
+                       "Bu adda kullanılamayan karakterler var.")
+    }
 }

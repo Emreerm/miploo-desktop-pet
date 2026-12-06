@@ -170,4 +170,20 @@ final class L10nTests: XCTestCase {
             XCTAssertEqual(L10n.string(key, language: "de-DE"), L10n.string(key, language: "en-US"))
         }
     }
+
+    func testHiddenSaveBusyAndNameCharacterStringsInBothLanguages() {
+        XCTAssertEqual(L10n.format(.importSavedHidden, "Kedi", language: "en-US"),
+                       "Saved. “Kedi” is hidden; show it from the menu.")
+        XCTAssertEqual(L10n.format(.importSavedHidden, "Kedi", language: "tr-TR"),
+                       "Kaydedildi. “Kedi” gizli; menüden gösterebilirsiniz.")
+        XCTAssertEqual(L10n.format(.importPetHidden, "Kedi", language: "en-US"), "“Kedi” is hidden; show it from the menu.")
+        XCTAssertEqual(L10n.format(.importPetHidden, "Kedi", language: "tr-TR"), "“Kedi” gizli; menüden gösterebilirsiniz.")
+        XCTAssertEqual(L10n.string(.importLibraryBusy, language: "en-US"),
+                       "The pet list is busy, so nothing was saved. Try again.")
+        XCTAssertEqual(L10n.string(.importLibraryBusy, language: "tr-TR"),
+                       "Pet listesi meşgul, bu yüzden hiçbir şey kaydedilmedi. Yeniden deneyin.")
+        for key: L10n.Key in [.importSavedHidden, .importPetHidden, .importLibraryBusy, .petNameInvalidCharacters] {
+            XCTAssertNotEqual(L10n.string(key, language: "en-US"), L10n.string(key, language: "tr-TR"), "\(key)")
+        }
+    }
 }

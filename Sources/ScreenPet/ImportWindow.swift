@@ -278,6 +278,8 @@ struct ImportView: View {
         case failed
         /// The library no longer lists the pet; nothing was written.
         case petGone
+        /// Another process held the library lock past the wait; nothing was written.
+        case busy
     }
 
     @ObservedObject var model: ImportModel
@@ -286,6 +288,9 @@ struct ImportView: View {
     let isDropTargeted: Bool
     /// The selected pet's name when there are several pets, shown beside Save.
     let saveTarget: String?
+    /// The selected pet's name while it is not on the desktop (hidden itself, or every pet is hidden), so a
+    /// save says where to show it instead of a bare "Saved".
+    let hiddenPetName: String?
     /// Set while the library cannot be read; Save is disabled.
     let libraryNotice: String?
     /// One line about a change made under the window (a pet deleted elsewhere, a failed delete).
@@ -402,8 +407,7 @@ struct ImportView: View {
     @ViewBuilder
     private var status: some View {
         if let saveFailure {
-            statusLabel(saveFailure == .petGone ? .importPetGone : .importErrorSaveFailed,
-                        symbol: "exclamationmark.triangle.fill", color: .orange)
+            statusLabel(saveFailure.messageKey, symbol: "exclamationmark.triangle.fill", color: .orange)
         } else if let outcome = model.lastGridSave {
             gridStatus(outcome)
         } else if let grid = activeGrid {
@@ -411,8 +415,13 @@ struct ImportView: View {
                 statusLabel(.importNeedTwoFrames, symbol: "exclamationmark.circle", color: .secondary)
             }
         } else if let saved = model.lastSave {
-            statusLabel(saved == .saved ? .importSaved : .importSavedNeedsWalk,
-                        symbol: "checkmark.circle.fill", color: .green)
+            if let hiddenPetName {
+                statusLabel(L10n.format(.importSavedHidden, hiddenPetName), symbol: "checkmark.circle.fill",
+                            color: .green)
+            } else {
+                statusLabel(saved == .saved ? .importSaved : .importSavedNeedsWalk,
+                            symbol: "checkmark.circle.fill", color: .green)
+            }
         } else if hasFrames && model.keptIndices.count < PetStore.minimumKeptFrames {
             statusLabel(.importNeedTwoFrames, symbol: "exclamationmark.circle", color: .secondary)
         } else if hasFrames && model.action != .walk && !model.walkIsImported {
@@ -441,6 +450,9 @@ struct ImportView: View {
             if !model.walkIsImported {
                 statusLabel(.importNeedsWalk, symbol: "info.circle", color: .secondary)
             }
+            if !outcome.saved.isEmpty, let hiddenPetName {
+                statusLabel(L10n.format(.importPetHidden, hiddenPetName), symbol: "eye.slash", color: .secondary)
+            }
         }
     }
 
@@ -465,8 +477,20 @@ struct ImportView: View {
         } catch PetLibraryError.unknownPet {
             saveFailure = .petGone
             onPetGone()
+        } catch FileLockError.timedOut {
+            saveFailure = .busy
         } catch {
             saveFailure = .failed
+        }
+    }
+}
+
+extension ImportView.SaveFailure {
+    var messageKey: L10n.Key {
+        switch self {
+        case .failed: return .importErrorSaveFailed
+        case .petGone: return .importPetGone
+        case .busy: return .importLibraryBusy
         }
     }
 }

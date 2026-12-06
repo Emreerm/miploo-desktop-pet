@@ -60,6 +60,12 @@ final class PetLibraryTests: XCTestCase {
     private var legacyDir: URL { root.appendingPathComponent("pet", isDirectory: true) }
     private var indexURL: URL { root.appendingPathComponent("pets.json") }
 
+    /// A folder (not the tombstone file) at the legacy `pet` path.
+    private var legacyFolderExists: Bool {
+        var isDirectory: ObjCBool = false
+        return fileManager.fileExists(atPath: legacyDir.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
     private func petFolder(_ id: String) -> URL {
         petsDir.appendingPathComponent(id, isDirectory: true)
     }
@@ -141,7 +147,7 @@ final class PetLibraryTests: XCTestCase {
         XCTAssertEqual(pets.count, 1)
         XCTAssertEqual(pets[0].name, "Pet 1")
         XCTAssertNotNil(pets[0].id.range(of: "^[a-z0-9-]+$", options: .regularExpression))
-        XCTAssertFalse(fileManager.fileExists(atPath: legacyDir.path))
+        XCTAssertFalse(legacyFolderExists, "only the tombstone file is left at the legacy path")
         XCTAssertEqual(try library.store(for: pets[0].id).loadManifest(), before)
         XCTAssertEqual(try library.store(for: pets[0].id).loadFrames(.walk).count, before.actions["walk"]?.frameCount)
         XCTAssertEqual(notifications, 1)
@@ -263,7 +269,7 @@ final class PetLibraryTests: XCTestCase {
         let pets = try makeLibrary().pets()
         XCTAssertEqual(pets.first, PetRecord(id: "kedi", name: "Kedi", hidden: true))
         XCTAssertEqual(pets.map(\.name), ["Kedi", "Pet 1"])
-        XCTAssertFalse(fileManager.fileExists(atPath: legacyDir.path))
+        XCTAssertFalse(legacyFolderExists, "only the tombstone file is left at the legacy path")
         XCTAssertEqual(try corruptCopies().count, 1)
     }
 
@@ -315,6 +321,8 @@ final class PetLibraryTests: XCTestCase {
 
     func testIndexedPetWithoutFolderIsAnEmptyPet() throws {
         try writeIndex(#"{"version":1,"pets":[{"id":"ghost","name":"Hayalet","hidden":true}]}"#)
+        // A library that already has its tombstone, so this read has nothing to repair.
+        try Data("tombstone".utf8).write(to: root.appendingPathComponent("pet"))
 
         let library = makeLibrary()
         XCTAssertEqual(try library.pets(), [PetRecord(id: "ghost", name: "Hayalet", hidden: true)])
@@ -514,7 +522,7 @@ final class PetLibraryTests: XCTestCase {
         let pets = try makeLibrary().pets()
         XCTAssertEqual(pets.count, 1)
         XCTAssertEqual(pets.first?.name, "Pet 1")
-        XCTAssertFalse(fileManager.fileExists(atPath: legacyDir.path))
+        XCTAssertFalse(legacyFolderExists, "only the tombstone file is left at the legacy path")
         XCTAssertEqual(try fileManager.contentsOfDirectory(atPath: petsDir.path), pets.map(\.id))
         XCTAssertEqual(try fileManager.contentsOfDirectory(atPath: trashDir.path).count, 40)
     }

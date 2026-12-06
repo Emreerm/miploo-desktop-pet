@@ -32,6 +32,8 @@ final class PetLibraryModel: ObservableObject {
     private let logger = Logger(subsystem: "com.emreerim.ScreenPet", category: "import")
     private var fingerprints: [String: PetFingerprint] = [:]
     private var observer: NSObjectProtocol?
+    /// Folder changes seen by `LibraryWatcher` (a pet put back from the Trash, a folder moved by hand).
+    private var folderObserver: NSObjectProtocol?
     private var reloadScheduled = false
 
     init(library: PetLibrary, defaults: UserDefaults = .standard) {
@@ -59,7 +61,10 @@ final class PetLibraryModel: ObservableObject {
         startObserving()
         do {
             let records = try readPets(after: .windowOpened)
-            let named = preferredName.flatMap { name in records.first { PetName.same($0.name, name) } }
+            var named: PetRecord?
+            if let preferredName, case .one(let index) = PetName.match(preferredName, in: records.map(\.name)) {
+                named = records[index]
+            }
             apply(records, preferred: named?.id ?? defaults.string(forKey: Self.selectedPetKey))
         } catch {
             fail(error)
@@ -70,7 +75,11 @@ final class PetLibraryModel: ObservableObject {
         if let observer {
             DistributedNotificationCenter.default().removeObserver(observer)
         }
+        if let folderObserver {
+            NotificationCenter.default.removeObserver(folderObserver)
+        }
         observer = nil
+        folderObserver = nil
     }
 
     /// Re-reads the library; a selected pet that is gone falls back to the default pet. An outside change that
@@ -240,10 +249,16 @@ final class PetLibraryModel: ObservableObject {
         }
     }
 
+    /// The library's change notification and the folder watcher's both lead to the same coalesced reload.
     private func startObserving() {
         guard observer == nil else { return }
         observer = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(PetStore.changedNotification), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleReload() }
+        }
+        folderObserver = NotificationCenter.default.addObserver(
+            forName: LibraryWatcher.changedNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleReload() }
         }

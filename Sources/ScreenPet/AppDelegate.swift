@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let launchOptions = LaunchOptions(arguments: CommandLine.arguments)
     private var coordinator: PetCoordinator?
     private var statusMenu: StatusMenu?
+    /// Tells the coordinator and the import window about pet folders added or removed outside the app.
+    private let watcher = LibraryWatcher(root: PetLibrary.defaultRoot)
     /// Reads the library each time it opens, so migrations and command-line changes made since launch count.
     /// Opening it with no pets creates "Pet 1".
     private lazy var importWindow = ImportWindowController(
@@ -19,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let coordinator = PetCoordinator(library: library, demo: launchOptions.demo)
         self.coordinator = coordinator
         coordinator.start()
+        watcher.start()
         statusMenu = StatusMenu(library: library) { [weak self] in self?.importWindow.show() }
         if launchOptions.opensImport {
             importWindow.show(loading: launchOptions.importURL)
@@ -31,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        watcher.stop()
         coordinator?.stop()
     }
 }

@@ -43,6 +43,25 @@ final class PetStoreTests: XCTestCase {
         XCTAssertEqual(try store.loadAllFrames(.sleep), frames(4))
     }
 
+    func testSetExcludedFramesRewritesOnlyTheExclusions() throws {
+        try store.saveAction(.sleep, source: frame(1), frames: frames(4), excluded: [2], scale: 0.8, frameCountHint: 6)
+        let framesBefore = try Data(contentsOf: actionFolder(.sleep).appendingPathComponent("frame-00.png"))
+        try store.setExcludedFrames([0, 3], for: .sleep)
+        let entry = try XCTUnwrap(try store.loadManifest().actions["sleep"])
+        XCTAssertEqual(entry.excludedFrames, [0, 3])
+        XCTAssertEqual(entry.frameCount, 4)
+        XCTAssertEqual(entry.scale, 0.8)
+        XCTAssertEqual(entry.frameCountHint, 6)
+        XCTAssertEqual(try Data(contentsOf: actionFolder(.sleep).appendingPathComponent("frame-00.png")), framesBefore)
+
+        XCTAssertThrowsError(try store.setExcludedFrames([0, 1, 2], for: .sleep)) { error in
+            XCTAssertEqual(error as? PetStoreError, .tooFewFrames)
+        }
+        XCTAssertEqual(try store.loadManifest().actions["sleep"]?.excludedFrames, [0, 3])
+        XCTAssertNoThrow(try store.setExcludedFrames([1], for: .run), "an action never saved is left alone")
+        XCTAssertNil(try store.loadManifest().actions["run"])
+    }
+
     func testSetScaleKeepsWalkAtOneAndIgnoresMissingActions() throws {
         try store.saveAction(.walk, source: frame(1), frames: frames(4), excluded: [], scale: 1.0, frameCountHint: nil)
         try store.setScale(0.7, for: .walk)

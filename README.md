@@ -79,12 +79,12 @@ Pets are managed at the top of the import window (*Import Sprite Sheet…*), in 
 
 - **Choose a pet** by clicking it. Everything below the strip, including *Save*, applies to that pet; with two or more pets the window shows *Saves to* and the pet's name next to *Save*.
 - **New Pet** adds an empty pet with the first free name "Pet 1", "Pet 2" and so on, selects it and lets you type its name. With five pets the button is turned off; delete one to add another.
-- **Rename** (the pencil) edits the selected pet's name in place: 1 to 30 characters, different from every other pet's name ignoring case.
-- **Delete** (the trash can) asks first, then moves that pet's sprite sheets and frames to the Trash. You can put the folder back from the Trash; the pet then returns as the next free "Pet N", and you can rename it.
+- **Rename** (the pencil) edits the selected pet's name in place: 1 to 30 characters, different from every other pet's name ignoring case. Line breaks and tabs become spaces, and invisible control characters (including text-direction marks) can't be used.
+- **Delete** (the trash can) asks first, then moves that pet's sprite sheets and frames to the Trash. You can put the folder back from the Trash; a running Screen Pet notices within a moment, and the pet returns as the next free "Pet N", which you can rename.
 
 If you have unsaved changes (a loaded image, frames you left out or put back, or a changed scale), switching pets, adding a pet, loading another image or closing the window asks before discarding them. A pet you hid from the menu stays hidden when you import into it; the strip marks it as hidden.
 
-**Updating from a version with one pet:** your existing pet becomes "Pet 1" with all of its actions and frames. Nothing is deleted.
+**Updating from a version with one pet:** quit the old Screen Pet first (paw menu, *Quit*), replace the copy in `/Applications` (and any other copy you open, for example one set to open at login) with the new one, then open the new one. Your existing pet becomes "Pet 1" with all of its actions and frames. Nothing is deleted. Only one Screen Pet runs at a time: if another copy is already running, the one you open quits right away. An old copy opened after the update can no longer save a pet; its saves fail instead of starting a second pet.
 
 ## Importing a sprite sheet
 
@@ -132,13 +132,13 @@ $CLI import-sheet mia.png --pet "Mia"  # import into a pet other than the first
 
 `import` prints one JSON line with the frames found and the scale used. `--frames` sets the expected count, `--exclude` leaves frames out, `--scale` overrides the suggested scale (not allowed for `walk`, which is always 1.0; change the overall size with Pet Size in the menu) and `--preview` writes a contact sheet of the frames.
 
-**Choosing a pet.** `import`, `import-sheet`, `exclude`, `status` and `remove` work on the first pet in the list unless you pass `--pet <name>`; the name matches ignoring case. Importing with no pets at all creates "Pet 1". An unknown name prints `no pet named '<name>'; pets: <names>` and exits 1 before anything is read or written. `prompt` is the same for every pet and takes no `--pet`. Quote names with spaces or apostrophes for your shell:
+**Choosing a pet.** `import`, `import-sheet`, `exclude`, `status` and `remove` work on the first pet in the list unless you pass `--pet <name>`; the exact name wins, otherwise the name matches ignoring case. A name that matches more than one pet ignoring case prints `the name '<name>' matches more than one pet: <names>; type the name exactly` and exits 1. A pet deleted in the app while a command runs is not re-created: the command prints `the pet '<name>' was removed; nothing was saved` and exits 1. Importing with no pets at all creates "Pet 1". An unknown name prints `no pet named '<name>'; pets: <names>` and exits 1 before anything is read or written. `prompt` is the same for every pet and takes no `--pet`. Quote names with spaces or apostrophes for your shell:
 
 ```sh
 $CLI status --pet "Kedi'm Şans"
 ```
 
-`pets` prints one line per pet in list order, `{"name":"Mia","hidden":false,"actions":["walk","run"]}`, and nothing when there are no pets. `add-pet <name>` adds an empty pet and prints `{"name":"Mia","added":true}`; it exits 1 with `the name must be 1-30 characters`, `a pet named '<name>' already exists` or `at most 5 pets`. Renaming, deleting, hiding and showing pets are done in the app, not on the command line. Importing into a hidden pet does not show it.
+`pets` prints one line per pet in list order, `{"name":"Mia","hidden":false,"actions":["walk","run"]}`, and nothing when there are no pets. `add-pet <name>` adds an empty pet and prints `{"name":"Mia","added":true}`; it exits 1 with `the name must be 1-30 characters`, `a pet named '<name>' already exists`, `the name contains characters that cannot be used` or `at most 5 pets`. A command that waits more than about five seconds for the app or another command to finish with the pet list exits 1 with `the pet library is busy; try again`. Renaming, deleting, hiding and showing pets are done in the app, not on the command line. Importing into a hidden pet does not show it.
 
 `--library <dir>` uses another pet library instead of `~/Library/Application Support/ScreenPet`, and `--root <dir>` uses a single pet folder with no library; `--root` cannot be combined with `--pet` or `--library`.
 

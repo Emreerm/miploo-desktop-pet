@@ -36,11 +36,12 @@ public struct RenameSession: Equatable, Sendable {
 
     /// The same rule for every request but cancel: a valid changed name is committed to `petID`,
     /// an unchanged one just ends, an invalid one keeps the field open and stops the request.
-    /// `otherNames` are the other pets' names (not this one's).
+    /// `otherNames` are the other pets' names (not this one's). An unchanged name is compared after normalizing
+    /// both sides, so a name stored before the current rules is never rewritten or refused just by closing the field.
     public func resolve(before request: Request, otherNames: [String]) -> Resolution {
         if request == .cancel { return .end }
         let name = PetName.normalized(draft)
-        if name == originalName { return .end }
+        if name == PetName.normalized(originalName) { return .end }
         if let problem = PetName.problem(draft, existing: otherNames) { return .keepOpen(problem) }
         return .commit(petID: petID, name: name)
     }

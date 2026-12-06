@@ -586,14 +586,16 @@ final class CLITests: XCTestCase {
     }
 
     /// Quotes, backslashes, spaces and non-ASCII letters survive as one argument and come back as valid JSON.
+    /// A line break is stored as a space, and the name as typed still finds the pet.
     func testNamesAreEscapedInJSON() throws {
-        let name = "Kedi \"the\\cat\" Ğüş\nline 🐈"
-        let added = try lib(["add-pet", name])
+        let typed = "Kedi \"the\\cat\" Ğüş\nline 🐈"
+        let name = "Kedi \"the\\cat\" Ğüş line 🐈"
+        let added = try lib(["add-pet", typed])
         XCTAssertEqual(added.status, 0, added.stderr)
         XCTAssertEqual(try json(added.stdout)["name"] as? String, name)
         XCTAssertEqual(try pets().first?["name"] as? String, name)
 
-        let imported = try lib(["import", try fixturePath(), "--action", "walk", "--pet", name])
+        let imported = try lib(["import", try fixturePath(), "--action", "walk", "--pet", typed])
         XCTAssertEqual(imported.status, 0, imported.stderr)
         XCTAssertEqual(actions(of: name, in: try pets()), ["walk"])
     }
