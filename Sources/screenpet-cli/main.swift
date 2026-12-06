@@ -1,7 +1,7 @@
 import Foundation
 import ScreenPetCore
 
-let usage = "usage: screenpet-cli <import|exclude|prompt|status|remove> [options] [--root <dir>]"
+let usage = "usage: screenpet-cli <import|import-sheet|exclude|prompt|status|remove> [options] [--root <dir>]"
 
 /// One line on stderr, prefixed with the tool name.
 func fail(_ message: String) -> Never {
@@ -36,6 +36,7 @@ let rest = Array(arguments.dropFirst())
 do {
     switch command {
     case "import": try CLI.importSheet(rest)
+    case "import-sheet": try CLI.importGrid(rest)
     case "exclude": try CLI.exclude(rest)
     case "prompt": try CLI.prompt(rest)
     case "status": try CLI.status(rest)

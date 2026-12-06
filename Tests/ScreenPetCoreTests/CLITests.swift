@@ -81,6 +81,14 @@ final class CLITests: XCTestCase {
                        "expected a one-line error: \(result.stderr)", file: file, line: line)
     }
 
+    /// `assertFails`, and the one-line error must contain `message`, so a failure for another reason cannot pass.
+    private func assertFails(_ result: Result, containing message: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        assertFails(result, file: file, line: line)
+        XCTAssertTrue(result.stderr.contains(message), "expected '\(message)' in: \(result.stderr)",
+                      file: file, line: line)
+    }
+
     // MARK: - import
 
     func testImportFixtureStoresEightFrames() throws {
@@ -209,6 +217,173 @@ final class CLITests: XCTestCase {
         assertFails(try cli(["import", fixture, "--action", "walk", "--bogus", "1"]))
         assertFails(try cli(["import", tempDir.appendingPathComponent("missing.png").path, "--action", "walk"]))
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("pet.json").path))
+    }
+
+    // MARK: - import-sheet
+
+    private func gridFixturePath() throws -> String {
+        try XCTUnwrap(
+            Bundle.module.url(forResource: "sample-grid8", withExtension: "png", subdirectory: "Fixtures")
+        ).path
+    }
+
+    /// The JSON lines of a command's stdout, keyed by their `action`.
+    private func linesByAction(_ result: Result) throws -> [String: [String: Any]] {
+        let lines = try result.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.map(json)
+        var byAction: [String: [String: Any]] = [:]
+        for line in lines {
+            byAction[try XCTUnwrap(line["action"] as? String)] = line
+        }
+        XCTAssertEqual(byAction.count, lines.count, "one line per action: \(result.stdout)")
+        return byAction
+    }
+
+    private func importGrid(_ extra: [String] = []) throws -> Result {
+        let result = try cli(["import-sheet", try gridFixturePath()] + extra)
+        XCTAssertEqual(result.status, 0, result.stderr)
+        return result
+    }
+
+    func testImportSheetStoresEightActions() throws {
+        let result = try importGrid()
+        let lines = try result.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.map(json)
+        XCTAssertEqual(lines.compactMap { $0["action"] as? String }, PetAction.gridOrder.map(\.rawValue))
+        for line in lines {
+            XCTAssertEqual(line["saved"] as? Bool, true, "\(line)")
+            XCTAssertEqual(line["frames"] as? Int, 6, "\(line)")
+            XCTAssertEqual(line["detected"] as? Int, 6, "\(line)")
+            XCTAssertEqual(line["usedEqualSplit"] as? Bool, false, "\(line)")
+        }
+
+        let status = try cli(["status"])
+        XCTAssertEqual(status.status, 0, status.stderr)
+        let actions = try XCTUnwrap(try json(status.stdout)["actions"] as? [String: Any])
+        XCTAssertEqual(Set(actions.keys), Set(PetAction.gridOrder.map(\.rawValue)))
+
+        let manifest = try PetStore(root: root).loadManifest()
+        for action in PetAction.gridOrder {
+            let entry = try XCTUnwrap(manifest.actions[action.rawValue], action.rawValue)
+            XCTAssertEqual(entry.scale, 1.0, action.rawValue)
+            XCTAssertEqual(entry.frameCountHint, 6, action.rawValue)
+            XCTAssertEqual(entry.frameCount, 6, action.rawValue)
+        }
+    }
+
+    func testImportSheetExcludePerAction() throws {
+        let result = try importGrid(["--exclude", "walk:5,6", "--exclude", "fall:2"])
+        let lines = try linesByAction(result)
+        XCTAssertEqual(lines["walk"]?["frames"] as? Int, 4)
+        XCTAssertEqual(lines["fall"]?["frames"] as? Int, 5)
+        XCTAssertEqual(lines["run"]?["frames"] as? Int, 6)
+
+        let manifest = try PetStore(root: root).loadManifest()
+        XCTAssertEqual(manifest.actions["walk"]?.excludedFrames, [4, 5])
+        XCTAssertEqual(manifest.actions["fall"]?.excludedFrames, [1])
+        XCTAssertEqual(manifest.actions["run"]?.excludedFrames, [])
+    }
+
+    func testImportSheetSkipsActionBelowTwoFrames() throws {
+        let result = try importGrid(["--exclude", "sleep:1,2,3,4,5"])
+        let lines = try linesByAction(result)
+        XCTAssertEqual(lines.count, 8)
+        XCTAssertEqual(lines["sleep"]?["saved"] as? Bool, false)
+        XCTAssertFalse((lines["sleep"]?["reason"] as? String ?? "").isEmpty)
+        for action in PetAction.gridOrder where action != .sleep {
+            XCTAssertEqual(lines[action.rawValue]?["saved"] as? Bool, true, action.rawValue)
+        }
+        let manifest = try PetStore(root: root).loadManifest()
+        XCTAssertNil(manifest.actions["sleep"])
+        XCTAssertEqual(manifest.actions.count, 7)
+    }
+
+    func testImportSheetWritesPreviews() throws {
+        let previews = tempDir.appendingPathComponent("previews/nested", isDirectory: true)
+        _ = try importGrid(["--preview-dir", previews.path, "--exclude", "walk:1"])
+        let names = try FileManager.default.contentsOfDirectory(atPath: previews.path).sorted()
+        XCTAssertEqual(names, PetAction.gridOrder.map { "\($0.rawValue).png" }.sorted())
+
+        let walkPreview = try RGBAImage(contentsOf: previews.appendingPathComponent("walk.png"))
+        let frames = try PetStore(root: root).loadAllFrames(.walk)
+        XCTAssertEqual(walkPreview, ContactSheet.render(frames, excluded: [0]))
+    }
+
+    func testImportSheetRowMismatchExitsOne() throws {
+        let result = try cli(["import-sheet", try fixturePath()])
+        assertFails(result)
+        XCTAssertTrue(result.stderr.contains("found 1 rows, expected 8"), result.stderr)
+        XCTAssertTrue(result.stderr.contains("--rows"), result.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+
+    func testImportSheetRowsOverride() throws {
+        let magenta: (UInt8, UInt8, UInt8, UInt8) = (255, 0, 255, 255)
+        var sheet = RGBAImage(width: 215, height: 75, fill: magenta)
+        // Row 1 holds six 25 px frames; row 2 four 40 px frames spread over the full width,
+        // so it is split into six equal cells (each cell catches part of a frame).
+        for (row, layout) in [(count: 6, width: 25, step: 35), (count: 4, width: 40, step: 55)].enumerated() {
+            let y0 = 5 + row * 35
+            for frame in 0..<layout.count {
+                let x0 = 5 + frame * layout.step
+                for y in y0..<(y0 + 30) {
+                    for x in x0..<(x0 + layout.width) {
+                        sheet.setPixel(x, y, (230, 190, 150, 255))
+                    }
+                }
+            }
+        }
+        let path = tempDir.appendingPathComponent("two-rows.png")
+        try sheet.writePNG(to: path)
+        assertFails(try cli(["import-sheet", path.path, "--rows", "walk,idle", "--exclude", "sit:1"]),
+                    containing: "--exclude: 'sit' is not a row of this sheet (rows: walk, idle)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), "an action not in the sheet saves nothing")
+        let noneSaved = try cli(["import-sheet", path.path, "--rows", "walk,idle",
+                                 "--exclude", "walk:1,2,3,4,5", "--exclude", "idle:2,3,4,5,6"])
+        assertFails(noneSaved, containing: "no action was saved")
+        XCTAssertEqual(try linesByAction(noneSaved).values.compactMap { $0["saved"] as? Bool }, [false, false])
+        XCTAssertNil(try PetStore(root: root).loadManifest().actions["walk"])
+
+        let result = try cli(["import-sheet", path.path, "--rows", "walk,idle"])
+        XCTAssertEqual(result.status, 0, result.stderr)
+        let lines = try result.stdout.components(separatedBy: "\n").filter { !$0.isEmpty }.map(json)
+        XCTAssertEqual(lines.compactMap { $0["action"] as? String }, ["walk", "idle"])
+        XCTAssertEqual(lines.compactMap { $0["saved"] as? Bool }, [true, true])
+        XCTAssertEqual(lines.compactMap { $0["usedEqualSplit"] as? Bool }, [false, true])
+        XCTAssertEqual(lines.compactMap { $0["detected"] as? Int }, [6, 4])
+        XCTAssertEqual(lines.compactMap { $0["frames"] as? Int }, [6, 6])
+        let manifest = try PetStore(root: root).loadManifest()
+        XCTAssertEqual(Set(manifest.actions.keys), ["walk", "idle"])
+        XCTAssertEqual(try PetStore(root: root).loadSource(.walk).height, 30 + 2 * 2)
+
+        assertFails(try cli(["import-sheet", path.path]),
+                    containing: "found 2 rows, expected 8; pass --rows to name them")
+        assertFails(try cli(["import-sheet", path.path, "--rows", "walk,walk"]),
+                    containing: "--rows must not name an action twice, got 'walk,walk'")
+        assertFails(try cli(["import-sheet", path.path, "--rows", "walk,dance"]),
+                    containing: "unknown action 'dance'")
+        assertFails(try cli(["import-sheet", path.path, "--rows", "walk,idle,sit"]),
+                    containing: "found 2 rows, expected 3; pass --rows to name them")
+        assertFails(try cli(["import-sheet", path.path, "--rows", "walk,idle", "--preview-dir", ""]),
+                    containing: "--preview-dir must not be empty")
+    }
+
+    func testImportSheetBadExcludeExitsOneBeforeSaving() throws {
+        let fixture = try gridFixturePath()
+        assertFails(try cli(["import-sheet", fixture, "--exclude", "nope:1"]),
+                    containing: "unknown action 'nope'")
+        assertFails(try cli(["import-sheet", fixture, "--exclude", "walk:9"]),
+                    containing: "--exclude walk: '9' is not a frame number between 1 and 6")
+        assertFails(try cli(["import-sheet", fixture, "--exclude", "walk:1", "--exclude", "walk:2"]),
+                    containing: "--exclude given more than once for 'walk'")
+        assertFails(try cli(["import-sheet", fixture, "--exclude", "walk"]),
+                    containing: "--exclude must look like <action>:<n,n,...>, got 'walk'")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+
+    func testPromptSheetPrintsGridPrompt() throws {
+        let result = try cli(["prompt", "--sheet"])
+        XCTAssertEqual(result.status, 0, result.stderr)
+        XCTAssertEqual(result.stdout, Prompts.grid + "\n")
+        assertFails(try cli(["prompt", "walk", "--sheet"]))
     }
 
     // MARK: - exclude

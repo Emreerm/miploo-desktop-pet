@@ -11,12 +11,14 @@ struct CLIError: Error {
 }
 
 /// Hand-written parser for `positional... --option value --flag`. Unknown options are errors.
+/// Options in `repeatable` may be given more than once; every other option at most once.
 struct Arguments {
     private(set) var positionals: [String] = []
-    private var values: [String: String] = [:]
+    private var values: [String: [String]] = [:]
     private var flags: Set<String> = []
 
-    init(_ raw: [String], options: Set<String>, flags allowedFlags: Set<String> = []) throws {
+    init(_ raw: [String], options: Set<String>, repeatable: Set<String> = [],
+         flags allowedFlags: Set<String> = []) throws {
         var index = 0
         while index < raw.count {
             let arg = raw[index]
@@ -28,12 +30,14 @@ struct Arguments {
             let name = String(arg.dropFirst(2))
             if allowedFlags.contains(name) {
                 flags.insert(name)
-            } else if options.contains(name) {
+            } else if options.contains(name) || repeatable.contains(name) {
                 guard index < raw.count, !raw[index].hasPrefix("--") else {
                     throw CLIError("missing value for --\(name)")
                 }
-                guard values[name] == nil else { throw CLIError("--\(name) given more than once") }
-                values[name] = raw[index]
+                guard values[name] == nil || repeatable.contains(name) else {
+                    throw CLIError("--\(name) given more than once")
+                }
+                values[name, default: []].append(raw[index])
                 index += 1
             } else {
                 throw CLIError("unknown option \(arg)")
@@ -42,11 +46,16 @@ struct Arguments {
     }
 
     func value(_ name: String) -> String? {
-        values[name]
+        values[name]?.first
+    }
+
+    /// Every value of a repeatable option, in the order given.
+    func allValues(_ name: String) -> [String] {
+        values[name] ?? []
     }
 
     func required(_ name: String) throws -> String {
-        guard let value = values[name] else { throw CLIError("missing required option --\(name)") }
+        guard let value = value(name) else { throw CLIError("missing required option --\(name)") }
         return value
     }
 
@@ -65,7 +74,7 @@ struct Arguments {
 
     /// The pet folder: `--root` when given, otherwise the app's default location.
     var root: URL {
-        guard let path = values["root"] else { return PetStore.defaultRoot }
+        guard let path = value("root") else { return PetStore.defaultRoot }
         return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
     }
 }
@@ -97,15 +106,25 @@ enum Parse {
     /// The single CLI check of the Core minimum, used by `import` and `exclude`.
     static func requireEnoughFrames(frameCount: Int, excluded: Set<Int>) throws {
         guard PetStore.keepsEnoughFrames(frameCount: frameCount, excluded: excluded) else {
-            let minimum = PetStore.minimumKeptFrames
-            throw CLIError("at least \(minimum) frames must stay visible; \(frameCount) found, "
-                + "\(excluded.count) excluded")
+            throw CLIError(tooFewFramesMessage(frameCount: frameCount, excluded: excluded))
         }
+    }
+
+    static func tooFewFramesMessage(frameCount: Int, excluded: Set<Int>) -> String {
+        "at least \(PetStore.minimumKeptFrames) frames must stay visible; \(frameCount) found, "
+            + "\(excluded.count) excluded"
     }
 
     /// Parses a 1-based list like "2,7" into 0-based indices. An empty string selects nothing.
     /// Every index must lie in 1...frameCount, and at least `PetStore.minimumKeptFrames` must stay visible.
     static func frameList(_ text: String, frameCount: Int, option: String) throws -> Set<Int> {
+        let indices = try frameIndices(text, frameCount: frameCount, option: option)
+        try requireEnoughFrames(frameCount: frameCount, excluded: indices)
+        return indices
+    }
+
+    /// `frameList` without the minimum-kept check: every index must lie in 1...frameCount.
+    static func frameIndices(_ text: String, frameCount: Int, option: String) throws -> Set<Int> {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
         var indices = Set<Int>()
@@ -116,7 +135,6 @@ enum Parse {
             }
             indices.insert(number - 1)
         }
-        try requireEnoughFrames(frameCount: frameCount, excluded: indices)
         return indices
     }
 }

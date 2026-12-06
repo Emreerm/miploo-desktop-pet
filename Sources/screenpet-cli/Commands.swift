@@ -1,7 +1,7 @@
 import Foundation
 import ScreenPetCore
 
-/// The five subcommands. Each validates its arguments before touching the pet folder.
+/// The subcommands (`import-sheet` lives in GridCommands.swift). Each validates its arguments before touching the pet folder.
 enum CLI {
     static func importSheet(_ raw: [String]) throws {
         let args = try Arguments(raw, options: ["action", "frames", "exclude", "scale", "preview", "root"])
@@ -14,12 +14,7 @@ enum CLI {
                 + "change the overall size with Pet Size in the menu")
         }
 
-        let source: RGBAImage
-        do {
-            source = try RGBAImage(contentsOf: URL(fileURLWithPath: imagePath))
-        } catch {
-            throw CLIError("cannot read image '\(imagePath)'")
-        }
+        let source = try readImage(imagePath)
         let sheet = try process(source, hint: hint, path: imagePath)
         let excluded = try args.value("exclude").map {
             try Parse.frameList($0, frameCount: sheet.frames.count, option: "--exclude")
@@ -64,7 +59,13 @@ enum CLI {
     }
 
     static func prompt(_ raw: [String]) throws {
-        let args = try Arguments(raw, options: ["root"], flags: ["follow-up"])
+        let args = try Arguments(raw, options: ["root"], flags: ["follow-up", "sheet"])
+        if args.flag("sheet") {
+            _ = try args.positionals()
+            guard !args.flag("follow-up") else { throw CLIError("--sheet cannot be combined with --follow-up") }
+            print(Prompts.grid)
+            return
+        }
         let action = try Parse.action(args.positionals("name")[0])
         print(args.flag("follow-up") ? Prompts.followUp(for: action) : Prompts.full(for: action))
     }
@@ -92,25 +93,39 @@ enum CLI {
         store.postChanged()
     }
 
-    // MARK: - Private
+    // MARK: - Shared with import-sheet
 
-    private static func process(_ source: RGBAImage, hint: Int?, path: String) throws -> ProcessedSheet {
+    static func readImage(_ path: String) throws -> RGBAImage {
         do {
-            return try SpriteSheetProcessor.process(source, frameCountHint: hint)
-        } catch SpriteSheetError.noBackground {
-            throw CLIError("'\(path)' has too little magenta (#FF00FF) background; is it a sprite sheet?")
-        } catch SpriteSheetError.noFrames {
-            throw CLIError("no frames found in '\(path)'")
+            return try RGBAImage(contentsOf: URL(fileURLWithPath: path))
+        } catch {
+            throw CLIError("cannot read image '\(path)'")
         }
     }
 
-    private static func writePreview(_ path: String?, frames: [RGBAImage], excluded: Set<Int>) throws {
+    static func noBackgroundMessage(_ path: String) -> String {
+        "'\(path)' has too little magenta (#FF00FF) background; is it a sprite sheet?"
+    }
+
+    static func writePreview(_ path: String?, frames: [RGBAImage], excluded: Set<Int>) throws {
         guard let path else { return }
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         do {
             try ContactSheet.render(frames, excluded: excluded).writePNG(to: url)
         } catch {
             throw CLIError("cannot write preview to '\(path)'")
+        }
+    }
+
+    // MARK: - Private
+
+    private static func process(_ source: RGBAImage, hint: Int?, path: String) throws -> ProcessedSheet {
+        do {
+            return try SpriteSheetProcessor.process(source, frameCountHint: hint)
+        } catch SpriteSheetError.noBackground {
+            throw CLIError(noBackgroundMessage(path))
+        } catch SpriteSheetError.noFrames {
+            throw CLIError("no frames found in '\(path)'")
         }
     }
 }
