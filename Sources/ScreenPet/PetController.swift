@@ -118,7 +118,9 @@ final class PetController {
             width: max(Self.align(size.width, backing), 1), height: max(Self.align(size.height, backing), 1)
         )
 
-        let index = frameIndex(elapsed: snapshot.elapsedInAction, timing: loaded.timing, loops: loaded.loops)
+        let index = snapshot.holdsFirstFrame
+            ? 0
+            : frameIndex(elapsed: snapshot.elapsedInAction, timing: loaded.timing, loops: loaded.loops)
         let frames = snapshot.facing == .left ? loaded.flipped : loaded.frames
         guard frames.indices.contains(index) else { return }
         if window.frame != frame {

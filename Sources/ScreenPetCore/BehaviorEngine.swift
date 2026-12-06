@@ -21,28 +21,45 @@ public struct BehaviorSnapshot: Equatable, Sendable {
     public var facing: Facing
     public var x: Double
     public var elapsedInAction: TimeInterval
+    /// True while the pet pauses without an idle sprite: draw frame 0 of `action` and stay put.
+    public var holdsFirstFrame: Bool
+    public var routine: Routine
 
-    public init(action: PetAction, facing: Facing, x: Double, elapsedInAction: TimeInterval) {
+    public init(
+        action: PetAction,
+        facing: Facing,
+        x: Double,
+        elapsedInAction: TimeInterval,
+        holdsFirstFrame: Bool = false,
+        routine: Routine = .stroll
+    ) {
         self.action = action
         self.facing = facing
         self.x = x
         self.elapsedInAction = elapsedInAction
+        self.holdsFirstFrame = holdsFirstFrame
+        self.routine = routine
     }
 }
 
-/// Pure state machine choosing the pet's action and position. No timers, no AppKit.
+/// Pure state machine playing routines of actions and moving the pet. No timers, no AppKit.
 public struct BehaviorEngine<R: RandomNumberGenerator> {
+    /// Seconds of ticked time after a nap ends before another nap can begin.
+    public static var napCooldown: TimeInterval { 120 }
     private static var walkSpeed: Double { 40 }
     private static var runSpeed: Double { 110 }
-    private static var sitToSleepProbability: Double { 0.4 }
-    private static var weights: [(PetAction, Double)] {
-        [(.walk, 45), (.idle, 25), (.sit, 15), (.run, 10), (.stretch, 5)]
-    }
+    /// Length of the pause after the user drops the pet.
+    private static var placePause: ClosedRange<Double> { 3...8 }
 
     public private(set) var snapshot: BehaviorSnapshot
     private let actions: [PetAction: ActionTiming]
     private var rng: R
+    /// Steps of the current routine (or pause) that can play with the imported actions.
+    private var plan: [RoutineStep] = []
+    /// Index into `plan` of the playing step. Internal so tests can see routine starts.
+    private(set) var stepIndex = 0
     private var duration: TimeInterval = 0
+    private var timeSinceNap: TimeInterval = .infinity
 
     /// - Precondition: `actions` contains `.walk`.
     public init(actions: [PetAction: ActionTiming], startX: Double, rng: R) {
@@ -50,51 +67,78 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         self.actions = actions
         self.rng = rng
         snapshot = BehaviorSnapshot(action: .walk, facing: .right, x: startX, elapsedInAction: 0)
-        begin(.walk)
+        begin(.stroll)
     }
 
     /// Advances by `dt` seconds inside the horizontal range `minX...maxX`.
     public mutating func tick(dt: TimeInterval, minX: Double, maxX: Double) {
         guard dt.isFinite, dt > 0 else { return }
+        timeSinceNap += dt
         let upper = max(minX, maxX)
         snapshot.x = min(max(snapshot.x, minX), upper)
 
-        if let speed = speed(of: snapshot.action) {
+        if let speed = currentSpeed() {
             move(by: speed * dt, minX: minX, maxX: upper)
         }
 
         snapshot.elapsedInAction += dt
         if snapshot.elapsedInAction >= duration {
-            begin(next(after: snapshot.action))
+            advance()
         }
     }
 
-    /// After a drag: keep `x`, restart with idle if imported, else walk.
+    /// After a drag: keep `x`, drop the current routine and pause before picking a new one.
     public mutating func place(x: Double) {
         snapshot.x = x
-        begin(actions[.idle] != nil ? .idle : .walk)
+        beginPause(Self.placePause)
     }
 
-    // MARK: - Transitions
+    // MARK: - Routines
 
-    private mutating func begin(_ action: PetAction) {
-        snapshot.action = action
+    /// Starts `routine` from its first playable step. Internal so tests can force a routine.
+    mutating func begin(_ routine: Routine) {
+        snapshot.routine = routine
+        plan = routine.steps.filter { $0.action == .idle || actions[$0.action] != nil }
+        startStep(0)
+    }
+
+    /// Discards the current routine and pauses for a random duration in `range`; a fresh routine follows.
+    private mutating func beginPause(_ range: ClosedRange<Double>) {
+        finishRoutine()
+        snapshot.routine = .lookAround
+        plan = [RoutineStep(.idle, .seconds(range))]
+        startStep(0)
+    }
+
+    private mutating func advance() {
+        if stepIndex + 1 < plan.count {
+            startStep(stepIndex + 1)
+        } else {
+            finishRoutine()
+            begin(pickRoutine())
+        }
+    }
+
+    private mutating func finishRoutine() {
+        if snapshot.routine == .nap {
+            timeSinceNap = 0
+        }
+    }
+
+    private mutating func startStep(_ index: Int) {
+        guard plan.indices.contains(index) else { return }
+        stepIndex = index
+        let step = plan[index]
+        let holds = step.action == .idle && actions[.idle] == nil
+        snapshot.action = holds ? .walk : step.action
+        snapshot.holdsFirstFrame = holds
         snapshot.elapsedInAction = 0
-        if action == .walk || action == .run {
+        if !holds, step.action == .walk || step.action == .run {
             snapshot.facing = Bool.random(using: &rng) ? .right : .left
         }
-        duration = randomDuration(for: action)
-    }
-
-    private mutating func randomDuration(for action: PetAction) -> TimeInterval {
-        switch action {
-        case .walk: return Double.random(in: 4...10, using: &rng)
-        case .run: return Double.random(in: 2...4, using: &rng)
-        case .idle: return Double.random(in: 3...8, using: &rng)
-        case .sit: return Double.random(in: 6...15, using: &rng)
-        case .sleep: return Double.random(in: 20...60, using: &rng)
-        case .stretch: return playthrough(of: .stretch)
-        case .fall, .petted: return playthrough(of: action)
+        switch step.length {
+        case .seconds(let range): duration = Double.random(in: range, using: &rng)
+        case .playthrough: duration = playthrough(of: step.action)
         }
     }
 
@@ -106,41 +150,35 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         return Double(action.expectedFrameCount) / action.defaultFPS
     }
 
-    private mutating func next(after finished: PetAction) -> PetAction {
-        switch finished {
-        case .sit:
-            if actions[.sleep] != nil, Double.random(in: 0..<1, using: &rng) < Self.sitToSleepProbability {
-                return .sleep
-            }
-            return weightedPick(excluding: finished)
-        case .sleep:
-            if actions[.stretch] != nil { return .stretch }
-            if actions[.idle] != nil { return .idle }
-            return .walk
-        case .walk, .run, .idle, .stretch, .fall, .petted:
-            return weightedPick(excluding: finished)
+    private func isEligible(_ routine: Routine) -> Bool {
+        switch routine {
+        case .stroll, .lookAround: return true
+        case .nap: return actions[routine.keyAction] != nil && timeSinceNap >= Self.napCooldown
+        case .rest, .sprint: return actions[routine.keyAction] != nil
         }
     }
 
-    private mutating func weightedPick(excluding finished: PetAction) -> PetAction {
-        let imported = Self.weights.filter { actions[$0.0] != nil }
-        let others = imported.filter { $0.0 != finished }
-        let pool = others.isEmpty ? imported : others
-        let total = pool.reduce(0) { $0 + $1.1 }
-        guard total > 0 else { return .walk }
+    /// Weighted pick among eligible routines, avoiding the one that just played when another is eligible.
+    private mutating func pickRoutine() -> Routine {
+        let eligible = Routine.allCases.filter(isEligible)
+        let others = eligible.filter { $0 != snapshot.routine }
+        let pool = others.isEmpty ? eligible : others
+        let total = pool.reduce(0) { $0 + $1.weight }
+        guard total > 0 else { return .stroll }
 
         var roll = Double.random(in: 0..<total, using: &rng)
-        for (action, weight) in pool {
-            if roll < weight { return action }
-            roll -= weight
+        for routine in pool {
+            if roll < routine.weight { return routine }
+            roll -= routine.weight
         }
-        return pool.last?.0 ?? .walk
+        return pool.last ?? .stroll
     }
 
     // MARK: - Movement
 
-    private func speed(of action: PetAction) -> Double? {
-        switch action {
+    private func currentSpeed() -> Double? {
+        guard !snapshot.holdsFirstFrame else { return nil }
+        switch snapshot.action {
         case .walk: return Self.walkSpeed
         case .run: return Self.runSpeed
         case .idle, .sit, .stretch, .sleep, .fall, .petted: return nil

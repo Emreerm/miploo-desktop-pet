@@ -1,5 +1,5 @@
 import XCTest
-import ScreenPetCore
+@testable import ScreenPetCore
 
 /// Deterministic generator so behavior runs are reproducible.
 struct SplitMix64: RandomNumberGenerator {
@@ -31,22 +31,6 @@ final class BehaviorEngineTests: XCTestCase {
         seed: UInt64 = 42
     ) -> BehaviorEngine<SplitMix64> {
         BehaviorEngine(actions: timings(actions), startX: startX, rng: SplitMix64(seed: seed))
-    }
-
-    /// Ticks the engine and returns every (from, to) action change observed.
-    private func transitions(
-        _ engine: inout BehaviorEngine<SplitMix64>,
-        ticks: Int,
-        dt: TimeInterval = 0.1
-    ) -> [(PetAction, PetAction)] {
-        var result: [(PetAction, PetAction)] = []
-        for _ in 0..<ticks {
-            let before = engine.snapshot.action
-            engine.tick(dt: dt, minX: 0, maxX: 1000)
-            let after = engine.snapshot.action
-            if before != after { result.append((before, after)) }
-        }
-        return result
     }
 
     func testStartsWalking() {
@@ -107,59 +91,140 @@ final class BehaviorEngineTests: XCTestCase {
         XCTAssertEqual(seen, [.walk, .sit])
     }
 
-    func testFinishedActionIsNotPickedAgain() {
-        var e = engine([.walk, .idle, .run])
-        var finished = 0
-        var previousElapsed = e.snapshot.elapsedInAction
-        for _ in 0..<20_000 {
-            let before = e.snapshot.action
-            e.tick(dt: 0.1, minX: 0, maxX: 1000)
-            if e.snapshot.elapsedInAction < previousElapsed {
-                finished += 1
-                XCTAssertNotEqual(e.snapshot.action, before)
+    func testStartsWithStroll() {
+        let e = engine(PetAction.allCases)
+        XCTAssertEqual(e.snapshot.routine, .stroll)
+        XCTAssertFalse(e.snapshot.holdsFirstFrame)
+    }
+
+    /// Plays `routine` from its start and returns the action of every step until another routine begins.
+    private func stepActions(of routine: Routine, actions: [PetAction], seed: UInt64 = 5) -> [PetAction] {
+        var e = engine(actions, seed: seed)
+        e.begin(routine)
+        var result = [e.snapshot.action]
+        for _ in 0..<100 {
+            e.tick(dt: 1_000, minX: 0, maxX: 1000)
+            guard e.snapshot.routine == routine else { break }
+            result.append(e.snapshot.action)
+        }
+        return result
+    }
+
+    func testNapPlaysStretchSleepStretchIdleInOrder() {
+        XCTAssertEqual(stepActions(of: .nap, actions: PetAction.allCases), [.stretch, .sleep, .stretch, .idle])
+    }
+
+    func testMissingStepIsSkipped() {
+        let all = PetAction.allCases.filter { $0 != .stretch }
+        XCTAssertEqual(stepActions(of: .nap, actions: all), [.sleep, .idle])
+    }
+
+    func testWalkOnlyPetAlternatesWalkAndHeldPause() {
+        var e = engine([.walk])
+        var sawHeld = false
+        var sawMoving = false
+        for _ in 0..<3_600 {
+            let before = e.snapshot
+            e.tick(dt: 1.0 / 30.0, minX: 0, maxX: 1000)
+            XCTAssertEqual(e.snapshot.action, .walk)
+            if e.snapshot.holdsFirstFrame { sawHeld = true } else { sawMoving = true }
+            if before.holdsFirstFrame {
+                XCTAssertEqual(e.snapshot.x, before.x)
             }
-            previousElapsed = e.snapshot.elapsedInAction
         }
-        XCTAssertGreaterThan(finished, 100)
+        XCTAssertTrue(sawHeld)
+        XCTAssertTrue(sawMoving)
     }
 
-    func testSleepOnlyFollowsSit() {
+    /// Returns the first `count` routines started after the initial one.
+    /// Each 1,000 s tick ends exactly one step, so landing on step 0 means a routine just began.
+    private func routinePicks(_ actions: [PetAction], count: Int, seed: UInt64 = 42) -> [Routine] {
+        var e = engine(actions, seed: seed)
+        var picks: [Routine] = []
+        while picks.count < count {
+            e.tick(dt: 1_000, minX: 0, maxX: 1000)
+            if e.stepIndex == 0 {
+                picks.append(e.snapshot.routine)
+            }
+        }
+        return picks
+    }
+
+    func testIneligibleRoutineNeverPicked() {
+        let noSleep = routinePicks(PetAction.allCases.filter { $0 != .sleep }, count: 2_000)
+        XCTAssertFalse(noSleep.contains(.nap))
+        let noRun = routinePicks(PetAction.allCases.filter { $0 != .run }, count: 2_000)
+        XCTAssertFalse(noRun.contains(.sprint))
+        XCTAssertTrue(noRun.contains(.nap))
+    }
+
+    func testSameRoutineNotRepeated() {
+        var previous = Routine.stroll
+        for routine in routinePicks(PetAction.allCases, count: 2_000) {
+            XCTAssertNotEqual(routine, previous)
+            previous = routine
+        }
+    }
+
+    func testRoutineWeightsRoughlyHold() {
+        var counts: [Routine: Int] = [:]
+        for routine in routinePicks(PetAction.allCases, count: 20_000) {
+            counts[routine, default: 0] += 1
+        }
+        let stroll = counts[.stroll, default: 0]
+        let sprint = counts[.sprint, default: 0]
+        for routine in Routine.allCases where routine != .stroll {
+            XCTAssertGreaterThan(stroll, counts[routine, default: 0], "\(routine)")
+        }
+        for routine in Routine.allCases where routine != .sprint {
+            XCTAssertLessThan(sprint, counts[routine, default: 0], "\(routine)")
+        }
+    }
+
+    func testNapCooldown() {
+        var e = engine(PetAction.allCases, seed: 9)
+        let dt = 0.5
+        var sinceNapEnded: Double?
+        var napsChecked = 0
+        var previous = e.snapshot.routine
+        for _ in 0..<200_000 {
+            e.tick(dt: dt, minX: 0, maxX: 1000)
+            if let since = sinceNapEnded { sinceNapEnded = since + dt }
+            let current = e.snapshot.routine
+            guard current != previous else { continue }
+            if previous == .nap { sinceNapEnded = 0 }
+            if current == .nap, let since = sinceNapEnded {
+                XCTAssertGreaterThanOrEqual(since, BehaviorEngine<SplitMix64>.napCooldown - 1e-9)
+                napsChecked += 1
+            }
+            previous = current
+        }
+        XCTAssertEqual(BehaviorEngine<SplitMix64>.napCooldown, 120)
+        XCTAssertGreaterThan(napsChecked, 10)
+    }
+
+    func testReactiveActionsNeverChosen() {
         var e = engine(PetAction.allCases)
-        let changes = transitions(&e, ticks: 100_000)
-        let intoSleep = changes.filter { $0.1 == .sleep }
-        XCTAssertFalse(intoSleep.isEmpty)
-        for change in intoSleep {
-            XCTAssertEqual(change.0, .sit)
+        for _ in 0..<18_000 {
+            e.tick(dt: 1.0 / 30.0, minX: 0, maxX: 1000)
+            XCTAssertFalse(e.snapshot.action.isReactive)
         }
     }
 
-    func testStretchFollowsSleepWhenImported() {
-        var e = engine(PetAction.allCases, seed: 7)
-        let changes = transitions(&e, ticks: 100_000)
-        let outOfSleep = changes.filter { $0.0 == .sleep }
-        XCTAssertFalse(outOfSleep.isEmpty)
-        for change in outOfSleep {
-            XCTAssertEqual(change.1, .stretch)
-        }
-    }
-
-    func testSleepFallsBackWithoutStretch() {
-        var e = engine([.walk, .sit, .sleep], seed: 3)
-        let changes = transitions(&e, ticks: 100_000)
-        let outOfSleep = changes.filter { $0.0 == .sleep }
-        XCTAssertFalse(outOfSleep.isEmpty)
-        for change in outOfSleep {
-            XCTAssertEqual(change.1, .walk)
+    func testSameSeedGivesSameSnapshots() {
+        var a = engine(PetAction.allCases, seed: 77)
+        var b = engine(PetAction.allCases, seed: 77)
+        for i in 0..<20_000 {
+            let dt = i % 3 == 0 ? 0.05 : 0.2
+            a.tick(dt: dt, minX: 0, maxX: 800)
+            b.tick(dt: dt, minX: 0, maxX: 800)
+            XCTAssertEqual(a.snapshot, b.snapshot)
         }
     }
 
     func testStretchLastsOnePlaythrough() {
-        var e = engine([.walk, .sit, .sleep, .stretch], seed: 11)
-        var guardTicks = 0
-        while e.snapshot.action != .stretch && guardTicks < 200_000 {
-            e.tick(dt: 0.1, minX: 0, maxX: 1000)
-            guardTicks += 1
-        }
+        var e = engine(PetAction.allCases, seed: 11)
+        e.begin(.nap)
         XCTAssertEqual(e.snapshot.action, .stretch)
         XCTAssertEqual(e.snapshot.elapsedInAction, 0)
 
@@ -170,7 +235,7 @@ final class BehaviorEngineTests: XCTestCase {
         XCTAssertEqual(e.snapshot.action, .stretch)
 
         e.tick(dt: 0.02, minX: 0, maxX: 1000)
-        XCTAssertNotEqual(e.snapshot.action, .stretch)
+        XCTAssertEqual(e.snapshot.action, .sleep)
     }
 
     func testShrunkBoundsClampPosition() {
@@ -188,14 +253,21 @@ final class BehaviorEngineTests: XCTestCase {
         e.place(x: 250)
         XCTAssertEqual(e.snapshot.x, 250)
         XCTAssertEqual(e.snapshot.action, .idle)
+        XCTAssertFalse(e.snapshot.holdsFirstFrame)
         XCTAssertEqual(e.snapshot.elapsedInAction, 0)
+        e.tick(dt: 2.5, minX: 0, maxX: 1000)
+        XCTAssertEqual(e.snapshot.x, 250)
+        XCTAssertEqual(e.snapshot.action, .idle)
 
         var walkOnly = engine([.walk])
         walkOnly.tick(dt: 1, minX: 0, maxX: 1000)
         walkOnly.place(x: 40)
         XCTAssertEqual(walkOnly.snapshot.x, 40)
         XCTAssertEqual(walkOnly.snapshot.action, .walk)
+        XCTAssertTrue(walkOnly.snapshot.holdsFirstFrame)
         XCTAssertEqual(walkOnly.snapshot.elapsedInAction, 0)
+        walkOnly.tick(dt: 2.5, minX: 0, maxX: 1000)
+        XCTAssertEqual(walkOnly.snapshot.x, 40)
     }
 
     func testFrameIndexLoopsAndClamps() {
