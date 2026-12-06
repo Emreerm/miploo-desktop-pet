@@ -1,4 +1,5 @@
 import AppKit
+import os
 import ScreenPetCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -7,18 +8,20 @@ import UniformTypeIdentifiers
 /// closing it only hides it, so the accessory app keeps running.
 @MainActor
 final class ImportWindowController: NSObject, NSWindowDelegate {
-    private let store: PetStore
+    /// The pet the window imports into, asked for each time the window is created.
+    private let resolveStore: () throws -> PetStore
     private var window: NSWindow?
     private var model: ImportModel?
     private let appearanceOverride: NSAppearance?
+    private let logger = Logger(subsystem: "com.emreerim.ScreenPet", category: "import")
 
-    init(store: PetStore, appearanceOverride: NSAppearance? = nil) {
-        self.store = store
+    init(resolveStore: @escaping () throws -> PetStore, appearanceOverride: NSAppearance? = nil) {
+        self.resolveStore = resolveStore
         self.appearanceOverride = appearanceOverride
     }
 
     func show(loading url: URL? = nil) {
-        let window = self.window ?? makeWindow()
+        guard let window = self.window ?? makeWindow() else { return }
         NSApp.activate()
         if !window.isVisible {
             window.center()
@@ -35,7 +38,19 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
         model = nil
     }
 
-    private func makeWindow() -> NSWindow {
+    /// `nil` when the pet library cannot be read; the user is told so and nothing opens.
+    private func makeWindow() -> NSWindow? {
+        let store: PetStore
+        do {
+            store = try resolveStore()
+        } catch {
+            logger.error("Could not open the import window: \(String(describing: error), privacy: .public)")
+            NSApp.activate()
+            let alert = NSAlert()
+            alert.messageText = L10n.string(.petLibraryUnreadable)
+            alert.runModal()
+            return nil
+        }
         let model = ImportModel(store: store)
         let size = Self.fittedContentSize()
         let window = NSWindow(

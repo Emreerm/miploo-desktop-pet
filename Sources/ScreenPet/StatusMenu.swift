@@ -1,8 +1,11 @@
 import AppKit
+import os
 import ScreenPetCore
 
 /// The paw in the menu bar and its menu. Items are rebuilt every time the menu opens,
-/// so check marks and titles reflect changes made elsewhere (the CLI, System Settings).
+/// so check marks and titles reflect changes made elsewhere (the CLI, System Settings, the import window).
+/// With two or more pets, or any pet hidden on its own, a Pets section lists them; with two or more the
+/// hide item reads "Hide All Pets".
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     /// Order in Copy Prompt: the grid sheet's row order, as in the import window. Walk, the only required
@@ -16,16 +19,23 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         case action(PetAction, fullRequested: Bool)
     }
 
-    private let store: PetStore
+    /// What one pet item does when chosen.
+    private struct PetToggle {
+        let id: String
+        let hide: Bool
+    }
+
+    private let library: PetLibrary
     private let settings = Settings.shared
+    private let logger = Logger(subsystem: "com.emreerim.ScreenPet", category: "menu")
     private let onImport: () -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
     /// Increments on every copy so an older feedback timer does not restore the icon early.
     private var feedbackGeneration = 0
 
-    init(store: PetStore, onImport: @escaping () -> Void) {
-        self.store = store
+    init(library: PetLibrary, onImport: @escaping () -> Void) {
+        self.library = library
         self.onImport = onImport
         super.init()
         statusItem.button?.image = Self.symbol("pawprint.fill", label: "Screen Pet")
@@ -43,11 +53,31 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private func rebuild() {
         menu.removeAllItems()
+        let pets: [PetRecord]
+        var libraryUnreadable = false
+        do {
+            pets = try library.pets()
+        } catch {
+            logger.error("Could not read the pet library: \(String(describing: error), privacy: .public)")
+            pets = []
+            libraryUnreadable = true
+        }
+        let defaultStore = pets.first.map { library.store(for: $0.id) }
         menu.addItem(item(.importSpriteSheet, symbol: "square.and.arrow.down", action: #selector(importSheet)))
         menu.addItem(.separator())
-        menu.addItem(submenuItem(.copyPrompt, symbol: "doc.on.clipboard", submenu: promptMenu()))
+        menu.addItem(submenuItem(.copyPrompt, symbol: "doc.on.clipboard", submenu: promptMenu(store: defaultStore)))
         menu.addItem(submenuItem(.petSize, symbol: "arrow.up.left.and.arrow.down.right", submenu: sizeMenu()))
-        menu.addItem(visibilityItem())
+        // A lone pet hidden on its own still needs its item, or it could never be shown again.
+        if pets.count >= 2 || pets.contains(where: \.hidden) {
+            menu.addItem(.separator())
+            addPetsSection(pets)
+        }
+        menu.addItem(visibilityItem(severalPets: pets.count >= 2))
+        if libraryUnreadable {
+            let notice = NSMenuItem(title: text(.petLibraryUnreadable), action: nil, keyEquivalent: "")
+            notice.isEnabled = false
+            menu.addItem(notice)
+        }
         menu.addItem(.separator())
         menu.addItem(launchAtLoginItem())
         menu.addItem(.separator())
@@ -56,10 +86,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(quit)
     }
 
-    private func promptMenu() -> NSMenu {
+    /// Check marks show what the default pet has imported.
+    private func promptMenu(store: PetStore?) -> NSMenu {
         let submenu = NSMenu()
         submenu.autoenablesItems = false
-        let imported = importedActions()
+        let imported = importedActions(in: store)
         let grid = item(.copyPromptGrid, action: #selector(copyPrompt(_:)))
         grid.representedObject = PromptRequest.grid
         submenu.addItem(grid)
@@ -103,10 +134,26 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return submenu
     }
 
-    private func visibilityItem() -> NSMenuItem {
-        settings.isHidden
-            ? item(.showPet, symbol: "eye", action: #selector(toggleHidden))
-            : item(.hidePet, symbol: "eye.slash", action: #selector(toggleHidden))
+    /// One item per pet, titled with its name as typed; checked while the pet is not hidden on its own.
+    private func addPetsSection(_ pets: [PetRecord]) {
+        menu.addItem(NSMenuItem.sectionHeader(title: text(.menuPets)))
+        for pet in pets {
+            // Plain title: no format string and no key equivalent, whatever the name contains.
+            let petItem = NSMenuItem(title: pet.name, action: #selector(togglePet(_:)), keyEquivalent: "")
+            petItem.target = self
+            petItem.state = pet.hidden ? .off : .on
+            petItem.representedObject = PetToggle(id: pet.id, hide: !pet.hidden)
+            menu.addItem(petItem)
+        }
+    }
+
+    private func visibilityItem(severalPets: Bool) -> NSMenuItem {
+        switch (settings.isHidden, severalPets) {
+        case (true, false): return item(.showPet, symbol: "eye", action: #selector(toggleHidden))
+        case (false, false): return item(.hidePet, symbol: "eye.slash", action: #selector(toggleHidden))
+        case (true, true): return item(.showAllPets, symbol: "eye", action: #selector(toggleHidden))
+        case (false, true): return item(.hideAllPets, symbol: "eye.slash", action: #selector(toggleHidden))
+        }
     }
 
     private func launchAtLoginItem() -> NSMenuItem {
@@ -130,7 +177,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         case .grid:
             prompt = Prompts.grid
         case let .action(action, fullRequested):
-            prompt = Prompts.menuPrompt(for: action, hasImportedActions: !importedActions().isEmpty,
+            let store = (try? library.defaultPet(createIfNone: false)).flatMap { $0 }.map { library.store(for: $0.id) }
+            prompt = Prompts.menuPrompt(for: action, hasImportedActions: !importedActions(in: store).isEmpty,
                                         fullRequested: fullRequested || NSEvent.modifierFlags.contains(.option))
         }
         let pasteboard = NSPasteboard.general
@@ -142,6 +190,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func chooseSize(_ sender: NSMenuItem) {
         guard let size = sender.representedObject as? PetSize else { return }
         settings.petSize = size
+    }
+
+    /// Writes off the main thread: the library waits for its file lock. The library's change notification
+    /// updates the pets; on failure nothing changes and the menu shows the real state when next opened.
+    @objc private func togglePet(_ sender: NSMenuItem) {
+        guard let toggle = sender.representedObject as? PetToggle else { return }
+        let handle = LibraryHandle(library: library)
+        let logger = logger
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try handle.library.setHidden(toggle.hide, for: toggle.id)
+            } catch {
+                logger.error("Could not change pet visibility: \(String(describing: error), privacy: .public)")
+            }
+        }
     }
 
     @objc private func toggleHidden() {
@@ -166,9 +229,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
     }
 
-    /// A corrupt pet store counts as nothing imported, so the menu keeps working.
-    private func importedActions() -> Set<PetAction> {
-        let keys = (try? store.loadManifest())?.actions.keys
+    /// A corrupt pet store, or no pet at all, counts as nothing imported, so the menu keeps working.
+    private func importedActions(in store: PetStore?) -> Set<PetAction> {
+        let keys = (try? store?.loadManifest())?.actions.keys
         return Set(keys?.compactMap(PetAction.init(rawValue:)) ?? [])
     }
 
@@ -195,6 +258,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         image?.isTemplate = true
         return image
     }
+}
+
+/// Hands the library to a background queue. `PetLibrary` keeps only constants (its root, `FileManager.default`
+/// and closures that move folders to the Trash and post a distributed notification) and serializes index
+/// changes with a file lock, so calling it from another thread is safe.
+private struct LibraryHandle: @unchecked Sendable {
+    let library: PetLibrary
 }
 
 private extension PetAction {

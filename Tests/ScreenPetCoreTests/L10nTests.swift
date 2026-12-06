@@ -92,6 +92,20 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testMultiPetMenuStringsInBothLanguages() {
+        XCTAssertEqual(L10n.string(.menuPets, language: "en-US"), "Pets")
+        XCTAssertEqual(L10n.string(.menuPets, language: "tr-TR"), "Petler")
+        XCTAssertEqual(L10n.string(.hideAllPets, language: "en-US"), "Hide All Pets")
+        XCTAssertEqual(L10n.string(.hideAllPets, language: "tr-TR"), "Tüm Petleri Gizle")
+        XCTAssertEqual(L10n.string(.showAllPets, language: "en-US"), "Show All Pets")
+        XCTAssertEqual(L10n.string(.showAllPets, language: "tr-TR"), "Tüm Petleri Göster")
+        XCTAssertEqual(L10n.string(.petLibraryUnreadable, language: "en-US"), "Can’t read the pet list")
+        XCTAssertEqual(L10n.string(.petLibraryUnreadable, language: "tr-TR"), "Pet listesi okunamıyor")
+        for key: L10n.Key in [.menuPets, .hideAllPets, .showAllPets, .petLibraryUnreadable] {
+            XCTAssertFalse(L10n.string(key, language: "en-US").contains("%"), "\(key) must not be a format")
+        }
+    }
+
     private func placeholders(in text: String) -> [String] {
         let regex = try? NSRegularExpression(pattern: "%(\\d\\$)?[@dlf]+")
         let range = NSRange(text.startIndex..., in: text)

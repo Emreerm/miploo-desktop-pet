@@ -163,6 +163,15 @@ public final class PetStore {
         try writeManifest(manifest)
     }
 
+    /// The current state of `pet.json`; see `PetFingerprint`. Never throws: a missing or unreadable
+    /// manifest has its own stable fingerprint.
+    public func fingerprint() -> PetFingerprint {
+        let attributes = try? fileManager.attributesOfItem(atPath: manifestURL.path)
+        return PetFingerprint(manifest: try? Data(contentsOf: manifestURL),
+                              modified: attributes?[.modificationDate] as? Date,
+                              fileNumber: (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value)
+    }
+
     public func postChanged() {
         DistributedNotificationCenter.default().postNotificationName(
             Notification.Name(Self.changedNotification),

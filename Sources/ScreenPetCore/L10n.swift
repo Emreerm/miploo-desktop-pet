@@ -11,6 +11,8 @@ public enum L10n {
         case petSize
         case sizeSmall, sizeMedium, sizeLarge
         case hidePet, showPet
+        // Several pets: the menu's Pets section
+        case menuPets, hideAllPets, showAllPets, petLibraryUnreadable
         case launchAtLogin
         case quit
         case actionIdle, actionSit, actionWalk, actionRun, actionStretch, actionSleep, actionFall, actionPetted
@@ -104,6 +106,10 @@ public enum L10n {
         case .sizeLarge: return "Large"
         case .hidePet: return "Hide Pet"
         case .showPet: return "Show Pet"
+        case .menuPets: return "Pets"
+        case .hideAllPets: return "Hide All Pets"
+        case .showAllPets: return "Show All Pets"
+        case .petLibraryUnreadable: return "Can’t read the pet list"
         case .launchAtLogin: return "Launch at Login"
         case .quit: return "Quit Screen Pet"
         case .actionIdle: return "Idle"
@@ -196,6 +202,10 @@ public enum L10n {
         case .sizeLarge: return "Büyük"
         case .hidePet: return "Peti Gizle"
         case .showPet: return "Peti Göster"
+        case .menuPets: return "Petler"
+        case .hideAllPets: return "Tüm Petleri Gizle"
+        case .showAllPets: return "Tüm Petleri Göster"
+        case .petLibraryUnreadable: return "Pet listesi okunamıyor"
         case .launchAtLogin: return "Girişte Başlat"
         case .quit: return "Screen Pet’ten Çık"
         case .actionIdle: return "Bekleme"

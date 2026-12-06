@@ -3,31 +3,38 @@ import ScreenPetCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let store = PetStore(root: PetStore.defaultRoot)
+    private let library = PetLibrary(root: PetLibrary.defaultRoot)
     private let launchOptions = LaunchOptions(arguments: CommandLine.arguments)
-    private var petController: PetController?
+    private var coordinator: PetCoordinator?
     private var statusMenu: StatusMenu?
-    private lazy var importWindow = ImportWindowController(store: store,
-                                                           appearanceOverride: launchOptions.appearance)
+    /// Until the import window can choose a pet, it works on the default pet, resolved each time it opens
+    /// so migrations and command-line changes made since launch count. Opening it with no pets creates "Pet 1".
+    private lazy var importWindow = ImportWindowController(
+        resolveStore: { [library] in
+            guard let pet = try library.defaultPet(createIfNone: true) else { throw PetLibraryError.unknownPet("") }
+            return library.store(for: pet.id)
+        },
+        appearanceOverride: launchOptions.appearance
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let controller = PetController(store: store, demo: launchOptions.demo)
-        petController = controller
-        controller.start()
-        statusMenu = StatusMenu(store: store) { [weak self] in self?.importWindow.show() }
+        let coordinator = PetCoordinator(library: library, demo: launchOptions.demo)
+        self.coordinator = coordinator
+        coordinator.start()
+        statusMenu = StatusMenu(library: library) { [weak self] in self?.importWindow.show() }
         if launchOptions.opensImport {
             importWindow.show(loading: launchOptions.importURL)
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        petController?.stop()
+        coordinator?.stop()
     }
 }
 
 /// `--open-import [path]` opens the import window at launch and, with a path, loads that file.
 /// `--appearance dark|light` forces the import window's appearance.
-/// `--demo-drop <points>` and `--demo-hover <seconds>` trigger a reaction once at launch (see `PetDemo`).
+/// `--demo-drop <points>` and `--demo-hover <seconds>` trigger a reaction once at launch on the default pet (see `PetDemo`).
 struct LaunchOptions {
     let opensImport: Bool
     let importURL: URL?

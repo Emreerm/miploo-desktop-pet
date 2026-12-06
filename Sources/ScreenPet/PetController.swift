@@ -3,8 +3,9 @@ import os
 import QuartzCore
 import ScreenPetCore
 
-/// Loads the pet from the store, drives `BehaviorEngine` at 30 Hz and places the pet window above the floor
-/// at the engine's height. Dragging, dropping and petting live in `PetController+Reactions.swift`.
+/// Loads one pet from its store, drives `BehaviorEngine` at 30 Hz and places the pet window above the floor
+/// at the engine's height. The timer runs only while a pet is loaded; `stop()` releases the timer, the
+/// observers and the window. Dragging, dropping and petting live in `PetController+Reactions.swift`.
 @MainActor
 final class PetController {
     private static let tickInterval: TimeInterval = 1.0 / 30.0
@@ -12,6 +13,10 @@ final class PetController {
     private static let maxStep: TimeInterval = 0.25
 
     private let store: PetStore
+    /// Where the pet starts walking on its first load; later reloads keep the engine's position.
+    private let startX: Double?
+    /// Names the pet in log messages (its library id).
+    private let label: String
     let settings = Settings.shared
     let window = PetWindow()
     private let view = PetView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
@@ -20,6 +25,9 @@ final class PetController {
     private(set) var pet: LoadedPet?
     var engine: BehaviorEngine<SystemRandomNumberGenerator>?
     private var timer: Timer?
+    private var isStarted = false
+    /// `pet.json` as of the last load attempt; a change notification reloads only when it differs.
+    private var attempted: PetFingerprint?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     var lastTickTime: CFTimeInterval?
     var isDragging = false
@@ -39,9 +47,11 @@ final class PetController {
     /// Tracks where the cursor came to rest, so only a cursor the user moved onto the pet starts petting.
     var hoverRules = HoverRules()
 
-    init(store: PetStore, demo: PetDemo = PetDemo()) {
+    init(store: PetStore, demo: PetDemo = PetDemo(), startX: Double? = nil, label: String = "pet") {
         self.store = store
         self.demo = demo
+        self.startX = startX.flatMap { $0.isFinite ? $0 : nil }
+        self.label = label
         window.contentView = view
         view.onPressBegan = { [weak self] in self?.pressBegan() }
         view.onPressEnded = { [weak self] in self?.endPress() }
@@ -49,51 +59,89 @@ final class PetController {
         view.onDragEnded = { [weak self] in self?.dragEnded() }
     }
 
-    /// Re-reads the pet folder; hides the window when walk is missing or loading throws.
+    deinit {
+        logger.info("Pet controller released: \(self.label, privacy: .public)")
+    }
+
+    /// X of the pet's center while a pet is loaded.
+    var currentX: Double? {
+        engine?.snapshot.x
+    }
+
+    /// Reloads only when this pet's own folder changed since the last attempt. Change notifications carry
+    /// no payload, so another pet's change arrives here too and must leave this pet untouched.
+    func reloadIfChanged() {
+        guard isStarted, store.fingerprint().changed(since: attempted) else { return }
+        reload()
+    }
+
+    /// Re-reads the pet folder. A pet without walk, or one that fails to load, shows nothing and stops
+    /// ticking until its folder changes.
     func reload() {
+        guard isStarted else { return }
+        // Taken before reading, so a write racing this load changes the fingerprint and loads again.
+        attempted = store.fingerprint()
         let previousX = engine?.snapshot.x
         do {
             guard let loaded = try LoadedPet.load(from: store) else {
-                logger.info("No walk action imported; pet hidden")
+                logger.info("No walk action imported; pet \(self.label, privacy: .public) hidden")
                 clearPet()
                 return
             }
             cancelInteraction()
             pet = loaded
-            let startX = previousX ?? currentVisibleFrame()?.midX ?? 0
-            engine = BehaviorEngine(actions: loaded.timings, startX: startX.isFinite ? startX : 0,
+            let x = previousX ?? startX ?? currentVisibleFrame().map { Double($0.midX) } ?? 0
+            engine = BehaviorEngine(actions: loaded.timings, startX: x.isFinite ? x : 0,
                                     rng: SystemRandomNumberGenerator())
             lastTickTime = nil
+            startTicking()
             update(dt: 0)
+            logger.info("Loaded pet \(self.label, privacy: .public)")
         } catch {
-            logger.error("Could not load pet: \(String(describing: error), privacy: .public)")
+            logger.error("Could not load pet \(self.label, privacy: .public): \(String(describing: error), privacy: .public)")
             clearPet()
         }
     }
 
     func start() {
-        guard timer == nil else { return }
+        guard !isStarted else { return }
+        isStarted = true
         observe()
         reload()
         startDemo()
-        let timer = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.step() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
     }
 
+    /// Stops for good: no timer, no observers, the window closed. Nothing keeps the controller alive.
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        isStarted = false
+        stopTicking()
         for (center, token) in observers {
             center.removeObserver(token)
         }
         observers.removeAll()
+        cancelInteraction()
         window.orderOut(nil)
+        window.close()
     }
 
     // MARK: - Ticking
+
+    private func startTicking() {
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step() }
+        }
+        // A little slack lets the system batch wake-ups; a few milliseconds are invisible at 30 Hz.
+        timer.tolerance = Self.tickInterval / 10
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func stopTicking() {
+        timer?.invalidate()
+        timer = nil
+        lastTickTime = nil
+    }
 
     private func step() {
         let now = CACurrentMediaTime()
@@ -189,7 +237,7 @@ final class PetController {
         let petToken = distributed.addObserver(
             forName: Notification.Name(PetStore.changedNotification), object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.reload() }
+            MainActor.assumeIsolated { self?.reloadIfChanged() }
         }
         observers.append((distributed, petToken))
 
@@ -219,6 +267,7 @@ final class PetController {
 
     private func clearPet() {
         cancelInteraction()
+        stopTicking()
         pet = nil
         engine = nil
         window.orderOut(nil)
