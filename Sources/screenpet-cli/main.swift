@@ -16,6 +16,8 @@ func message(for error: Error) -> String {
         return error.message
     case PetStoreError.corruptManifest:
         return "pet.json is corrupt; re-import an action to repair it"
+    case PetStoreError.tooFewFrames:
+        return "at least \(PetStore.minimumKeptFrames) frames must stay visible"
     case PetStoreError.missingFrame(let name):
         return "pet folder is missing \(name); re-import the action"
     case ImageError.unreadable(let path):

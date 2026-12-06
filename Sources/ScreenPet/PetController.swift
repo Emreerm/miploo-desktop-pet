@@ -90,7 +90,7 @@ final class PetController {
             return
         }
         guard !isDragging else { return }
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+        guard let screen = Self.primaryScreen else {
             window.orderOut(nil)
             return
         }
@@ -197,7 +197,12 @@ final class PetController {
     }
 
     private func currentVisibleFrame() -> NSRect? {
-        (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+        Self.primaryScreen?.visibleFrame
+    }
+
+    /// The display with the menu bar. Not `NSScreen.main`, which follows keyboard focus across displays.
+    private static var primaryScreen: NSScreen? {
+        NSScreen.screens.first
     }
 
     /// Rounds to the screen's pixel grid so frames do not shimmer between device pixels.

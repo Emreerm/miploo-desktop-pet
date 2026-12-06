@@ -157,6 +157,39 @@ final class CLITests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("walk").path))
     }
 
+    func testImportPhotoWithSmallMagentaPatchFails() throws {
+        var photo = RGBAImage(width: 300, height: 200, fill: (90, 120, 80, 255))
+        for y in 50..<56 {
+            for x in 100..<106 {
+                photo.setPixel(x, y, (255, 0, 255, 255))
+            }
+        }
+        let path = tempDir.appendingPathComponent("photo.png")
+        try photo.writePNG(to: path)
+
+        let result = try cli(["import", path.path, "--action", "walk"])
+        assertFails(result)
+        XCTAssertTrue(result.stderr.lowercased().contains("magenta"), result.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("pet.json").path))
+    }
+
+    func testImportRejectsKeepingFewerThanTwoFrames() throws {
+        let fixture = try fixturePath()
+        let tooManyExcluded = try cli(["import", fixture, "--action", "walk", "--exclude", "1,2,3,4,5,6,7"])
+        assertFails(tooManyExcluded)
+        XCTAssertTrue(tooManyExcluded.stderr.contains("2"), tooManyExcluded.stderr)
+        assertFails(try cli(["import", fixture, "--action", "walk", "--frames", "1"]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("pet.json").path))
+    }
+
+    func testImportRejectsScaleForWalk() throws {
+        let result = try cli(["import", try fixturePath(), "--action", "walk", "--scale", "2"])
+        assertFails(result)
+        XCTAssertTrue(result.stderr.contains("walk"), result.stderr)
+        XCTAssertTrue(result.stderr.contains("1.0"), result.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("pet.json").path))
+    }
+
     func testUnknownActionFails() throws {
         assertFails(try cli(["import", try fixturePath(), "--action", "dance"]))
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
@@ -166,8 +199,8 @@ final class CLITests: XCTestCase {
         let fixture = try fixturePath()
         assertFails(try cli(["import", fixture, "--action", "walk", "--frames", "0"]))
         assertFails(try cli(["import", fixture, "--action", "walk", "--frames", "two"]))
-        assertFails(try cli(["import", fixture, "--action", "walk", "--scale", "0"]))
-        assertFails(try cli(["import", fixture, "--action", "walk", "--scale", "-1"]))
+        assertFails(try cli(["import", fixture, "--action", "sit", "--scale", "0"]))
+        assertFails(try cli(["import", fixture, "--action", "sit", "--scale", "-1"]))
         assertFails(try cli(["import", fixture, "--action", "walk", "--exclude", "9"]))
         assertFails(try cli(["import", fixture, "--action", "walk", "--exclude", "0"]))
         assertFails(try cli(["import", fixture, "--action", "walk", "--exclude", "1,2,3,4,5,6,7,8"]))
@@ -199,12 +232,22 @@ final class CLITests: XCTestCase {
     }
 
     func testExcludeKeepsScaleAndHint() throws {
-        let imported = try cli(["import", try fixturePath(), "--action", "walk", "--scale", "1.25"])
+        let imported = try cli(["import", try fixturePath(), "--action", "sit", "--scale", "1.25", "--frames", "6"])
         XCTAssertEqual(imported.status, 0, imported.stderr)
-        XCTAssertEqual(try cli(["exclude", "--action", "walk", "--frames", "1"]).status, 0)
-        let entry = try XCTUnwrap(try PetStore(root: root).loadManifest().actions["walk"])
+        XCTAssertEqual(try cli(["exclude", "--action", "sit", "--frames", "1"]).status, 0)
+        let entry = try XCTUnwrap(try PetStore(root: root).loadManifest().actions["sit"])
         XCTAssertEqual(entry.scale, 1.25)
+        XCTAssertEqual(entry.frameCountHint, 6)
         XCTAssertEqual(entry.excludedFrames, [0])
+    }
+
+    func testExcludeRejectsKeepingFewerThanTwoFrames() throws {
+        _ = try importWalk()
+        let result = try cli(["exclude", "--action", "walk", "--frames", "1,2,3,4,5,6,7"])
+        assertFails(result)
+        XCTAssertTrue(result.stderr.contains("2"), result.stderr)
+        XCTAssertEqual(try PetStore(root: root).loadManifest().actions["walk"]?.excludedFrames, [])
+        XCTAssertEqual(try cli(["exclude", "--action", "walk", "--frames", "1,2,3,4,5,6"]).status, 0)
     }
 
     func testExcludeRejectsInvalidSelections() throws {

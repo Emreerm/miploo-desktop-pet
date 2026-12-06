@@ -9,6 +9,10 @@ enum CLI {
         let action = try Parse.action(args.required("action"))
         let hint = try args.value("frames").map { try Parse.positiveInt($0, option: "--frames") }
         let scaleOverride = try args.value("scale").map(Parse.scale)
+        if scaleOverride != nil && action == .walk {
+            throw CLIError("--scale cannot be used with walk: walk is always 1.0; "
+                + "change the overall size with Pet Size in the menu")
+        }
 
         let source: RGBAImage
         do {
@@ -20,6 +24,7 @@ enum CLI {
         let excluded = try args.value("exclude").map {
             try Parse.frameList($0, frameCount: sheet.frames.count, option: "--exclude")
         } ?? []
+        try Parse.requireEnoughFrames(frameCount: sheet.frames.count, excluded: excluded)
 
         let store = PetStore(root: args.root)
         let visible = sheet.frames.enumerated().filter { !excluded.contains($0.offset) }.map(\.element)
@@ -93,7 +98,7 @@ enum CLI {
         do {
             return try SpriteSheetProcessor.process(source, frameCountHint: hint)
         } catch SpriteSheetError.noBackground {
-            throw CLIError("'\(path)' has no magenta (#FF00FF) background; is it a sprite sheet?")
+            throw CLIError("'\(path)' has too little magenta (#FF00FF) background; is it a sprite sheet?")
         } catch SpriteSheetError.noFrames {
             throw CLIError("no frames found in '\(path)'")
         }

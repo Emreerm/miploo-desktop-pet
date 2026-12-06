@@ -126,4 +126,34 @@ final class PetStoreTests: XCTestCase {
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: actionFolder(.sleep).path))
     }
+
+    func testMinimumKeptFramesIsTwo() {
+        XCTAssertEqual(PetStore.minimumKeptFrames, 2)
+        XCTAssertTrue(PetStore.keepsEnoughFrames(frameCount: 3, excluded: [1]))
+        XCTAssertFalse(PetStore.keepsEnoughFrames(frameCount: 2, excluded: [0]))
+        XCTAssertFalse(PetStore.keepsEnoughFrames(frameCount: 1, excluded: []))
+        XCTAssertTrue(PetStore.keepsEnoughFrames(frameCount: 2, excluded: [5]), "out-of-range indices hide nothing")
+    }
+
+    func testSaveRejectsFewerThanMinimumKeptFrames() throws {
+        XCTAssertThrowsError(
+            try store.saveAction(.walk, source: frame(1), frames: frames(2), excluded: [1], scale: 1.0, frameCountHint: nil)
+        ) { error in
+            XCTAssertEqual(error as? PetStoreError, .tooFewFrames)
+        }
+        XCTAssertThrowsError(
+            try store.saveAction(.sit, source: frame(1), frames: frames(1), excluded: [], scale: 1.0, frameCountHint: nil)
+        ) { error in
+            XCTAssertEqual(error as? PetStoreError, .tooFewFrames)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), "nothing may be written")
+    }
+
+    func testSaveWalkPinsScaleToOne() throws {
+        try store.saveAction(.walk, source: frame(1), frames: frames(2), excluded: [], scale: 2.0, frameCountHint: nil)
+        XCTAssertEqual(try store.loadManifest().actions["walk"]?.scale, 1.0)
+
+        try store.saveAction(.sit, source: frame(1), frames: frames(2), excluded: [], scale: 2.0, frameCountHint: nil)
+        XCTAssertEqual(try store.loadManifest().actions["sit"]?.scale, 2.0)
+    }
 }

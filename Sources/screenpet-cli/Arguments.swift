@@ -94,8 +94,17 @@ enum Parse {
         return value
     }
 
+    /// The single CLI check of the Core minimum, used by `import` and `exclude`.
+    static func requireEnoughFrames(frameCount: Int, excluded: Set<Int>) throws {
+        guard PetStore.keepsEnoughFrames(frameCount: frameCount, excluded: excluded) else {
+            let minimum = PetStore.minimumKeptFrames
+            throw CLIError("at least \(minimum) frames must stay visible; \(frameCount) found, "
+                + "\(excluded.count) excluded")
+        }
+    }
+
     /// Parses a 1-based list like "2,7" into 0-based indices. An empty string selects nothing.
-    /// Every index must lie in 1...frameCount, and at least one frame must stay visible.
+    /// Every index must lie in 1...frameCount, and at least `PetStore.minimumKeptFrames` must stay visible.
     static func frameList(_ text: String, frameCount: Int, option: String) throws -> Set<Int> {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return [] }
@@ -107,9 +116,7 @@ enum Parse {
             }
             indices.insert(number - 1)
         }
-        guard indices.count < frameCount else {
-            throw CLIError("\(option) would exclude every frame; at least one must stay")
-        }
+        try requireEnoughFrames(frameCount: frameCount, excluded: indices)
         return indices
     }
 }

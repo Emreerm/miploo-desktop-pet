@@ -29,7 +29,7 @@ VERSION="$1"
 [[ "$SIGN_IDENTITY" == Developer\ ID\ Application* ]] \
     || die "SIGN_IDENTITY must be a 'Developer ID Application' identity for notarization"
 
-for tool in xcrun ditto gh codesign spctl; do
+for tool in git swift xcrun ditto gh codesign spctl; do
     require_tool "$tool"
 done
 
@@ -45,7 +45,22 @@ if gh release view "$TAG" >/dev/null 2>&1; then
     die "release $TAG already exists"
 fi
 
-echo "==> Building $TAG"
+# The release must be built from exactly the commit the tag will point at.
+echo "==> Checking that the working tree is clean and pushed"
+[[ -z "$(git status --porcelain)" ]] \
+    || die "working tree has uncommitted or untracked changes; commit or remove them first"
+git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1 \
+    || die "current branch has no upstream; push it with 'git push -u' first"
+git fetch --quiet || die "git fetch failed; cannot check that HEAD is pushed"
+COMMIT="$(git rev-parse HEAD)"
+[[ "$COMMIT" == "$(git rev-parse '@{u}')" ]] \
+    || die "HEAD ($COMMIT) is not the same as its upstream; push or pull first"
+
+echo "==> Running tests"
+swift build
+swift test
+
+echo "==> Building $TAG from $COMMIT"
 VERSION="$VERSION" SIGN_IDENTITY="$SIGN_IDENTITY" "$REPO_ROOT/scripts/build-app.sh"
 
 echo "==> Zipping for notarization"
@@ -65,6 +80,6 @@ rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 
 echo "==> Creating GitHub release $TAG"
-gh release create "$TAG" "$ZIP" --title "Screen Pet $VERSION" --generate-notes
+gh release create "$TAG" "$ZIP" --target "$COMMIT" --title "Screen Pet $VERSION" --generate-notes
 
 echo "==> Released $TAG"

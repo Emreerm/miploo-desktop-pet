@@ -95,7 +95,9 @@ struct LoadedPet {
         }
         let first = images[0]
         let fps = entry.fps.isFinite && entry.fps > 0 ? entry.fps : action.defaultFPS
-        let scale = entry.scale.isFinite && entry.scale > 0 ? entry.scale : 1
+        let stored = entry.scale.isFinite && entry.scale > 0 ? entry.scale : 1
+        // A manifest from an older CLI or edited by hand may hold another walk scale; walk is always 1.0.
+        let scale = ScaleEstimator.effectiveScale(for: action, requested: stored)
         return LoadedAction(
             frames: frames,
             flipped: flipped,

@@ -132,7 +132,7 @@ struct ImportView: View {
         } else if let saved = model.lastSave {
             statusLabel(saved == .saved ? .importSaved : .importSavedNeedsWalk,
                         symbol: "checkmark.circle.fill", color: .green)
-        } else if hasFrames && model.keptIndices.count < ImportModel.minimumKeptFrames {
+        } else if hasFrames && model.keptIndices.count < PetStore.minimumKeptFrames {
             statusLabel(.importNeedTwoFrames, symbol: "exclamationmark.circle", color: .secondary)
         } else if hasFrames && model.action != .walk && !model.walkIsImported {
             statusLabel(.importNeedsWalk, symbol: "info.circle", color: .secondary)

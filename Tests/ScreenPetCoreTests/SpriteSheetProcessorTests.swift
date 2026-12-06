@@ -67,6 +67,48 @@ final class SpriteSheetProcessorTests: XCTestCase {
         }
     }
 
+    /// A photo, not a sheet: a small magenta patch in an opaque image must not become a 1-frame "pet".
+    func testPhotoWithSmallMagentaPatchThrowsNoBackground() {
+        var photo = RGBAImage(width: 300, height: 200, fill: (90, 120, 80, 255))
+        for y in 50..<56 {
+            for x in 100..<106 {
+                photo.setPixel(x, y, magenta)
+            }
+        }
+        XCTAssertThrowsError(try SpriteSheetProcessor.process(photo)) { error in
+            XCTAssertEqual(error as? SpriteSheetError, .noBackground)
+        }
+    }
+
+    /// An image whose left `percent` columns are magenta and the rest opaque fur.
+    private func image(backgroundPercent percent: Int) -> RGBAImage {
+        var img = RGBAImage(width: 100, height: 10, fill: fur)
+        for y in 0..<10 {
+            for x in 0..<percent {
+                img.setPixel(x, y, magenta)
+            }
+        }
+        return img
+    }
+
+    func testBackgroundShareBelowMinimumThrowsNoBackground() {
+        XCTAssertEqual(SpriteSheetProcessor.minimumBackgroundShare, 0.25)
+        XCTAssertThrowsError(try SpriteSheetProcessor.process(image(backgroundPercent: 24))) { error in
+            XCTAssertEqual(error as? SpriteSheetError, .noBackground)
+        }
+        XCTAssertNoThrow(try SpriteSheetProcessor.process(image(backgroundPercent: 25)))
+    }
+
+    func testFixtureAndSyntheticSheetsClearTheBackgroundShareComfortably() throws {
+        let fixtureShare = SpriteSheetProcessor.backgroundShare(ChromaKey.removeBackground(try fixture()))
+        let syntheticShare = SpriteSheetProcessor.backgroundShare(
+            ChromaKey.removeBackground(syntheticSheet(background: magenta))
+        )
+        XCTAssertGreaterThan(fixtureShare, 2 * SpriteSheetProcessor.minimumBackgroundShare, "fixture \(fixtureShare)")
+        XCTAssertGreaterThan(syntheticShare, 2 * SpriteSheetProcessor.minimumBackgroundShare,
+                             "synthetic \(syntheticShare)")
+    }
+
     func testAllMagentaImageThrowsNoFrames() {
         let allMagenta = RGBAImage(width: 50, height: 50, fill: magenta)
         XCTAssertThrowsError(try SpriteSheetProcessor.process(allMagenta)) { error in

@@ -33,6 +33,8 @@ public struct PetManifest: Codable, Equatable, Sendable {
 public enum PetStoreError: Error, Equatable {
     case corruptManifest
     case missingFrame(String)
+    /// Fewer than `PetStore.minimumKeptFrames` frames would stay visible.
+    case tooFewFrames
 }
 
 /// Stores processed pet frames on disk:
@@ -48,6 +50,16 @@ public final class PetStore {
     }
 
     public static let changedNotification = "com.emreerim.ScreenPet.petChanged"
+
+    /// Every stored action keeps at least this many visible frames; one frame is not an animation.
+    public static let minimumKeptFrames = 2
+
+    /// True when `frameCount` frames minus `excluded` leaves at least `minimumKeptFrames`.
+    /// Indices outside `0..<frameCount` hide nothing.
+    public static func keepsEnoughFrames(frameCount: Int, excluded: Set<Int>) -> Bool {
+        let hidden = excluded.filter { (0..<frameCount).contains($0) }.count
+        return frameCount - hidden >= minimumKeptFrames
+    }
 
     private let root: URL
     private let fileManager = FileManager.default
@@ -74,8 +86,13 @@ public final class PetStore {
     /// Writes the action into a temporary sibling folder and swaps it in,
     /// so a failed save leaves the previous version of the action intact.
     /// A corrupt `pet.json` is replaced by a fresh manifest, so saving again repairs the store.
+    /// Throws `tooFewFrames` before writing anything when fewer than `minimumKeptFrames` stay visible.
+    /// Walk's scale is always stored as 1.0 (`ScaleEstimator.effectiveScale`), whatever is passed.
     public func saveAction(_ action: PetAction, source: RGBAImage, frames: [RGBAImage],
                            excluded: Set<Int>, scale: Double, frameCountHint: Int?) throws {
+        guard Self.keepsEnoughFrames(frameCount: frames.count, excluded: excluded) else {
+            throw PetStoreError.tooFewFrames
+        }
         var manifest: PetManifest
         do {
             manifest = try loadManifest()
@@ -100,7 +117,7 @@ public final class PetStore {
         manifest.actions[action.rawValue] = ActionManifest(
             frameCount: frames.count,
             excludedFrames: excluded.sorted(),
-            scale: scale,
+            scale: ScaleEstimator.effectiveScale(for: action, requested: scale),
             fps: action.defaultFPS,
             frameCountHint: frameCountHint
         )

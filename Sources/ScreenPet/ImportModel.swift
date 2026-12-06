@@ -7,7 +7,6 @@ import ScreenPetCore
 final class ImportModel: ObservableObject {
     static let scaleRange: ClosedRange<Double> = 0.3...2.0
     static let frameCountRange: ClosedRange<Int> = 1...24
-    static let minimumKeptFrames = 2
 
     enum SaveResult: Equatable {
         case saved, savedNeedsWalk
@@ -60,7 +59,9 @@ final class ImportModel: ObservableObject {
     // MARK: - Derived state
 
     var keptIndices: [Int] { frames.indices.filter { !excluded.contains($0) } }
-    var canSave: Bool { source != nil && !isProcessing && keptIndices.count >= Self.minimumKeptFrames }
+    var canSave: Bool {
+        source != nil && !isProcessing && PetStore.keepsEnoughFrames(frameCount: frames.count, excluded: excluded)
+    }
     var hasMismatch: Bool { !frames.isEmpty && detectedCount != action.expectedFrameCount }
     var walkIsImported: Bool { importedActions.contains(.walk) }
     var suggestedScale: Double { Self.clampScale(ScaleEstimator.suggestedScale(for: action, frames: frames, walkFrames: walkFrames)) }

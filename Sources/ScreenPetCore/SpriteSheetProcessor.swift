@@ -8,7 +8,7 @@ public struct ProcessedSheet: Sendable {
 }
 
 public enum SpriteSheetError: Error, Equatable {
-    /// Keying removed nothing: the image has no magenta or transparent background.
+    /// Too little of the image is magenta or transparent background for it to be a sprite sheet.
     case noBackground
     /// No frame with opaque content was found.
     case noFrames
@@ -16,11 +16,16 @@ public enum SpriteSheetError: Error, Equatable {
 
 /// The whole sheet pipeline: key out the background, find frames, align them.
 public enum SpriteSheetProcessor {
+    /// The smallest share of keyed-out pixels for an image to count as a sprite sheet.
+    /// A real sheet is mostly background (the ChatGPT fixture is about 92%, the synthetic test
+    /// sheets about 52%); a photo with a few magenta-ish pixels is far below this.
+    static let minimumBackgroundShare = 0.25
+
     public static func process(
         _ source: RGBAImage, frameCountHint: Int? = nil, keying: KeyingOptions = .init()
     ) throws -> ProcessedSheet {
         let keyed = ChromaKey.removeBackground(source, options: keying)
-        guard hasTransparentPixel(keyed) else { throw SpriteSheetError.noBackground }
+        guard backgroundShare(keyed) >= minimumBackgroundShare else { throw SpriteSheetError.noBackground }
 
         let detected = FrameSlicer.detectFrames(in: keyed)
         let useEqualSplit = frameCountHint.map { $0 != detected.count } ?? false
@@ -33,7 +38,13 @@ public enum SpriteSheetProcessor {
         return ProcessedSheet(frames: frames, detectedCount: detected.count, usedEqualSplit: useEqualSplit)
     }
 
-    private static func hasTransparentPixel(_ image: RGBAImage) -> Bool {
-        stride(from: 3, to: image.pixels.count, by: 4).contains { image.pixels[$0] == 0 }
+    /// Fraction of pixels that keying made fully transparent; 0 for an empty image.
+    static func backgroundShare(_ keyed: RGBAImage) -> Double {
+        let total = keyed.pixels.count / 4
+        guard total > 0 else { return 0 }
+        let transparent = stride(from: 3, to: keyed.pixels.count, by: 4).reduce(0) { count, index in
+            keyed.pixels[index] == 0 ? count + 1 : count
+        }
+        return Double(transparent) / Double(total)
     }
 }
