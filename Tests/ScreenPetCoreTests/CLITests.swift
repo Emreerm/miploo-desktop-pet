@@ -219,6 +219,18 @@ final class CLITests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("pet.json").path))
     }
 
+    func testImportRejectsMultiRowSheet() throws {
+        let grid = try gridFixturePath()
+        let result = try cli(["import", grid, "--action", "walk"])
+        assertFails(result)
+        XCTAssertEqual(result.stderr,
+                       "screenpet-cli: '\(grid)' has 8 rows; use import-sheet for a sheet with all actions\n")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), "nothing may be stored")
+
+        _ = try importWalk()  // a single-row sheet still imports
+        XCTAssertEqual(try PetStore(root: root).loadFrames(.walk).count, 8)
+    }
+
     // MARK: - import-sheet
 
     private func gridFixturePath() throws -> String {

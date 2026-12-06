@@ -119,9 +119,17 @@ enum CLI {
 
     // MARK: - Private
 
+    /// Keys the image once for both the sheet pipeline and the row check. Not a sprite sheet is reported
+    /// first; then an image with several row bands (a grid sheet) is refused, so it is never saved as one action.
     private static func process(_ source: RGBAImage, hint: Int?, path: String) throws -> ProcessedSheet {
+        let keyed = ChromaKey.removeBackground(source)
         do {
-            return try SpriteSheetProcessor.process(source, frameCountHint: hint)
+            let sheet = try SpriteSheetProcessor.process(keyed: keyed, frameCountHint: hint)
+            let rows = FrameSlicer.detectRows(in: keyed).count
+            guard rows <= 1 else {
+                throw CLIError("'\(path)' has \(rows) rows; use import-sheet for a sheet with all actions")
+            }
+            return sheet
         } catch SpriteSheetError.noBackground {
             throw CLIError(noBackgroundMessage(path))
         } catch SpriteSheetError.noFrames {

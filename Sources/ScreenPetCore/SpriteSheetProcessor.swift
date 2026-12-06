@@ -30,7 +30,7 @@ public enum SpriteSheetProcessor {
     }
 
     /// The pipeline after keying, for callers that already keyed the image.
-    static func process(keyed: RGBAImage, frameCountHint: Int?) throws(SpriteSheetError) -> ProcessedSheet {
+    public static func process(keyed: RGBAImage, frameCountHint: Int?) throws(SpriteSheetError) -> ProcessedSheet {
         try requireBackground(keyed)
 
         let detected = FrameSlicer.detectFrames(in: keyed)
