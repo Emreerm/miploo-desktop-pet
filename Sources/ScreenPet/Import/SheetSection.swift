@@ -1,7 +1,8 @@
 import ScreenPetCore
 import SwiftUI
 
-/// Step 1. Empty, working and failed states share one large drop zone; a loaded sheet collapses to a row.
+/// Step 1. Empty, working and failed states share one large drop zone; a loaded sheet collapses to a row
+/// (while it is shown, a drag over the window lights the whole window instead: `WindowDropHighlight`).
 struct SheetSection: View {
     @ObservedObject var model: ImportModel
     let isDropTargeted: Bool
@@ -40,7 +41,6 @@ struct SheetSection: View {
         }
         .padding(10)
         .panel()
-        .overlay(targetOutline)
     }
 
     // MARK: - Drop zone
@@ -62,12 +62,14 @@ struct SheetSection: View {
         .frame(maxWidth: .infinity, minHeight: 420)
         .background(
             RoundedRectangle(cornerRadius: 14)
-                .fill(isDropTargeted ? ImportStyle.accent.opacity(0.08) : Color.secondary.opacity(0.04))
+                .fill(isDropTargeted ? ImportStyle.accent.opacity(ImportStyle.dropTargetWash)
+                                     : Color.secondary.opacity(0.04))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14)
                 .strokeBorder(isDropTargeted ? ImportStyle.accent : Color.secondary.opacity(0.35),
-                              style: StrokeStyle(lineWidth: isDropTargeted ? 2 : 1.25, dash: [6, 5]))
+                              style: StrokeStyle(lineWidth: isDropTargeted ? ImportStyle.dropTargetLineWidth : 1.25,
+                                                 dash: ImportStyle.dropDash))
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string(.importDropAccessibility))
@@ -109,12 +111,6 @@ struct SheetSection: View {
                 .controlSize(.large)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private var targetOutline: some View {
-        RoundedRectangle(cornerRadius: ImportStyle.cornerRadius)
-            .strokeBorder(ImportStyle.accent, lineWidth: 2)
-            .opacity(isDropTargeted ? 1 : 0)
     }
 }
 

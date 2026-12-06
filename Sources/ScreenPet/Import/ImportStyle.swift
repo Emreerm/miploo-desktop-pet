@@ -21,8 +21,15 @@ enum ImportStyle {
     static let panel = Color(nsColor: .controlBackgroundColor)
     static let hairline = Color(nsColor: .separatorColor)
 
-    static let windowSize = CGSize(width: 720, height: 740)
+    static let windowSize = CGSize(width: 720, height: 764)
+    /// The shortest the window's content gets on a small screen; below the ideal height the steps scroll.
+    static let minimumWindowHeight: CGFloat = 480
     static let cornerRadius: CGFloat = 10
+
+    /// The drop look, shared by step 1's drop zone and the window-wide highlight.
+    static let dropTargetWash = 0.08
+    static let dropTargetLineWidth: CGFloat = 2
+    static let dropDash: [CGFloat] = [6, 5]
     static let railWidth: CGFloat = 28
 
     static let stepTitle = Font.system(size: 13, weight: .semibold)

@@ -50,6 +50,8 @@ final class ImportModel: ObservableObject {
     private var walkFrames: [RGBAImage]?
     /// True when the frames came from a file dropped in this window rather than from the store.
     private var hasPendingFile = false
+    /// Where the sheet shown came from, for the count notice. A re-split of a stored sheet counts as fresh.
+    private var sheetOrigin: FrameCountNotice.Origin = .fresh
     /// Bumped on every load, so a slow pipeline run cannot overwrite a newer one.
     private var generation = 0
 
@@ -66,7 +68,9 @@ final class ImportModel: ObservableObject {
         if let grid { return !isProcessing && grid.canSaveAny }
         return source != nil && !isProcessing && PetStore.keepsEnoughFrames(frameCount: frames.count, excluded: excluded)
     }
-    var hasMismatch: Bool { !frames.isEmpty && detectedCount != action.expectedFrameCount }
+    var hasMismatch: Bool {
+        !frames.isEmpty && FrameCountNotice.shows(for: action, detected: detectedCount, origin: sheetOrigin)
+    }
     var walkIsImported: Bool { importedActions.contains(.walk) }
     var suggestedScale: Double { Self.clampScale(ScaleEstimator.suggestedScale(for: action, frames: frames, walkFrames: walkFrames)) }
 
@@ -103,6 +107,7 @@ final class ImportModel: ObservableObject {
         sourceName = url.lastPathComponent
         frameCountHint = nil
         hasPendingFile = true
+        sheetOrigin = .fresh
         run { try LoadedSheet.load(url) }
     }
 
@@ -110,6 +115,7 @@ final class ImportModel: ObservableObject {
     func reprocess() {
         guard let source, grid == nil else { return }
         let hint = frameCountHint
+        sheetOrigin = .fresh
         run { .single(source, try SpriteSheetProcessor.process(source, frameCountHint: hint)) }
     }
 
@@ -226,6 +232,7 @@ final class ImportModel: ObservableObject {
         frameCountHint = entry.frameCountHint
         // Without a hint the frames are exactly what detection found; with one, detect again off the main thread.
         detectedCount = stored.count
+        sheetOrigin = .stored(frameCountHint: entry.frameCountHint)
         if entry.frameCountHint != nil {
             refreshDetectedCount(of: storedSource)
         }
@@ -248,6 +255,7 @@ final class ImportModel: ObservableObject {
 
     private func clearSheet() {
         grid = nil
+        sheetOrigin = .fresh
         source = nil
         sourceImage = nil
         sourceName = nil

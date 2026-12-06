@@ -56,6 +56,9 @@ public enum L10n {
         case importSaved
         case importSavedNeedsWalk
         case importStoredSheet
+        case importOneImageTitle
+        case importOneImageDetail
+        case importOneImageButton
         // Grid import: one sheet, one action per row
         case importErrorRowCount
         case importGridFoundRows
@@ -154,6 +157,9 @@ public enum L10n {
         case .importSaved: return "Saved. The pet now uses this animation."
         case .importSavedNeedsWalk: return "Saved. The pet appears once Walk is imported."
         case .importStoredSheet: return "Saved sheet"
+        case .importOneImageTitle: return "Every action in one image"
+        case .importOneImageDetail: return "One ChatGPT image with all eight actions, one per row."
+        case .importOneImageButton: return "Import All Actions…"
         case .importErrorRowCount:
             return "Found %d rows. A sheet with all actions has %d rows; a single-action sheet has 1. "
                 + "Generate the sheet with All Actions (One Image) from Copy Prompt in the menu, then drop it here."
@@ -243,6 +249,9 @@ public enum L10n {
         case .importSaved: return "Kaydedildi. Pet artık bu animasyonu kullanıyor."
         case .importSavedNeedsWalk: return "Kaydedildi. Pet, Yürüme içe aktarıldığında görünecek."
         case .importStoredSheet: return "Kayıtlı sayfa"
+        case .importOneImageTitle: return "Tek görselde tüm hareketler"
+        case .importOneImageDetail: return "Sekiz hareketin hepsi tek bir ChatGPT görselinde, her satırda bir hareket."
+        case .importOneImageButton: return "Tüm Hareketleri İçe Aktar…"
         case .importErrorRowCount:
             return "%d satır bulundu. Tüm hareketleri içeren bir sayfada %d satır, tek hareketli bir sayfada 1 satır olur. "
                 + "Sayfayı menüdeki Prompt Kopyala’dan Tüm Hareketler (Tek Görsel) ile oluşturun, sonra buraya bırakın."

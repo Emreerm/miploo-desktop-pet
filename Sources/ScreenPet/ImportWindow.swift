@@ -37,8 +37,9 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let model = ImportModel(store: store)
+        let size = Self.fittedContentSize()
         let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: ImportStyle.windowSize),
+            contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -47,13 +48,25 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.appearance = appearanceOverride
-        window.contentViewController = NSHostingController(rootView: ImportView(model: model) { [weak self] in
-            self?.chooseFile()
-        })
-        window.setContentSize(ImportStyle.windowSize)
+        window.contentViewController = NSHostingController(
+            rootView: ImportView(model: model, contentHeight: size.height) { [weak self] in self?.chooseFile() }
+        )
+        window.setContentSize(size)
         self.window = window
         self.model = model
         return window
+    }
+
+    /// The ideal size, made shorter on a screen too short for it (the steps then scroll).
+    private static func fittedContentSize() -> CGSize {
+        let ideal = ImportStyle.windowSize
+        let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
+        let contentRect = NSRect(origin: .zero, size: ideal)
+        let titleBar = NSWindow.frameRect(forContentRect: contentRect, styleMask: styleMask).height - ideal.height
+        let height = WindowFit.contentHeight(ideal: ideal.height, minimum: ImportStyle.minimumWindowHeight,
+                                             visibleHeight: NSScreen.main.map { Double($0.visibleFrame.height) },
+                                             titleBarHeight: titleBar)
+        return CGSize(width: ideal.width, height: height.rounded(.down))
     }
 
     private func chooseFile() {
@@ -75,6 +88,8 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
 /// A grid sheet swaps steps 2 and 3 for the selected row's frames and a review of every row.
 struct ImportView: View {
     @ObservedObject var model: ImportModel
+    /// Below `ImportStyle.windowSize.height` on a short screen; the steps then scroll between the fixed top and footer.
+    let contentHeight: CGFloat
     let onChooseFile: () -> Void
 
     @State private var isDropTargeted = false
@@ -82,37 +97,64 @@ struct ImportView: View {
 
     private var hasFrames: Bool { !model.frames.isEmpty && !model.isProcessing }
     private var activeGrid: GridImportState? { model.isProcessing ? nil : model.grid }
+    /// Step 1 shows the large drop zone (empty, working or failed) instead of the loaded sheet row.
+    private var showsDropZone: Bool { model.sourceImage == nil || model.isProcessing }
+    /// A single-action sheet is on screen (stored or chosen), so the one-image path is offered above it.
+    private var offersOneImage: Bool { model.grid == nil && model.sourceImage != nil && !model.isProcessing }
+    private var isHeightCapped: Bool { contentHeight < ImportStyle.windowSize.height }
 
     var body: some View {
         VStack(spacing: 0) {
+            if offersOneImage {
+                OneImageBanner(onChooseFile: onChooseFile)
+                Divider()
+            }
             ActionPicker(model: model)
                 .padding(.horizontal, 24)
-                .padding(.vertical, 14)
+                // Tighter under the one-image band, so the steps keep their room.
+                .padding(.vertical, offersOneImage ? 10 : 14)
             Divider()
-            VStack(alignment: .leading, spacing: 0) {
-                StepSection(number: 1, title: L10n.string(.importStepSheet)) {
-                    SheetSection(model: model, isDropTargeted: isDropTargeted, onChooseFile: onChooseFile)
+            if isHeightCapped {
+                ScrollView(.vertical) {
+                    steps.padding(.bottom, 18)
                 }
-                if let grid = activeGrid {
-                    gridSteps(grid)
-                } else {
-                    StepSection(number: 2, title: L10n.string(.importStepFrames), isActive: hasFrames) {
-                        FramesSection(model: model)
-                    }
-                    StepSection(number: 3, title: L10n.string(.importStepSize), isActive: hasFrames, isLast: true) {
-                        SizeSection(model: model)
-                    }
-                }
+            } else {
+                steps
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            Spacer(minLength: 0)
             footer
         }
-        .frame(width: ImportStyle.windowSize.width, height: ImportStyle.windowSize.height)
+        .frame(width: ImportStyle.windowSize.width, height: contentHeight)
+        .overlay {
+            if isDropTargeted && !showsDropZone {
+                WindowDropHighlight()
+            }
+        }
+        // The whole window takes a drop in every state, empty areas included, not only the drop zone.
+        .contentShape(Rectangle())
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
         .onChange(of: model.frames.count) { saveFailed = false }
         .onChange(of: model.grid == nil) { saveFailed = false }
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            StepSection(number: 1, title: L10n.string(.importStepSheet)) {
+                SheetSection(model: model, isDropTargeted: isDropTargeted, onChooseFile: onChooseFile)
+            }
+            if let grid = activeGrid {
+                gridSteps(grid)
+            } else {
+                StepSection(number: 2, title: L10n.string(.importStepFrames), isActive: hasFrames) {
+                    FramesSection(model: model)
+                }
+                StepSection(number: 3, title: L10n.string(.importStepSize), isActive: hasFrames, isLast: true) {
+                    SizeSection(model: model)
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 18)
     }
 
     @ViewBuilder

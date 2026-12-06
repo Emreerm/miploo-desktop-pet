@@ -49,6 +49,20 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testOneImageControlInBothLanguages() {
+        XCTAssertEqual(L10n.string(.importOneImageTitle, language: "en-US"), "Every action in one image")
+        XCTAssertEqual(L10n.string(.importOneImageTitle, language: "tr-TR"), "Tek görselde tüm hareketler")
+        XCTAssertEqual(L10n.string(.importOneImageDetail, language: "en-US"),
+                       "One ChatGPT image with all eight actions, one per row.")
+        XCTAssertEqual(L10n.string(.importOneImageDetail, language: "tr-TR"),
+                       "Sekiz hareketin hepsi tek bir ChatGPT görselinde, her satırda bir hareket.")
+        XCTAssertEqual(L10n.string(.importOneImageButton, language: "en-US"), "Import All Actions…")
+        XCTAssertEqual(L10n.string(.importOneImageButton, language: "tr-TR"), "Tüm Hareketleri İçe Aktar…")
+        // The control uses the empty state's wording for the one-image sheet.
+        XCTAssertTrue(L10n.string(.importDropSubtitle, language: "en-US").contains("every action in one image"))
+        XCTAssertTrue(L10n.string(.importDropSubtitle, language: "tr-TR").contains("tek görselde tüm hareketler"))
+    }
+
     func testKeptFromBeforeInBothLanguages() {
         XCTAssertEqual(L10n.format(.importGridKeptFromBefore, "Sleep", language: "en-US"), "Kept from before: Sleep")
         XCTAssertEqual(L10n.format(.importGridKeptFromBefore, "Uyku", language: "tr-TR"), "Önceden kalan: Uyku")
