@@ -32,7 +32,7 @@ Screen Pet is free and needs no API key or account. The app makes no network req
 
 ## Install
 
-Download `ScreenPet.zip` from the [latest release](https://github.com/Emreerm/screen-pet-skill/releases/latest), unzip it and move **ScreenPet.app** to `/Applications`. The release build is signed and notarized.
+Download `ScreenPet.zip` from the [latest release](https://github.com/Emreerm/screen-pet-skill/releases/latest), unzip it and move **ScreenPet.app** to `/Applications`. Release builds are signed with a Developer ID and notarized by Apple. If no release is listed yet, [build from source](#building-from-source).
 
 Screen Pet has no Dock icon. Everything lives in the paw menu:
 
@@ -91,11 +91,20 @@ $CLI status                            # print imported actions as JSON
 $CLI remove --action sleep             # delete an action
 ```
 
-`import` prints one JSON line with the frames found and the scale used. `--frames` sets the expected count, `--exclude` leaves frames out, `--scale` overrides the suggested scale and `--preview` writes a contact sheet of the frames. Every command accepts `--root <dir>` to use another pet folder.
+`import` prints one JSON line with the frames found and the scale used. `--frames` sets the expected count, `--exclude` leaves frames out, `--scale` overrides the suggested scale (not allowed for `walk`, which is always 1.0; change the overall size with Pet Size in the menu) and `--preview` writes a contact sheet of the frames. Every command accepts `--root <dir>` to use another pet folder.
 
 ## Claude Code skill
 
-_Coming in the next update._
+If you use [Claude Code](https://claude.com/claude-code), the `screen-pet` skill takes you from a photo of your pet to a running desktop pet. Ask something like "turn my cat into a desktop pet" and Claude installs Screen Pet if it is missing (after asking you), gives you the ChatGPT prompt to paste next to your photo, imports the sprite sheet you bring back, looks at every frame for missing limbs, smears or merged frames, offers to leave the bad ones out, and launches the app. Walk comes first; the other actions follow one at a time in the same ChatGPT chat. You do the ChatGPT step yourself: the skill never uploads your photo and never asks for an API key.
+
+Install it by copying the skill folder into your Claude Code skills folder:
+
+```sh
+git clone https://github.com/Emreerm/screen-pet-skill.git
+mkdir -p ~/.claude/skills && cp -R screen-pet-skill/skill/screen-pet ~/.claude/skills/
+```
+
+Or download the repository and copy the `skill/screen-pet` folder to `~/.claude/skills/` by hand. Start a new Claude Code session to pick it up.
 
 ## Building from source
 
