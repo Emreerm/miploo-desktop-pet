@@ -4,7 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// An integer rectangle in pixel coordinates, origin at the top-left.
-public struct PixelRect: Equatable {
+public struct PixelRect: Equatable, Sendable {
     public var x: Int
     public var y: Int
     public var width: Int
@@ -24,7 +24,7 @@ public enum ImageError: Error, Equatable {
 }
 
 /// An RGBA8 pixel buffer with straight (non-premultiplied) alpha, stored row-major from the top-left.
-public struct RGBAImage: Equatable {
+public struct RGBAImage: Equatable, Sendable {
     public let width: Int
     public let height: Int
     public var pixels: [UInt8]

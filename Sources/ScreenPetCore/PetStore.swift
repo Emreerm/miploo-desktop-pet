@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ActionManifest: Codable, Equatable {
+public struct ActionManifest: Codable, Equatable, Sendable {
     public var frameCount: Int
     /// 0-based frame indices hidden from playback, sorted ascending.
     public var excludedFrames: [Int]
@@ -17,7 +17,7 @@ public struct ActionManifest: Codable, Equatable {
     }
 }
 
-public struct PetManifest: Codable, Equatable {
+public struct PetManifest: Codable, Equatable, Sendable {
     public static let currentVersion = 1
 
     public var version: Int

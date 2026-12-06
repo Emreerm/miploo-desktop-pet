@@ -1,7 +1,7 @@
 import Foundation
 
 /// The six things a pet can do. Raw values name the on-disk folders and manifest keys.
-public enum PetAction: String, CaseIterable, Codable {
+public enum PetAction: String, CaseIterable, Codable, Sendable {
     case idle, sit, walk, run, stretch, sleep
 
     /// Number of frames the sprite sheet prompt asks for.

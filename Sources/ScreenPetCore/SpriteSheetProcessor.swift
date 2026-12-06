@@ -1,5 +1,5 @@
 /// The aligned frames cut from one sprite sheet.
-public struct ProcessedSheet {
+public struct ProcessedSheet: Sendable {
     public let frames: [RGBAImage]
     /// Number of frames found by column-run detection, before any hint override.
     public let detectedCount: Int

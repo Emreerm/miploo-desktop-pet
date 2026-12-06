@@ -1,18 +1,23 @@
 import AppKit
 import ScreenPetCore
-import UniformTypeIdentifiers
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = PetStore(root: PetStore.defaultRoot)
+    private let launchOptions = LaunchOptions(arguments: CommandLine.arguments)
     private var petController: PetController?
     private var statusMenu: StatusMenu?
+    private lazy var importWindow = ImportWindowController(store: store,
+                                                           appearanceOverride: launchOptions.appearance)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let controller = PetController(store: store)
         petController = controller
         controller.start()
-        statusMenu = StatusMenu(store: store) { [weak self] in self?.importSpriteSheet() }
+        statusMenu = StatusMenu(store: store) { [weak self] in self?.importWindow.show() }
+        if launchOptions.opensImport {
+            importWindow.show(loading: launchOptions.importURL)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -20,67 +25,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-// MARK: - Import (temporary: Task 10 replaces this with the import window)
+/// `--open-import [path]` opens the import window at launch and, with a path, loads that file.
+/// `--appearance dark|light` forces the import window's appearance.
+struct LaunchOptions {
+    let opensImport: Bool
+    let importURL: URL?
+    let appearance: NSAppearance?
 
-extension AppDelegate {
-    private enum ImportFailure: Error {
-        case unreadable, noBackground, noFrames, saveFailed
-
-        var messageKey: L10n.Key {
-            switch self {
-            case .unreadable: return .importErrorUnreadable
-            case .noBackground: return .importErrorNoBackground
-            case .noFrames: return .importErrorNoFrames
-            case .saveFailed: return .importErrorSaveFailed
-            }
+    init(arguments: [String]) {
+        let rest = Array(arguments.dropFirst())
+        let importIndex = rest.firstIndex(of: "--open-import")
+        opensImport = importIndex != nil
+        importURL = importIndex.flatMap { index in
+            let next = index + 1
+            guard rest.indices.contains(next), !rest[next].hasPrefix("--") else { return nil }
+            return URL(fileURLWithPath: (rest[next] as NSString).expandingTildeInPath)
         }
-    }
-
-    /// Asks for an image and imports it as the walk action.
-    func importSpriteSheet() {
-        NSApp.activate()
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.message = L10n.string(.importPanelMessage)
-        panel.prompt = L10n.string(.importPanelButton)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-
-        do {
-            try importWalk(from: url)
-            store.postChanged()
-        } catch let failure as ImportFailure {
-            showImportAlert(failure)
-        } catch {
-            showImportAlert(.saveFailed)
+        let appearanceIndex = rest.firstIndex(of: "--appearance").map { $0 + 1 }
+        switch appearanceIndex.flatMap({ rest.indices.contains($0) ? rest[$0] : nil }) {
+        case "dark": appearance = NSAppearance(named: .darkAqua)
+        case "light": appearance = NSAppearance(named: .aqua)
+        default: appearance = nil
         }
-    }
-
-    private func importWalk(from url: URL) throws {
-        guard let source = try? RGBAImage(contentsOf: url) else { throw ImportFailure.unreadable }
-        let sheet: ProcessedSheet
-        do {
-            sheet = try SpriteSheetProcessor.process(source)
-        } catch SpriteSheetError.noBackground {
-            throw ImportFailure.noBackground
-        } catch {
-            throw ImportFailure.noFrames
-        }
-        do {
-            try store.saveAction(.walk, source: source, frames: sheet.frames,
-                                 excluded: [], scale: 1, frameCountHint: nil)
-        } catch {
-            throw ImportFailure.saveFailed
-        }
-    }
-
-    private func showImportAlert(_ failure: ImportFailure) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = L10n.string(.importFailedTitle)
-        alert.informativeText = L10n.string(failure.messageKey)
-        alert.addButton(withTitle: L10n.string(.ok))
-        alert.runModal()
     }
 }
