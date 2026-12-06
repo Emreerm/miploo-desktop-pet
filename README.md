@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/Emreerm/screen-pet-skill/releases/latest">Download</a> ·
   <a href="#how-it-works">How it works</a> ·
+  <a href="#several-pets">Several pets</a> ·
   <a href="#command-line">Command line</a> ·
   <a href="#building-from-source">Build from source</a>
 </p>
@@ -42,8 +43,9 @@ Screen Pet has no Dock icon. Everything lives in the paw menu:
 | --- | --- |
 | Import Sprite Sheet… | Opens the import window |
 | Copy Prompt | *All Actions (One Image)* copies the one-image prompt; below it, one prompt per action. Hold Option for an action's full prompt |
-| Pet Size | Small, Medium or Large |
-| Hide Pet / Show Pet | Hides the pet without quitting |
+| Pet Size | Small, Medium or Large, for every pet |
+| Pets | With two or more pets (or a pet you hid), one item per pet: click a name to hide or show that pet. A check mark means the pet is not hidden on its own; while *Hide All Pets* is on, no pet is on screen, whatever the check marks show |
+| Hide Pet / Show Pet | Hides the pet without quitting. With two or more pets it reads *Hide All Pets* / *Show All Pets* |
 | Launch at Login | Starts Screen Pet when you log in |
 
 The interface is in English and Turkish, following your system language.
@@ -69,12 +71,27 @@ Your pet can have eight actions, in this row order on the one-image sheet. **Onl
 - **Falling.** Drag the pet up and let go: it falls back down to the bottom of the screen. Without a Fall animation it falls in its Idle (or Walk) pose.
 - **Petting.** Rest the mouse on the pet for a moment, without clicking, and it stops to be petted until shortly after you move away. Passing over it does not count, and neither does the pet walking under a mouse you left still; a sleeping pet is not woken. You can still click and drag it while it is being petted. Without a Petted animation it stops in its Sit (or Idle) animation instead.
 
+## Several pets
+
+You can keep up to five pets, for example your dog and your cat, and they all walk along the bottom of the screen at the same time. Each pet has its own actions and plays its own routines; they start spread out across the screen and don't interact, so they may walk past or over each other. *Pet Size* applies to all of them.
+
+Pets are managed at the top of the import window (*Import Sprite Sheet…*), in a strip with one entry per pet: its first walk frame and its name.
+
+- **Choose a pet** by clicking it. Everything below the strip, including *Save*, applies to that pet; with two or more pets the window shows *Saves to* and the pet's name next to *Save*.
+- **New Pet** adds an empty pet with the first free name "Pet 1", "Pet 2" and so on, selects it and lets you type its name. With five pets the button is turned off; delete one to add another.
+- **Rename** (the pencil) edits the selected pet's name in place: 1 to 30 characters, different from every other pet's name ignoring case.
+- **Delete** (the trash can) asks first, then moves that pet's sprite sheets and frames to the Trash. You can put the folder back from the Trash; the pet then returns as the next free "Pet N", and you can rename it.
+
+If you have unsaved changes (a loaded image, frames you left out or put back, or a changed scale), switching pets, adding a pet, loading another image or closing the window asks before discarding them. A pet you hid from the menu stays hidden when you import into it; the strip marks it as hidden.
+
+**Updating from a version with one pet:** your existing pet becomes "Pet 1" with all of its actions and frames. Nothing is deleted.
+
 ## Importing a sprite sheet
 
-Choose *Import Sprite Sheet…* and drop the image on the window, or choose it. Screen Pet tells whether it holds every action or a single one.
+Choose *Import Sprite Sheet…*, select the pet at the top of the window and drop the image on the window, or choose it. Screen Pet tells whether it holds every action or a single one.
 
 <p align="center">
-  <img src="assets/import-window.png" alt="The Import Sprite Sheet window with an eight-row sheet of a curly brown dog loaded: a tab per action, the six walk frames, and a review of all eight actions, each with six frames" width="560">
+  <img src="assets/import-window.png" alt="The Import Sprite Sheet window with a pet strip at the top listing two pets, Rex and Mia, and New Pet; below it an eight-row sheet of a curly brown dog loaded: a tab per action, the six walk frames, and a review of all eight actions" width="560">
 </p>
 
 **One image with every action.** The window shows *8 rows found, one action per row* and a tab per action. Click an action to see its frames and click a frame to leave it out of the animation; at least two frames must stay in. If ChatGPT drew a different number of frames in a row, that row is cut into equal cells, and the window says so: check it closely. A row that can't be used is marked *Won't be saved*; *Save* stores all the other actions at the size they were drawn. Actions from an earlier import that the image does not replace are kept (resized to match the new Walk when Walk is saved) and listed after saving. If the image doesn't have exactly eight rows, nothing is saved and the window tells you how many rows it found.
@@ -91,7 +108,7 @@ Importing an action again replaces it. If the old ChatGPT chat is gone, hold Opt
 
 ## Command line
 
-The app bundle includes `screenpet-cli`, which works on the same pet folder (`~/Library/Application Support/ScreenPet/pet`). A running app picks up changes immediately.
+The app bundle includes `screenpet-cli`, which works on the same pets as the app (`~/Library/Application Support/ScreenPet`). A running app picks up changes immediately.
 
 ```sh
 CLI=/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli
@@ -106,15 +123,28 @@ $CLI import sheet.png --action run --frames 8 --exclude 3 --scale 1.1 --preview 
 $CLI exclude --action run --frames 2,7 # change which frames are left out (1-based)
 $CLI status                            # print imported actions as JSON
 $CLI remove --action sleep             # delete an action
+$CLI pets                              # list the pets, one JSON line each
+$CLI add-pet "Mia"                     # add an empty pet
+$CLI import-sheet mia.png --pet "Mia"  # import into a pet other than the first
 ```
 
 `import-sheet` reads an image with eight rows in the order walk, run, idle, sit, stretch, sleep, fall, petted and saves every row as its action, at the size it was drawn (if the walk row is not saved but a walk was imported before, the other rows are sized to that walk). It prints one JSON line per row: `saved`, then the frames kept, the frames `detected` and `usedEqualSplit` (true when the row was cut into six equal cells because ChatGPT drew a different number of frames), or the `reason` a row was skipped. After the rows it prints `{"action":"sleep","kept":true}` for each action imported earlier that this image did not replace: it stays in use, resized to match the new walk when the walk row was saved. `--exclude <action>:<frames>` leaves frames of one action out and can be repeated; `--preview-dir` writes one contact sheet per action, named after it. If the image does not have exactly eight rows, it prints `found <n> rows, expected 8; pass --rows to name them`, saves nothing and exits 1; `--rows walk,run,idle` names the rows top to bottom for a sheet with a different set of actions.
 
-`import` prints one JSON line with the frames found and the scale used. `--frames` sets the expected count, `--exclude` leaves frames out, `--scale` overrides the suggested scale (not allowed for `walk`, which is always 1.0; change the overall size with Pet Size in the menu) and `--preview` writes a contact sheet of the frames. Every command accepts `--root <dir>` to use another pet folder.
+`import` prints one JSON line with the frames found and the scale used. `--frames` sets the expected count, `--exclude` leaves frames out, `--scale` overrides the suggested scale (not allowed for `walk`, which is always 1.0; change the overall size with Pet Size in the menu) and `--preview` writes a contact sheet of the frames.
+
+**Choosing a pet.** `import`, `import-sheet`, `exclude`, `status` and `remove` work on the first pet in the list unless you pass `--pet <name>`; the name matches ignoring case. Importing with no pets at all creates "Pet 1". An unknown name prints `no pet named '<name>'; pets: <names>` and exits 1 before anything is read or written. `prompt` is the same for every pet and takes no `--pet`. Quote names with spaces or apostrophes for your shell:
+
+```sh
+$CLI status --pet "Kedi'm Şans"
+```
+
+`pets` prints one line per pet in list order, `{"name":"Mia","hidden":false,"actions":["walk","run"]}`, and nothing when there are no pets. `add-pet <name>` adds an empty pet and prints `{"name":"Mia","added":true}`; it exits 1 with `the name must be 1-30 characters`, `a pet named '<name>' already exists` or `at most 5 pets`. Renaming, deleting, hiding and showing pets are done in the app, not on the command line. Importing into a hidden pet does not show it.
+
+`--library <dir>` uses another pet library instead of `~/Library/Application Support/ScreenPet`, and `--root <dir>` uses a single pet folder with no library; `--root` cannot be combined with `--pet` or `--library`.
 
 ## Claude Code skill
 
-If you use [Claude Code](https://claude.com/claude-code), the `screen-pet` skill takes you from a photo of your pet to a running desktop pet. Ask something like "turn my cat into a desktop pet" and Claude installs Screen Pet if it is missing (after asking you), gives you the one-image ChatGPT prompt to paste next to your photo, imports the image you bring back, looks at every frame of all eight actions for missing limbs, smears or merged frames, offers to leave the bad ones out, and launches the app. If one action came out damaged, Claude gives you that action's prompt for the same ChatGPT chat and imports the redo. You do the ChatGPT step yourself: the skill never uploads your photo and never asks for an API key.
+If you use [Claude Code](https://claude.com/claude-code), the `screen-pet` skill takes you from a photo of your pet to a running desktop pet. Ask something like "turn my cat into a desktop pet" and Claude installs Screen Pet if it is missing (after asking you), gives you the one-image ChatGPT prompt to paste next to your photo, imports the image you bring back, looks at every frame of all eight actions for missing limbs, smears or merged frames, offers to leave the bad ones out, and launches the app. If one action came out damaged, Claude gives you that action's prompt for the same ChatGPT chat and imports the redo. With several pets, Claude asks which one the image is for, or adds a new pet with a name you choose; it never deletes, renames or unhides a pet. You do the ChatGPT step yourself: the skill never uploads your photo and never asks for an API key.
 
 Install it by copying the skill folder into your Claude Code skills folder:
 
