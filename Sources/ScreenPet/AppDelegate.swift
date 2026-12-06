@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                            appearanceOverride: launchOptions.appearance)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let controller = PetController(store: store)
+        let controller = PetController(store: store, demo: launchOptions.demo)
         petController = controller
         controller.start()
         statusMenu = StatusMenu(store: store) { [weak self] in self?.importWindow.show() }
@@ -27,10 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// `--open-import [path]` opens the import window at launch and, with a path, loads that file.
 /// `--appearance dark|light` forces the import window's appearance.
+/// `--demo-drop <points>` and `--demo-hover <seconds>` trigger a reaction once at launch (see `PetDemo`).
 struct LaunchOptions {
     let opensImport: Bool
     let importURL: URL?
     let appearance: NSAppearance?
+    let demo: PetDemo
 
     init(arguments: [String]) {
         let rest = Array(arguments.dropFirst())
@@ -47,5 +49,12 @@ struct LaunchOptions {
         case "light": appearance = NSAppearance(named: .aqua)
         default: appearance = nil
         }
+        demo = PetDemo(dropHeight: Self.number(after: "--demo-drop", in: rest),
+                       hoverSeconds: Self.number(after: "--demo-hover", in: rest))
+    }
+
+    private static func number(after flag: String, in arguments: [String]) -> Double? {
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+        return Double(arguments[index + 1])
     }
 }
