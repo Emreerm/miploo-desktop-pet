@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ServiceManagement
 
 enum PetSize: String, CaseIterable {
     case small, medium, large
@@ -45,6 +46,47 @@ final class Settings {
             guard newValue != isHidden else { return }
             defaults.set(newValue, forKey: Key.isHidden)
             postChanged()
+        }
+    }
+
+    // MARK: - Launch at login
+
+    enum LaunchAtLogin: Equatable {
+        /// Not running from an app bundle, or registration failed: the menu item is disabled.
+        case unavailable
+        case on
+        case off
+    }
+
+    /// Set once registration throws, so the menu stops offering an item that cannot work.
+    private var launchAtLoginFailed = false
+
+    var launchAtLogin: LaunchAtLogin {
+        guard !launchAtLoginFailed, Bundle.main.bundleURL.pathExtension == "app" else { return .unavailable }
+        switch SMAppService.mainApp.status {
+        case .enabled, .requiresApproval: return .on
+        case .notRegistered: return .off
+        case .notFound: return .unavailable
+        @unknown default: return .unavailable
+        }
+    }
+
+    /// Registers or unregisters the app as a login item. A registration that needs the user's
+    /// approval opens the Login Items pane of System Settings.
+    func setLaunchAtLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        guard enabled else {
+            // On failure the item keeps showing the real status, so the user can retry.
+            try? service.unregister()
+            return
+        }
+        do {
+            try service.register()
+            if service.status == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        } catch {
+            launchAtLoginFailed = true
         }
     }
 

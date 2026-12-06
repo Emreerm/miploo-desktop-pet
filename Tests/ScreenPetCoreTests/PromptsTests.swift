@@ -43,4 +43,19 @@ final class PromptsTests: XCTestCase {
         XCTAssertTrue(Prompts.full(for: .stretch).contains("played once"))
         XCTAssertTrue(Prompts.full(for: .walk).contains("seamless loop"))
     }
+
+    func testMenuPromptIsFullBeforeAnyImport() {
+        XCTAssertEqual(Prompts.menuPrompt(for: .sit, hasImportedActions: false, fullRequested: false),
+                       Prompts.full(for: .sit))
+    }
+
+    func testMenuPromptIsFollowUpAfterAnImport() {
+        XCTAssertEqual(Prompts.menuPrompt(for: .sit, hasImportedActions: true, fullRequested: false),
+                       Prompts.followUp(for: .sit))
+    }
+
+    func testMenuPromptIsFullWhenRequested() {
+        XCTAssertEqual(Prompts.menuPrompt(for: .sit, hasImportedActions: true, fullRequested: true),
+                       Prompts.full(for: .sit))
+    }
 }

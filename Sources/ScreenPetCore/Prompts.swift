@@ -57,6 +57,12 @@ public enum Prompts {
         """
     }
 
+    /// What the menu's Copy Prompt copies: the full prompt until something has been imported
+    /// (no ChatGPT chat is established yet) or when the user asks for it, otherwise the follow-up.
+    public static func menuPrompt(for action: PetAction, hasImportedActions: Bool, fullRequested: Bool) -> String {
+        hasImportedActions && !fullRequested ? followUp(for: action) : full(for: action)
+    }
+
     /// The `ANIMATION: <NAME>` section describing the motion of one action.
     private static func animationSection(for action: PetAction) -> String {
         let frames = action.expectedFrameCount
