@@ -30,4 +30,15 @@ final class ScaleEstimatorTests: XCTestCase {
         let sit = [frame(contentHeight: 200)]
         XCTAssertEqual(ScaleEstimator.suggestedScale(for: .sit, frames: sit, walkFrames: nil), 1.0)
     }
+
+    func testEffectiveScalePinsWalkToOne() {
+        XCTAssertEqual(ScaleEstimator.effectiveScale(for: .walk, requested: 1.4), 1.0)
+        XCTAssertEqual(ScaleEstimator.effectiveScale(for: .walk, requested: 0.3), 1.0)
+    }
+
+    func testEffectiveScaleKeepsRequestedForOtherActions() {
+        for action in PetAction.allCases where action != .walk {
+            XCTAssertEqual(ScaleEstimator.effectiveScale(for: action, requested: 1.4), 1.4, "\(action)")
+        }
+    }
 }

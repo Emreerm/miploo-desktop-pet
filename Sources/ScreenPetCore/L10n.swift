@@ -46,6 +46,7 @@ public enum L10n {
         case importSizeHintWalk
         case importSizeHintMatch
         case importSizeHintNoWalk
+        case importSizeWalkMenu
         case importScale
         case importResetScale
         case importPreviewLabel
@@ -121,6 +122,7 @@ public enum L10n {
         case .importSizeHintWalk: return "Walk sets the pet’s size. Other actions are matched to it."
         case .importSizeHintMatch: return "Line the pet up with the faded walk frame behind it."
         case .importSizeHintNoWalk: return "Import Walk to compare sizes."
+        case .importSizeWalkMenu: return "To make the pet bigger or smaller, use Pet Size in the menu."
         case .importScale: return "Scale"
         case .importResetScale: return "Suggested"
         case .importPreviewLabel: return "Animation preview"
@@ -186,6 +188,7 @@ public enum L10n {
         case .importSizeHintWalk: return "Petin boyutunu Yürüme belirler. Diğer hareketler buna göre eşleştirilir."
         case .importSizeHintMatch: return "Peti arkadaki soluk yürüme karesiyle hizalayın."
         case .importSizeHintNoWalk: return "Boyutları karşılaştırmak için Yürüme’yi içe aktarın."
+        case .importSizeWalkMenu: return "Peti büyütmek ya da küçültmek için menüdeki Pet Boyutu’nu kullanın."
         case .importScale: return "Ölçek"
         case .importResetScale: return "Önerilen"
         case .importPreviewLabel: return "Animasyon önizlemesi"

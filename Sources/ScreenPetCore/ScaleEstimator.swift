@@ -15,6 +15,12 @@ public enum ScaleEstimator {
         return walkHeight / actionHeight * ratio(for: action)
     }
 
+    /// The scale actually stored for an action. Walk is pinned to 1.0: it defines the pet's size,
+    /// and overall size belongs to the Pet Size setting.
+    public static func effectiveScale(for action: PetAction, requested: Double) -> Double {
+        action == .walk ? 1.0 : requested
+    }
+
     private static func ratio(for action: PetAction) -> Double {
         switch action {
         case .idle, .walk: return 1.0

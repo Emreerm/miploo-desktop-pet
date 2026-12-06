@@ -14,7 +14,15 @@ struct SizeSection: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                scaleControl
+                if model.action == .walk {
+                    // Walk is pinned to 1.0; overall size comes from the menu's Pet Size.
+                    Label(L10n.string(.importSizeWalkMenu), systemImage: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    scaleControl
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -104,7 +112,8 @@ private struct PreviewStage: View {
                     sprite(PixelImage(image: ghost), metrics: walk, scale: pointsPerPixel)
                         .opacity(0.3)
                 }
-                animatedFrame(metrics: metrics, scale: pointsPerPixel * model.scale)
+                let actionScale = ScaleEstimator.effectiveScale(for: model.action, requested: model.scale)
+                animatedFrame(metrics: metrics, scale: pointsPerPixel * actionScale)
             }
             .padding(.bottom, Self.floorInset)
         }

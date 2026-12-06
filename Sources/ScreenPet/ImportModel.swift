@@ -116,7 +116,8 @@ final class ImportModel: ObservableObject {
     func save() throws {
         guard let source, canSave else { throw ImportError.nothingToSave }
         try store.saveAction(action, source: source, frames: frames, excluded: excluded,
-                             scale: scale, frameCountHint: frameCountHint)
+                             scale: ScaleEstimator.effectiveScale(for: action, requested: scale),
+                             frameCountHint: frameCountHint)
         store.postChanged()
         hasPendingFile = false
         refreshStoreState()
@@ -210,7 +211,8 @@ final class ImportModel: ObservableObject {
         }
         frames = stored
         excluded = Set(entry.excludedFrames.filter { stored.indices.contains($0) })
-        scale = entry.scale.isFinite ? Self.clampScale(entry.scale) : suggestedScale
+        let storedScale = entry.scale.isFinite ? Self.clampScale(entry.scale) : suggestedScale
+        scale = ScaleEstimator.effectiveScale(for: action, requested: storedScale)
     }
 
     private func refreshDetectedCount(of image: RGBAImage) {
