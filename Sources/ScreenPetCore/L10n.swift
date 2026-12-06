@@ -12,7 +12,7 @@ public enum L10n {
         case hidePet, showPet
         case launchAtLogin
         case quit
-        case actionIdle, actionSit, actionWalk, actionRun, actionStretch, actionSleep
+        case actionIdle, actionSit, actionWalk, actionRun, actionStretch, actionSleep, actionFall, actionPetted
         case importPanelMessage
         case importPanelButton
         case importFailedTitle
@@ -88,6 +88,8 @@ public enum L10n {
         case .actionRun: return "Run"
         case .actionStretch: return "Stretch"
         case .actionSleep: return "Sleep"
+        case .actionFall: return "Fall"
+        case .actionPetted: return "Petted"
         case .importPanelMessage: return "Choose a sprite sheet with a magenta background."
         case .importPanelButton: return "Choose"
         case .importFailedTitle: return "Couldn’t import the sprite sheet"
@@ -154,6 +156,8 @@ public enum L10n {
         case .actionRun: return "Koşma"
         case .actionStretch: return "Esneme"
         case .actionSleep: return "Uyuma"
+        case .actionFall: return "Düşme"
+        case .actionPetted: return "Sevilme"
         case .importPanelMessage: return "Macenta arka planlı bir sprite sayfası seçin."
         case .importPanelButton: return "Seç"
         case .importFailedTitle: return "Sprite sayfası içe aktarılamadı"

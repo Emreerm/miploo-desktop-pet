@@ -9,6 +9,13 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testFallAndPettedHaveBothLanguages() {
+        XCTAssertEqual(L10n.string(.actionFall, language: "en-US"), "Fall")
+        XCTAssertEqual(L10n.string(.actionFall, language: "tr-TR"), "Düşme")
+        XCTAssertEqual(L10n.string(.actionPetted, language: "en-US"), "Petted")
+        XCTAssertEqual(L10n.string(.actionPetted, language: "tr-TR"), "Sevilme")
+    }
+
     func testTurkishLocaleSelectsTurkish() {
         XCTAssertNotEqual(
             L10n.string(.importSpriteSheet, language: "tr-TR"),

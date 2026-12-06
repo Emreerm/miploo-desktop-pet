@@ -6,7 +6,7 @@ import ScreenPetCore
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     /// Order in Copy Prompt: walk first (the only required action), then the optional ones.
-    private static let promptOrder: [PetAction] = [.walk, .idle, .sit, .run, .stretch, .sleep]
+    private static let promptOrder: [PetAction] = [.walk, .idle, .sit, .run, .stretch, .sleep, .fall, .petted]
     private static let copiedFeedbackDuration: Duration = .seconds(1)
 
     private struct PromptRequest {
@@ -195,6 +195,8 @@ private extension PetAction {
         case .run: return .actionRun
         case .stretch: return .actionStretch
         case .sleep: return .actionSleep
+        case .fall: return .actionFall
+        case .petted: return .actionPetted
         }
     }
 }

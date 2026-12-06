@@ -3,9 +3,10 @@ import Foundation
 /// Suggests a per-action draw scale so every action appears at a size consistent with `walk`.
 public enum ScaleEstimator {
     /// `walkMedianContentHeight / actionMedianContentHeight * ratio(action)`.
-    /// Returns 1.0 for `walk` itself, and whenever either set of frames has no opaque content.
+    /// Returns 1.0 for `walk` itself, for `fall` (its spread pose has no stable height to match),
+    /// and whenever either set of frames has no opaque content.
     public static func suggestedScale(for action: PetAction, frames: [RGBAImage], walkFrames: [RGBAImage]?) -> Double {
-        guard action != .walk,
+        guard action != .walk, action != .fall,
               let walkFrames,
               let walkHeight = medianContentHeight(walkFrames),
               let actionHeight = medianContentHeight(frames)
@@ -23,10 +24,10 @@ public enum ScaleEstimator {
 
     private static func ratio(for action: PetAction) -> Double {
         switch action {
-        case .idle, .walk: return 1.0
+        case .idle, .walk, .fall: return 1.0
         case .run: return 0.95
         case .stretch: return 0.9
-        case .sit: return 1.15
+        case .sit, .petted: return 1.15
         case .sleep: return 0.55
         }
     }

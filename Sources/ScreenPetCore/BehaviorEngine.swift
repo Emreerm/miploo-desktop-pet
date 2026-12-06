@@ -94,6 +94,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         case .sit: return Double.random(in: 6...15, using: &rng)
         case .sleep: return Double.random(in: 20...60, using: &rng)
         case .stretch: return playthrough(of: .stretch)
+        case .fall, .petted: return playthrough(of: action)
         }
     }
 
@@ -116,7 +117,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
             if actions[.stretch] != nil { return .stretch }
             if actions[.idle] != nil { return .idle }
             return .walk
-        case .walk, .run, .idle, .stretch:
+        case .walk, .run, .idle, .stretch, .fall, .petted:
             return weightedPick(excluding: finished)
         }
     }
@@ -142,7 +143,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         switch action {
         case .walk: return Self.walkSpeed
         case .run: return Self.runSpeed
-        case .idle, .sit, .stretch, .sleep: return nil
+        case .idle, .sit, .stretch, .sleep, .fall, .petted: return nil
         }
     }
 

@@ -44,6 +44,40 @@ final class PromptsTests: XCTestCase {
         XCTAssertTrue(Prompts.full(for: .walk).contains("seamless loop"))
     }
 
+    func testGridPromptDescribesEightRows() {
+        XCTAssertTrue(Prompts.grid.contains("exactly 8 rows and 6 columns"))
+        XCTAssertTrue(Prompts.grid.contains("7. FALL"))
+        XCTAssertTrue(Prompts.grid.contains("8. PETTED"))
+        XCTAssertTrue(Prompts.grid.contains("#FF00FF"))
+    }
+
+    func testGridPromptMatchesPrototypeFile() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("docs/prototype/prompt-grid-v2.txt")
+        var text = try String(contentsOf: file, encoding: .utf8)
+        if text.hasSuffix("\n") { text.removeLast() }
+        XCTAssertEqual(Prompts.grid, text)
+    }
+
+    func testFallPromptIsNotRunning() {
+        XCTAssertTrue(Prompts.full(for: .fall).contains("NOT running"))
+    }
+
+    func testFallPromptHasNoBaseline() {
+        XCTAssertFalse(Prompts.full(for: .fall).contains("baseline"))
+        XCTAssertTrue(Prompts.full(for: .fall).contains("mid-air"))
+        XCTAssertFalse(Prompts.followUp(for: .fall).contains("baseline"))
+        XCTAssertTrue(Prompts.followUp(for: .fall).contains("mid-air"))
+        XCTAssertTrue(Prompts.full(for: .walk).contains("baseline"))
+    }
+
+    func testPettedPromptHasNoHand() {
+        XCTAssertTrue(Prompts.full(for: .petted).contains("No hand"))
+    }
+
     func testMenuPromptIsFullBeforeAnyImport() {
         XCTAssertEqual(Prompts.menuPrompt(for: .sit, hasImportedActions: false, fullRequested: false),
                        Prompts.full(for: .sit))

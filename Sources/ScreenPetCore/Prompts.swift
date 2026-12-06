@@ -2,6 +2,75 @@ import Foundation
 
 /// The ChatGPT prompts that produce a sprite sheet for each action.
 public enum Prompts {
+    /// One grid sprite sheet holding every action: rows in `PetAction.gridOrder`,
+    /// `PetAction.gridFrameCount` frames each. Sent with a photo of the pet in a new ChatGPT chat.
+    public static let grid = """
+        Using the attached photo of my pet as the character reference, create one pixel art
+        sprite sheet containing eight animations for a desktop pet.
+
+        CHARACTER
+        - This must be a faithful portrait of this exact animal, recognizable as the same
+          individual: same breed, same fur colors and markings in the same places, same eye
+          color and eye shape, same ear shape, same face structure, same body build, same
+          tail and fur length.
+        - Realistic, natural anatomy and proportions. Do NOT make it chibi, cartoonish,
+          baby-like, or simplified. No oversized head, no oversized eyes.
+        - The character looks identical and is drawn at the same scale in every frame of
+          every row. Only the pose changes.
+        - Every body part is fully drawn in every frame: no missing, faded, smeared, or
+          merged limbs.
+
+        STYLE
+        - Highly detailed, high-end pixel art, like a sprite from a modern indie game.
+        - Crisp square pixels with visible pixel structure. No blur, no smooth painterly
+          gradients, no vector look.
+        - Rich palette: 5 to 6 shades per fur color, with fine fur texture, soft volume
+          shading, and subtle highlights. Light source at the top left.
+        - Detailed eyes with iris color, pupil, and a small highlight.
+        - Thin dark outline in a darker tone of the fur, not pure black.
+
+        LAYOUT
+        - Wide landscape image.
+        - A grid of exactly 8 rows and 6 columns: 48 frames in total.
+        - Each row is one animation, read left to right. All frames are strict side view,
+          facing RIGHT.
+        - Every frame sits in an equal-sized invisible cell. Clear empty space between
+          neighboring frames and between rows. Frames never touch or overlap.
+        - Within each row except row 7, all paws rest on the same horizontal baseline.
+        - The grid fills the whole image; draw the character as large as the cells allow.
+
+        ROWS, from top to bottom
+        1. WALK: natural walking gait, legs clearly alternating, each leg clearly
+           separate. Seamless loop.
+        2. RUN: full-speed gallop, showing the stretched phase and the gathered phase.
+           Seamless loop.
+        3. IDLE: standing still on all four legs: gentle breathing, one blink, one small
+           ear or tail movement. Paws stay planted. Seamless loop.
+        4. SIT: sitting upright on its haunches with front legs straight: gentle breathing,
+           one blink, one flick of the tail tip. Seamless loop.
+        5. STRETCH: played once, not a loop: neutral standing pose, front body lowers into
+           a deep stretch with front legs extended and rear raised, hold, a yawn, back to
+           the neutral standing pose.
+        6. SLEEP: lying down asleep in the natural sleeping pose of its species, eyes
+           closed: slow breathing, body gently rising and falling, one small ear twitch.
+           Seamless loop. No "Zzz", no symbols.
+        7. FALL: dropping straight down through the air, clearly NOT running: body tilted
+           with the head higher than the rear, all four legs hanging down and spread
+           apart with paws splayed, tail and ears blown straight up, eyes wide, mouth
+           slightly open. Legs paddle slightly from frame to frame. Seamless loop. No
+           motion lines, no symbols.
+        8. PETTED: sitting and enjoying being stroked by an unseen hand: eyes happily
+           closed, head tilted up and leaning into the touch, relaxed open-mouth smile,
+           tail wagging from side to side, ears relaxed. Seamless loop. No hand, no
+           hearts, no symbols.
+
+        BACKGROUND
+        - Solid, flat, pure magenta (#FF00FF) across the entire image.
+        - Do not use magenta or pink anywhere on the character.
+        - No ground, no shadows, no scenery, no grid lines, no borders, no row labels,
+          no frame numbers, no text, no watermark.
+        """
+
     /// The first message in a ChatGPT chat, sent together with a photo of the pet.
     public static func full(for action: PetAction) -> String {
         let frames = action.expectedFrameCount
@@ -36,8 +105,7 @@ public enum Prompts {
         - One single horizontal row of exactly \(frames) frames, read left to right.
         - Every frame sits in an equal-sized invisible cell with clear empty space between
           neighbors. Frames never touch or overlap.
-        - The character is the same size in every frame, and all paws rest on the same
-          horizontal baseline.
+        - \(placementRule(for: action))
         - The row of frames spans the full width of the image; draw the character as large as possible while keeping clear gaps between frames.
 
         BACKGROUND
@@ -51,7 +119,7 @@ public enum Prompts {
     /// A later message in the same ChatGPT chat, reusing the character already established.
     public static func followUp(for action: PetAction) -> String {
         """
-        Same character, same art style, same character size, same magenta background and the same layout rules as before. Create a new sprite sheet: one single horizontal row of exactly \(action.expectedFrameCount) frames.
+        Same character, same art style, same character size, same magenta background and the same layout rules as before. Create a new sprite sheet: one single horizontal row of exactly \(action.expectedFrameCount) frames.\(action == .fall ? " " + placementRule(for: .fall) : "")
 
         \(animationSection(for: action))
         """
@@ -61,6 +129,17 @@ public enum Prompts {
     /// (no ChatGPT chat is established yet) or when the user asks for it, otherwise the follow-up.
     public static func menuPrompt(for action: PetAction, hasImportedActions: Bool, fullRequested: Bool) -> String {
         hasImportedActions && !fullRequested ? followUp(for: action) : full(for: action)
+    }
+
+    /// Where the character sits in each frame. Fall is in mid-air, so it has no ground baseline.
+    private static func placementRule(for action: PetAction) -> String {
+        if action == .fall {
+            return "The character is the same size in every frame, in mid-air, and stays at the same height in the image across frames."
+        }
+        return """
+        The character is the same size in every frame, and all paws rest on the same
+          horizontal baseline.
+        """
     }
 
     /// The `ANIMATION: <NAME>` section describing the motion of one action.
@@ -108,6 +187,20 @@ public enum Prompts {
             - Strict side view facing RIGHT, lying down asleep in the natural sleeping pose of its species, eyes closed.
             - \(frames) frames forming one seamless loop: slow breathing with the body gently rising and falling, one small ear twitch.
             - No "Zzz", no symbols, no effects.
+            """
+        case .fall:
+            return """
+            ANIMATION: FALL
+            - Strict side view facing RIGHT, dropping straight down through the air, clearly NOT running: body tilted with the head higher than the rear, all four legs hanging down and spread apart with paws splayed, tail and ears blown straight up, eyes wide, mouth slightly open.
+            - \(frames) frames forming one seamless loop: the legs paddle slightly from frame to frame.
+            - No motion lines, no symbols.
+            """
+        case .petted:
+            return """
+            ANIMATION: PETTED
+            - Strict side view facing RIGHT, sitting and enjoying being stroked by an unseen hand: eyes happily closed, head tilted up and leaning into the touch, relaxed open-mouth smile, tail wagging from side to side, ears relaxed.
+            - \(frames) frames forming one seamless loop.
+            - No hand, no hearts, no symbols.
             """
         }
     }

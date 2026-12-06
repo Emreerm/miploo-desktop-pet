@@ -168,7 +168,7 @@ struct ImportView: View {
     }
 }
 
-/// The six actions as chips. A dot marks the ones already saved.
+/// Every action as a chip. A dot marks the ones already saved.
 private struct ActionPicker: View {
     @ObservedObject var model: ImportModel
 
@@ -215,7 +215,7 @@ private struct ActionPicker: View {
 
 private extension PetAction {
     /// Walk first: it is the only required action.
-    static let displayOrder: [PetAction] = [.walk, .idle, .sit, .run, .stretch, .sleep]
+    static let displayOrder: [PetAction] = [.walk, .idle, .sit, .run, .stretch, .sleep, .fall, .petted]
 
     var importTitleKey: L10n.Key {
         switch self {
@@ -225,6 +225,8 @@ private extension PetAction {
         case .run: return .actionRun
         case .stretch: return .actionStretch
         case .sleep: return .actionSleep
+        case .fall: return .actionFall
+        case .petted: return .actionPetted
         }
     }
 }
