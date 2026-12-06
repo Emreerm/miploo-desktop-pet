@@ -21,6 +21,9 @@ final class CLITests: XCTestCase {
 
     override func tearDownWithError() throws {
         if let tempDir, FileManager.default.fileExists(atPath: tempDir.path) {
+            // A test may leave the library read-only; make it removable again.
+            let library = tempDir.appendingPathComponent("library").path
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library)
             try FileManager.default.removeItem(at: tempDir)
         }
     }
@@ -527,5 +530,309 @@ final class CLITests: XCTestCase {
     func testUnknownCommandFails() throws {
         assertFails(try cli(["dance"]))
         assertFails(try cli([], withRoot: false))
+    }
+
+    // MARK: - Pet library: --pet, --library, pets, add-pet
+
+    private var library: URL { tempDir.appendingPathComponent("library", isDirectory: true) }
+
+    /// Runs a command against the temporary library (never `--root`, never the real library).
+    private func lib(_ arguments: [String]) throws -> Result {
+        try cli(arguments + ["--library", library.path], withRoot: false)
+    }
+
+    private func addPet(_ name: String) throws {
+        let result = try lib(["add-pet", name])
+        XCTAssertEqual(result.status, 0, result.stderr)
+    }
+
+    /// The `pets` lines, in order.
+    private func pets() throws -> [[String: Any]] {
+        let result = try lib(["pets"])
+        XCTAssertEqual(result.status, 0, result.stderr)
+        return try jsonLines(result)
+    }
+
+    private func actions(of name: String, in lines: [[String: Any]]) -> [String]? {
+        lines.first { $0["name"] as? String == name }?["actions"] as? [String]
+    }
+
+    private func store(of name: String) throws -> PetStore {
+        let library = PetLibrary(root: library)
+        let record = try XCTUnwrap(try library.pet(named: name), "no pet \(name)")
+        return library.store(for: record.id)
+    }
+
+    /// Every item under `directory`, relative, recursively; empty when it does not exist.
+    private func contents(of directory: URL) -> [String] {
+        FileManager.default.subpaths(atPath: directory.path) ?? []
+    }
+
+    func testAddPetThenPetsListsIt() throws {
+        let added = try lib(["add-pet", "Kedi"])
+        XCTAssertEqual(added.status, 0, added.stderr)
+        XCTAssertEqual(added.stdout, "{\"name\":\"Kedi\",\"added\":true}\n")
+
+        let listed = try lib(["pets"])
+        XCTAssertEqual(listed.status, 0, listed.stderr)
+        XCTAssertEqual(listed.stdout, "{\"name\":\"Kedi\",\"hidden\":false,\"actions\":[]}\n")
+    }
+
+    func testAddPetStoresTheTrimmedName() throws {
+        let added = try lib(["add-pet", "  Mia  "])
+        XCTAssertEqual(added.status, 0, added.stderr)
+        XCTAssertEqual(try json(added.stdout)["name"] as? String, "Mia")
+        XCTAssertEqual(try pets().compactMap { $0["name"] as? String }, ["Mia"])
+    }
+
+    /// Quotes, backslashes, spaces and non-ASCII letters survive as one argument and come back as valid JSON.
+    func testNamesAreEscapedInJSON() throws {
+        let name = "Kedi \"the\\cat\" Ğüş\nline 🐈"
+        let added = try lib(["add-pet", name])
+        XCTAssertEqual(added.status, 0, added.stderr)
+        XCTAssertEqual(try json(added.stdout)["name"] as? String, name)
+        XCTAssertEqual(try pets().first?["name"] as? String, name)
+
+        let imported = try lib(["import", try fixturePath(), "--action", "walk", "--pet", name])
+        XCTAssertEqual(imported.status, 0, imported.stderr)
+        XCTAssertEqual(actions(of: name, in: try pets()), ["walk"])
+    }
+
+    func testImportWithPetStoresIntoThatPetOnly() throws {
+        try addPet("Tom")
+        try addPet("Kedi")
+        let imported = try lib(["import", try fixturePath(), "--action", "walk", "--pet", "kedi"])
+        XCTAssertEqual(imported.status, 0, imported.stderr)
+
+        let lines = try pets()
+        XCTAssertEqual(lines.compactMap { $0["name"] as? String }, ["Tom", "Kedi"])
+        XCTAssertEqual(actions(of: "Kedi", in: lines), ["walk"])
+        XCTAssertEqual(actions(of: "Tom", in: lines), [])
+        XCTAssertNotNil(try store(of: "Kedi").loadManifest().actions["walk"])
+    }
+
+    func testPetsListsActionsInGridOrder() throws {
+        try addPet("Kedi")
+        for action in ["sleep", "run", "walk"] {
+            let result = try lib(["import", try fixturePath(), "--action", action, "--pet", "Kedi"])
+            XCTAssertEqual(result.status, 0, result.stderr)
+        }
+        XCTAssertEqual(actions(of: "Kedi", in: try pets()), ["walk", "run", "sleep"])
+    }
+
+    func testImportWithoutPetOnEmptyLibraryCreatesPetOne() throws {
+        let imported = try lib(["import", try fixturePath(), "--action", "walk"])
+        XCTAssertEqual(imported.status, 0, imported.stderr)
+        let lines = try pets()
+        XCTAssertEqual(lines.count, 1)
+        XCTAssertEqual(lines.first?["name"] as? String, "Pet 1")
+        XCTAssertEqual(actions(of: "Pet 1", in: lines), ["walk"])
+    }
+
+    func testCommandsWithoutPetUseTheFirstPet() throws {
+        try addPet("Kedi")
+        try addPet("Tom")
+        XCTAssertEqual(try lib(["import", try fixturePath(), "--action", "walk"]).status, 0)
+        XCTAssertEqual(actions(of: "Kedi", in: try pets()), ["walk"])
+
+        let status = try lib(["status"])
+        XCTAssertEqual(status.status, 0, status.stderr)
+        XCTAssertNotNil((try json(status.stdout)["actions"] as? [String: Any])?["walk"])
+        let other = try lib(["status", "--pet", "TOM"])
+        XCTAssertEqual(other.status, 0, other.stderr)
+        XCTAssertEqual((try json(other.stdout)["actions"] as? [String: Any])?.count, 0)
+    }
+
+    func testExcludeAndRemoveWithPet() throws {
+        try addPet("Tom")
+        try addPet("Kedi")
+        XCTAssertEqual(try lib(["import", try fixturePath(), "--action", "walk", "--pet", "Tom"]).status, 0)
+        XCTAssertEqual(try lib(["import", try fixturePath(), "--action", "walk", "--pet", "Kedi"]).status, 0)
+
+        let excluded = try lib(["exclude", "--action", "walk", "--frames", "2", "--pet", "Kedi"])
+        XCTAssertEqual(excluded.status, 0, excluded.stderr)
+        XCTAssertEqual(try store(of: "Kedi").loadManifest().actions["walk"]?.excludedFrames, [1])
+        XCTAssertEqual(try store(of: "Tom").loadManifest().actions["walk"]?.excludedFrames, [])
+
+        let removed = try lib(["remove", "--action", "walk", "--pet", "Kedi"])
+        XCTAssertEqual(removed.status, 0, removed.stderr)
+        let lines = try pets()
+        XCTAssertEqual(actions(of: "Kedi", in: lines), [])
+        XCTAssertEqual(actions(of: "Tom", in: lines), ["walk"])
+    }
+
+    func testReadsOnEmptyLibraryCreateNothing() throws {
+        let status = try lib(["status"])
+        XCTAssertEqual(status.status, 0, status.stderr)
+        XCTAssertEqual(status.stdout, "")
+        let listed = try lib(["pets"])
+        XCTAssertEqual(listed.status, 0, listed.stderr)
+        XCTAssertEqual(listed.stdout, "")
+        let removed = try lib(["remove", "--action", "walk"])
+        XCTAssertEqual(removed.status, 0, removed.stderr)
+        assertFails(try lib(["exclude", "--action", "walk", "--frames", "1"]),
+                    containing: "action 'walk' has not been imported yet")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.path))
+
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        XCTAssertEqual(try lib(["status"]).stdout, "")
+        XCTAssertEqual(try lib(["remove", "--action", "walk"]).status, 0)
+        XCTAssertEqual(try lib(["pets"]).stdout, "")
+        XCTAssertEqual(contents(of: library), [])
+    }
+
+    func testUnknownPetFails() throws {
+        assertFails(try lib(["import", try fixturePath(), "--action", "walk", "--pet", "Rex"]),
+                    containing: "no pet named 'Rex'; there are no pets yet")
+        XCTAssertEqual(contents(of: library), [], "an unknown pet creates nothing")
+
+        try addPet("Kedi")
+        try addPet("Tom")
+        assertFails(try lib(["status", "--pet", "Rex"]), containing: "no pet named 'Rex'; pets: Kedi, Tom")
+        assertFails(try lib(["import-sheet", try gridFixturePath(), "--pet", "Rex"]),
+                    containing: "no pet named 'Rex'; pets: Kedi, Tom")
+        XCTAssertEqual(try pets().compactMap { $0["actions"] as? [String] }, [[], []])
+    }
+
+    func testPetMatchesTurkishDottedCapitalI() throws {
+        try addPet("KEDİ")
+        let imported = try lib(["import", try fixturePath(), "--action", "walk", "--pet", "kedi"])
+        XCTAssertEqual(imported.status, 0, imported.stderr)
+        XCTAssertEqual(actions(of: "KEDİ", in: try pets()), ["walk"])
+        assertFails(try lib(["add-pet", "kedi"]), containing: "a pet named 'kedi' already exists")
+    }
+
+    /// A typo in `--pet` fails before the image is read, and nothing is written anywhere, previews included.
+    func testUnknownPetFailsBeforeReadingTheImage() throws {
+        try addPet("Kedi")
+        let missingImage = tempDir.appendingPathComponent("missing.png").path
+        assertFails(try lib(["import", missingImage, "--action", "walk", "--pet", "Rex"]),
+                    containing: "no pet named 'Rex'")
+        assertFails(try lib(["import-sheet", missingImage, "--pet", "Rex"]), containing: "no pet named 'Rex'")
+
+        let preview = tempDir.appendingPathComponent("preview.png")
+        let previewDir = tempDir.appendingPathComponent("previews", isDirectory: true)
+        assertFails(try lib(["import", try fixturePath(), "--action", "walk", "--pet", "Rex",
+                             "--preview", preview.path]), containing: "no pet named 'Rex'")
+        assertFails(try lib(["import-sheet", try gridFixturePath(), "--pet", "Rex",
+                             "--preview-dir", previewDir.path]), containing: "no pet named 'Rex'")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: preview.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previewDir.path))
+        XCTAssertEqual(try pets().compactMap { $0["actions"] as? [String] }, [[]])
+    }
+
+    func testRootCannotBeCombinedWithPetOrLibrary() throws {
+        assertFails(try cli(["status", "--pet", "Kedi"]), containing: "--root and --pet cannot be combined")
+        assertFails(try cli(["import", try fixturePath(), "--action", "walk", "--library", library.path]),
+                    containing: "--root and --library cannot be combined")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.path))
+    }
+
+    func testSixthPetFails() throws {
+        for name in ["A", "B", "C", "D", "E"] {
+            try addPet(name)
+        }
+        assertFails(try lib(["add-pet", "F"]), containing: "at most 5 pets")
+        XCTAssertEqual(try pets().count, 5)
+    }
+
+    func testInvalidPetNamesFail() throws {
+        try addPet("Kedi")
+        assertFails(try lib(["add-pet", "kEDi"]), containing: "a pet named 'kEDi' already exists")
+        assertFails(try lib(["add-pet", "   "]), containing: "the name must be 1-30 characters")
+        assertFails(try lib(["add-pet", String(repeating: "x", count: 31)]),
+                    containing: "the name must be 1-30 characters")
+        assertFails(try lib(["add-pet"]))
+        XCTAssertEqual(try pets().count, 1)
+    }
+
+    func testImportSheetWithPetWritesAllRowsToThatPet() throws {
+        try addPet("Tom")
+        try addPet("Kedi")
+        let result = try lib(["import-sheet", try gridFixturePath(), "--pet", "Kedi"])
+        XCTAssertEqual(result.status, 0, result.stderr)
+        let lines = try pets()
+        XCTAssertEqual(actions(of: "Kedi", in: lines), PetAction.gridOrder.map(\.rawValue))
+        XCTAssertEqual(actions(of: "Tom", in: lines), [])
+    }
+
+    /// A pet whose manifest cannot be read is reported and does not hide the others.
+    func testPetsReportsUnreadablePetAndContinues() throws {
+        try addPet("Kedi")
+        try addPet("Tom")
+        XCTAssertEqual(try lib(["import", try fixturePath(), "--action", "walk", "--pet", "Tom"]).status, 0)
+        let kedi = try store(of: "Kedi")
+        XCTAssertEqual(try lib(["import", try fixturePath(), "--action", "walk", "--pet", "Kedi"]).status, 0)
+        let record = try XCTUnwrap(try PetLibrary(root: library).pet(named: "Kedi"))
+        let manifest = library.appendingPathComponent("pets/\(record.id)/pet.json")
+        try Data("not json".utf8).write(to: manifest)
+        XCTAssertThrowsError(try kedi.loadManifest())
+
+        let listed = try lib(["pets"])
+        XCTAssertEqual(listed.status, 0, listed.stderr)
+        XCTAssertEqual(listed.stdout.components(separatedBy: "\n").first,
+                       "{\"name\":\"Kedi\",\"hidden\":false,\"actions\":[],\"error\":\"unreadable\"}")
+        XCTAssertEqual(actions(of: "Tom", in: try jsonLines(listed)), ["walk"])
+    }
+
+    /// Importing into a hidden pet keeps it hidden.
+    func testImportIntoHiddenPetKeepsItHidden() throws {
+        try addPet("Kedi")
+        let record = try XCTUnwrap(try PetLibrary(root: library).pet(named: "Kedi"))
+        try PetLibrary(root: library).setHidden(true, for: record.id)
+        let imported = try lib(["import", try fixturePath(), "--action", "walk", "--pet", "Kedi"])
+        XCTAssertEqual(imported.status, 0, imported.stderr)
+        XCTAssertEqual(try json(imported.stdout)["action"] as? String, "walk")
+        XCTAssertEqual(try pets().first?["hidden"] as? Bool, true)
+    }
+
+    func testLibraryNewerVersionFails() throws {
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        try Data("{\"version\":2,\"pets\":[]}".utf8).write(to: library.appendingPathComponent("pets.json"))
+        let message = "the pet library was written by a newer version of Screen Pet (version 2); update Screen Pet"
+        assertFails(try lib(["pets"]), containing: message)
+        assertFails(try lib(["status"]), containing: message)
+        assertFails(try lib(["add-pet", "Kedi"]), containing: message)
+    }
+
+    func testUnreadableLibraryFails() throws {
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        let index = library.appendingPathComponent("pets.json")
+        try Data("{\"version\":1,\"pets\":[]}".utf8).write(to: index)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: index.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: index.path) }
+        assertFails(try lib(["pets"]), containing: "the pet library could not be read: Permission denied")
+        assertFails(try lib(["import", try fixturePath(), "--action", "walk"]),
+                    containing: "the pet library could not be read: Permission denied")
+    }
+
+    /// A library folder that cannot be written: adding a pet must write the index and fails with one line.
+    func testUnwritableLibraryFails() throws {
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        try Data().write(to: library.appendingPathComponent("pets.lock"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: library.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: library.path) }
+        assertFails(try lib(["add-pet", "Kedi"]),
+                    containing: "the pet library could not be written: Permission denied")
+    }
+
+    func testLibraryLockFailureFails() throws {
+        try FileManager.default.createDirectory(at: library.appendingPathComponent("pets.lock"),
+                                                withIntermediateDirectories: true)
+        assertFails(try lib(["add-pet", "Kedi"]),
+                    containing: "the pet library is busy or cannot be locked: Is a directory")
+    }
+
+    func testUsageNamesPetCommandsAndOptions() throws {
+        let result = try cli([], withRoot: false)
+        assertFails(result, containing: "pets|add-pet")
+        XCTAssertTrue(result.stderr.contains("[--pet <name>] [--library <dir>]"), result.stderr)
+    }
+
+    func testPromptRejectsPetAndLibrary() throws {
+        assertFails(try cli(["prompt", "walk", "--pet", "Kedi"], withRoot: false), containing: "unknown option --pet")
+        assertFails(try cli(["prompt", "walk", "--library", library.path], withRoot: false),
+                    containing: "unknown option --library")
     }
 }

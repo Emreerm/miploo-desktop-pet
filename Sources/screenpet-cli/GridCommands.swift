@@ -7,7 +7,8 @@ extension CLI {
     /// `GridImporter.save`: one line per row (an action that cannot be saved is `saved:false` and the others
     /// still are), then one `{"action":…,"kept":true}` line per action stored before and not replaced.
     static func importSheet(_ raw: [String]) throws {
-        let args = try Arguments(raw, options: ["rows", "preview-dir", "root"], repeatable: ["exclude"])
+        let args = try Arguments(raw, options: ["rows", "preview-dir", "root", "pet", "library"],
+                                 repeatable: ["exclude"])
         let imagePath = try args.positionals("image")[0]
         let rows = try args.value("rows").map(Parse.rowList) ?? PetAction.gridOrder
         let exclusions = try Parse.gridExclusions(args.allValues("exclude"), rows: rows)
@@ -15,12 +16,13 @@ extension CLI {
         if let previewDir, previewDir.trimmingCharacters(in: .whitespaces).isEmpty {
             throw CLIError("--preview-dir must not be empty")
         }
+        try args.requireNamedPetExists()
 
         let gridRows = try processGrid(try readImage(imagePath), rows: rows, path: imagePath)
         let plans = try gridRows.map { try GridRowPlan($0, excludeText: exclusions[$0.action]) }
         try writeGridPreviews(previewDir, plans: plans)
 
-        let store = PetStore(root: args.root)
+        let store = try args.store(forWriting: true)
         let excluded = Dictionary(plans.map { ($0.row.action, $0.excluded) }, uniquingKeysWith: { first, _ in first })
         var writeErrors: [PetAction: String] = [:]
         let outcome = GridImporter.save(gridRows, excluded: excluded, to: store) { action, error in
@@ -113,7 +115,7 @@ private struct GridRowPlan {
     }
 
     private static func failureLine(_ action: PetAction, _ reason: String) -> String {
-        "{\"action\":\"\(action.rawValue)\",\"saved\":false,\"reason\":\(jsonString(reason))}"
+        "{\"action\":\"\(action.rawValue)\",\"saved\":false,\"reason\":\(JSONText.string(reason))}"
     }
 
     private static func reason(for error: SpriteSheetError) -> String {
@@ -124,23 +126,6 @@ private struct GridRowPlan {
         // would silently absorb any case added to SpriteSheetError later.
         case .rowCountMismatch(let found, let expected): return "found \(found) rows, expected \(expected)"
         }
-    }
-
-    /// A JSON string literal: quotes, backslashes and control characters escaped.
-    private static func jsonString(_ text: String) -> String {
-        var out = "\""
-        for scalar in text.unicodeScalars {
-            switch scalar {
-            case "\"": out += "\\\""
-            case "\\": out += "\\\\"
-            case "\n": out += "\\n"
-            case "\r": out += "\\r"
-            case "\t": out += "\\t"
-            case _ where scalar.value < 0x20: out += String(format: "\\u%04x", scalar.value)
-            default: out.unicodeScalars.append(scalar)
-            }
-        }
-        return out + "\""
     }
 }
 

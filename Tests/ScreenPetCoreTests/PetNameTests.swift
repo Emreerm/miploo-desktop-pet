@@ -23,6 +23,29 @@ final class PetNameTests: XCTestCase {
         XCTAssertNil(PetName.problem("Köpek", existing: ["Kedi"]))
     }
 
+    /// Turkish dotted and dotless I: a name matches under root or Turkish case folding.
+    func testTurkishCaseVariantsAreTheSameName() {
+        XCTAssertTrue(PetName.same("kedi", "KEDİ"))
+        XCTAssertTrue(PetName.same("kedi", "KEDI"))
+        XCTAssertTrue(PetName.same("ışık", "IŞIK"))
+        XCTAssertTrue(PetName.same("isik", "ISIK"))
+        XCTAssertEqual(PetName.problem("KEDİ", existing: ["kedi"]), .duplicate)
+        XCTAssertEqual(PetName.problem("ışık", existing: ["IŞIK"]), .duplicate)
+    }
+
+    func testComposedAndDecomposedFormsAreTheSameName() {
+        let composed = "Ka\u{015F}"
+        let decomposed = "Kas\u{0327}"
+        XCTAssertTrue(PetName.same(composed, decomposed))
+        XCTAssertEqual(PetName.problem(decomposed, existing: [composed]), .duplicate)
+    }
+
+    func testDifferentNamesStayDifferent() {
+        XCTAssertFalse(PetName.same("Kedi", "Köpek"))
+        XCTAssertFalse(PetName.same("Kaş", "Kas"))
+        XCTAssertNil(PetName.problem("Kas", existing: ["Kaş"]))
+    }
+
     func testFirstFreeSkipsTakenNamesIgnoringCase() {
         XCTAssertEqual(PetName.firstFree(existing: ["Pet 1", "pet 3"]), "Pet 2")
         XCTAssertEqual(PetName.firstFree(existing: []), "Pet 1")

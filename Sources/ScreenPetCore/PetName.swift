@@ -22,11 +22,21 @@ public enum PetName {
         let name = normalized(raw)
         if name.isEmpty { return .empty }
         if name.count > maxLength { return .tooLong(max: maxLength) }
-        let taken = existing.contains {
-            normalized($0).compare(name, options: .caseInsensitive) == .orderedSame
-        }
-        return taken ? .duplicate : nil
+        return existing.contains { same($0, name) } ? .duplicate : nil
     }
+
+    /// Whether two names are the same pet name: trimmed, then equal under root-locale or Turkish case
+    /// folding (so "kedi" matches "KEDI" and "KEDİ", "ışık" matches "IŞIK"). Equality is Swift's, so
+    /// composed and decomposed forms of a letter are the same.
+    public static func same(_ first: String, _ second: String) -> Bool {
+        let first = normalized(first), second = normalized(second)
+        return foldingLocales.contains { locale in
+            first.folding(options: .caseInsensitive, locale: locale)
+                == second.folding(options: .caseInsensitive, locale: locale)
+        }
+    }
+
+    private static let foldingLocales = [Locale(identifier: ""), Locale(identifier: "tr")]
 
     /// The first "Pet N" (N from 1) that no existing name takes, ignoring case.
     public static func firstFree(existing: [String]) -> String {

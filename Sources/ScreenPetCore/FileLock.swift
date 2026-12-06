@@ -1,6 +1,7 @@
 import Foundation
 
-enum FileLockError: Error, Equatable {
+/// The library's lock file could not be opened or locked; `errno` says why.
+public enum FileLockError: Error, Equatable {
     case openFailed(errno: Int32)
     case lockFailed(errno: Int32)
 }

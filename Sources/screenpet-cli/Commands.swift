@@ -5,7 +5,8 @@ import ScreenPetCore
 enum CLI {
     /// `import`: one single-row sheet saved as one action.
     static func importAction(_ raw: [String]) throws {
-        let args = try Arguments(raw, options: ["action", "frames", "exclude", "scale", "preview", "root"])
+        let args = try Arguments(raw, options: ["action", "frames", "exclude", "scale", "preview",
+                                                "root", "pet", "library"])
         let imagePath = try args.positionals("image")[0]
         let action = try Parse.action(args.required("action"))
         let hint = try args.value("frames").map { try Parse.positiveInt($0, option: "--frames") }
@@ -14,6 +15,7 @@ enum CLI {
             throw CLIError("--scale cannot be used with walk: walk is always 1.0; "
                 + "change the overall size with Pet Size in the menu")
         }
+        try args.requireNamedPetExists()
 
         let source = try readImage(imagePath)
         let sheet = try process(source, hint: hint, path: imagePath)
@@ -22,7 +24,7 @@ enum CLI {
         } ?? []
         try Parse.requireEnoughFrames(frameCount: sheet.frames.count, excluded: excluded)
 
-        let store = PetStore(root: args.root)
+        let store = try args.store(forWriting: true)
         let visible = sheet.frames.enumerated().filter { !excluded.contains($0.offset) }.map(\.element)
         let scale = scaleOverride ?? ScaleEstimator.suggestedScale(
             for: action, frames: visible, walkFrames: action == .walk ? nil : try? store.loadFrames(.walk)
@@ -40,12 +42,12 @@ enum CLI {
 
     /// Re-selects excluded frames of an imported action, keeping its frames, scale and hint.
     static func exclude(_ raw: [String]) throws {
-        let args = try Arguments(raw, options: ["action", "frames", "preview", "root"])
+        let args = try Arguments(raw, options: ["action", "frames", "preview", "root", "pet", "library"])
         _ = try args.positionals()
         let action = try Parse.action(args.required("action"))
         let list = try args.required("frames")
 
-        let store = PetStore(root: args.root)
+        let store = try args.store(forWriting: false)
         guard let entry = try store.loadManifest().actions[action.rawValue] else {
             throw CLIError("action '\(action.rawValue)' has not been imported yet")
         }
@@ -72,10 +74,12 @@ enum CLI {
     }
 
     /// One JSON line; `excluded` is 1-based. Manifest keys that are not known actions are skipped.
+    /// A library with no pets prints nothing.
     static func status(_ raw: [String]) throws {
-        let args = try Arguments(raw, options: ["root"])
+        let args = try Arguments(raw, options: ["root", "pet", "library"])
         _ = try args.positionals()
-        let manifest = try PetStore(root: args.root).loadManifest()
+        guard let store = try args.pet(forWriting: false) else { return }
+        let manifest = try store.loadManifest()
         let entries = PetAction.allCases.compactMap { action -> String? in
             guard let entry = manifest.actions[action.rawValue] else { return nil }
             let excluded = entry.excludedFrames.map { String($0 + 1) }.joined(separator: ",")
@@ -86,10 +90,10 @@ enum CLI {
     }
 
     static func remove(_ raw: [String]) throws {
-        let args = try Arguments(raw, options: ["action", "root"])
+        let args = try Arguments(raw, options: ["action", "root", "pet", "library"])
         _ = try args.positionals()
         let action = try Parse.action(args.required("action"))
-        let store = PetStore(root: args.root)
+        let store = try args.store(forWriting: false)
         try store.removeAction(action)
         store.postChanged()
     }
@@ -141,5 +145,17 @@ enum CLI {
 
     private static func multiRowError(_ path: String, rows: Int) -> CLIError {
         CLIError("'\(path)' has \(rows) rows; use import-sheet for a sheet with all actions")
+    }
+}
+
+/// JSON string literals for output lines whose keys are written in a fixed order.
+enum JSONText {
+    /// `text` as a JSON string literal, encoded by `JSONSerialization` (quotes, backslashes and control
+    /// characters escaped; other characters kept as UTF-8).
+    static func string(_ text: String) -> String {
+        let options: JSONSerialization.WritingOptions = [.fragmentsAllowed, .withoutEscapingSlashes]
+        // A Swift String always serializes; the fallback only satisfies the throwing signature.
+        guard let data = try? JSONSerialization.data(withJSONObject: text, options: options) else { return "\"\"" }
+        return String(decoding: data, as: UTF8.self)
     }
 }

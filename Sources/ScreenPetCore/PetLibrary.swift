@@ -76,10 +76,7 @@ public final class PetLibrary {
 
     /// The pet whose name matches `name`, ignoring case and surrounding whitespace.
     public func pet(named name: String) throws -> PetRecord? {
-        let wanted = PetName.normalized(name)
-        return try pets().first {
-            $0.name.compare(wanted, options: .caseInsensitive) == .orderedSame
-        }
+        try pets().first { PetName.same($0.name, name) }
     }
 
     /// The first pet in the index. With `createIfNone`, an empty library gets an empty "Pet 1".

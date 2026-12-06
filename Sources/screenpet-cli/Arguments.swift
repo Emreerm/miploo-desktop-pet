@@ -43,6 +43,10 @@ struct Arguments {
                 throw CLIError("unknown option \(arg)")
             }
         }
+        if values["root"] != nil {
+            if values["pet"] != nil { throw CLIError("--root and --pet cannot be combined") }
+            if values["library"] != nil { throw CLIError("--root and --library cannot be combined") }
+        }
     }
 
     func value(_ name: String) -> String? {
@@ -72,10 +76,48 @@ struct Arguments {
         return positionals
     }
 
-    /// The pet folder: `--root` when given, otherwise the app's default location.
-    var root: URL {
-        guard let path = value("root") else { return PetStore.defaultRoot }
-        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+    /// The library at `--library`, otherwise the app's.
+    var library: PetLibrary {
+        PetLibrary(root: value("library").map(Self.directory) ?? PetLibrary.defaultRoot)
+    }
+
+    /// The pet a command works on: the folder at `--root`; otherwise, in `library`, the pet named by `--pet`
+    /// (ignoring case) or else the default pet, which `forWriting` creates when the library has none.
+    /// `nil` only when reading a library with no pets; nothing is created on disk then.
+    func pet(forWriting: Bool) throws -> PetStore? {
+        if let path = value("root") { return PetStore(root: Self.directory(path)) }
+        let library = self.library
+        return try LibraryCall.run {
+            guard let name = value("pet") else {
+                return try library.defaultPet(createIfNone: forWriting).map { library.store(for: $0.id) }
+            }
+            return library.store(for: try Self.pet(named: name, in: library).id)
+        }
+    }
+
+    /// Fails at once when `--pet` names no pet; reads only. Import commands call it before reading the image.
+    func requireNamedPetExists() throws {
+        guard value("root") == nil, let name = value("pet") else { return }
+        let library = self.library
+        _ = try LibraryCall.run { try Self.pet(named: name, in: library) }
+    }
+
+    /// `pet(forWriting:)`, with an empty store that reports nothing in place of "no pet": it has no manifest,
+    /// and since nothing can be created under `/dev/null`, a write to it fails instead of creating files.
+    func store(forWriting: Bool) throws -> PetStore {
+        try pet(forWriting: forWriting) ?? PetStore(root: URL(fileURLWithPath: "/dev/null", isDirectory: true))
+    }
+
+    private static func pet(named name: String, in library: PetLibrary) throws -> PetRecord {
+        if let record = try library.pet(named: name) { return record }
+        let names = try library.pets().map(\.name)
+        throw CLIError(names.isEmpty
+            ? "no pet named '\(name)'; there are no pets yet"
+            : "no pet named '\(name)'; pets: \(names.joined(separator: ", "))")
+    }
+
+    private static func directory(_ path: String) -> URL {
+        URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
     }
 }
 
