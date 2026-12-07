@@ -3,23 +3,37 @@ import Foundation
 /// A moment a pet may comment on with a speech bubble.
 public enum SpeechEvent: String, CaseIterable, Sendable {
     case petted, pickedUp, landed, fellAsleep, woke, ambient
+    /// The user came back after being away; one pet says it, once per return.
+    case welcomedBack
+    /// One pet greets another it met; the other answers with `greetingReply`.
+    case greeting, greetingReply
 
     /// Petting, lifting and landing: the owner's own touch. These always speak, ignore the per-pet gap,
     /// replace the pet's own bubble and take the floor from another pet.
     public var isInteractive: Bool {
         switch self {
         case .petted, .pickedUp, .landed: return true
-        case .fellAsleep, .woke, .ambient: return false
+        case .fellAsleep, .woke, .ambient, .welcomedBack, .greeting, .greetingReply: return false
         }
     }
 
     /// Chance that the event produces a line; `ambient` is driven by its own timer instead.
     var probability: Double {
-        if isInteractive { return 1.0 }
         switch self {
         case .woke: return 0.7
         case .fellAsleep: return 0.6
-        case .ambient, .petted, .pickedUp, .landed: return 1.0
+        case .petted, .pickedUp, .landed, .ambient, .welcomedBack, .greeting, .greetingReply: return 1.0
+        }
+    }
+}
+
+public extension SpeechEvent {
+    /// Speaks even within the per-pet gap: the interactive events, the welcome and the greetings.
+    /// Only interactive events also take the floor from another pet.
+    var ignoresGap: Bool {
+        switch self {
+        case .petted, .pickedUp, .landed, .welcomedBack, .greeting, .greetingReply: return true
+        case .fellAsleep, .woke, .ambient: return false
         }
     }
 }

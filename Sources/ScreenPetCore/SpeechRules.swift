@@ -18,14 +18,28 @@ public struct SpeechRules<RNG: RandomNumberGenerator> {
         self.rng = rng
     }
 
-    /// The line to say for `event`, or nil (probability, gap, same line twice in a row).
-    /// Interactive events ignore the gap; the no-repeat rule holds for every event.
+    /// The line to say for `event` whatever the time of day, from the general pools (greetings unnamed),
+    /// or nil (probability, gap, same line twice in a row).
+    /// Events that `ignoresGap` skip the gap; the no-repeat rule holds for every event.
     /// A returned line counts as spoken: it starts the gap and re-arms the ambient timer.
     /// A refused roll changes nothing.
     public mutating func line(for event: SpeechEvent, now: TimeInterval, language: String) -> String? {
-        if !event.isInteractive, let lastSpoken, now - lastSpoken < Self.minimumGap { return nil }
+        line(for: event, now: now, from: SpeechLines.lines(for: event, language: language))
+    }
+
+    /// As `line(for:now:language:)` with the time of day; greeting events take their pool from `greetingLines`.
+    /// A non-nil `pool` replaces the event's own lines (the caller passes `SpeechLines.greetingLines` for
+    /// `greeting` and `greetingReply`); nil picks the lines for `event` at `hour`.
+    public mutating func line(for event: SpeechEvent, now: TimeInterval, language: String, hour: Int,
+                              isFirstReturnToday: Bool, pool: [String]?) -> String? {
+        let lines = pool ?? SpeechLines.lines(for: event, language: language, hour: hour,
+                                              isFirstReturnToday: isFirstReturnToday)
+        return line(for: event, now: now, from: lines)
+    }
+
+    private mutating func line(for event: SpeechEvent, now: TimeInterval, from pool: [String]) -> String? {
+        if !event.ignoresGap, let lastSpoken, now - lastSpoken < Self.minimumGap { return nil }
         guard Double.random(in: 0..<1, using: &rng) < event.probability else { return nil }
-        let pool = SpeechLines.lines(for: event, language: language)
         let fresh = pool.filter { $0 != lastLine }
         guard let line = fresh.randomElement(using: &rng) else { return nil }
         lastSpoken = now

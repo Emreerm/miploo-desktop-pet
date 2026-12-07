@@ -149,6 +149,122 @@ final class SpeechRulesTests: XCTestCase {
         XCTAssertTrue(SpeechLines.lines(for: .landed, language: "en-US").contains(english ?? "missing"))
     }
 
+    // MARK: - Welcome and greetings
+
+    private let quiet: [SpeechEvent] = [.welcomedBack, .greeting, .greetingReply]
+
+    func testIgnoresGapForInteractiveEventsWelcomeAndGreetings() {
+        XCTAssertEqual(SpeechEvent.allCases.filter { $0.ignoresGap },
+                       [.petted, .pickedUp, .landed, .welcomedBack, .greeting, .greetingReply])
+        XCTAssertTrue(quiet.allSatisfy { !$0.isInteractive }, "they never take the floor")
+    }
+
+    func testTriggersNeverProduceWelcomeOrGreetings() {
+        let modes: [BehaviorMode] = [.routine, .falling, .petted]
+        var all: [SpeechObservation] = []
+        for mode in modes {
+            for action in PetAction.allCases {
+                for dragging in [false, true] { all.append(obs(mode, action, dragging: dragging)) }
+            }
+        }
+        for previous in all {
+            for current in all {
+                let events = SpeechTriggers.events(from: previous, to: current)
+                XCTAssertTrue(events.allSatisfy { !quiet.contains($0) }, "\(previous) -> \(current)")
+            }
+        }
+    }
+
+    func testWelcomeAndGreetingsAlwaysSpeakInsideTheGap() {
+        for seed in UInt64(0)..<200 {
+            for event in quiet {
+                var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+                XCTAssertNotNil(rules.line(for: .ambient, now: 100, language: "en"))
+                XCTAssertNotNil(rules.line(for: event, now: 101, language: "en", hour: 9,
+                                           isFirstReturnToday: true, pool: nil), "\(event) seed \(seed)")
+                XCTAssertNotNil(rules.line(for: event, now: 102, language: "tr", hour: 23,
+                                           isFirstReturnToday: false, pool: nil), "\(event) seed \(seed) again")
+            }
+        }
+    }
+
+    func testWelcomeAndGreetingsStartTheGapForOthers() {
+        for event in quiet {
+            var rules = Rules(now: 0, rng: SplitMix64(seed: 4))
+            XCTAssertNotNil(rules.line(for: event, now: 100, language: "en", hour: 15,
+                                       isFirstReturnToday: false, pool: nil))
+            XCTAssertNil(rules.line(for: .ambient, now: 119.9, language: "en", hour: 15,
+                                    isFirstReturnToday: false, pool: nil), "\(event)")
+            XCTAssertFalse(rules.ambientDue(now: 189.9, observation: obs()), "\(event) rearms ambient")
+            XCTAssertNotNil(rules.line(for: .ambient, now: 120, language: "en", hour: 15,
+                                       isFirstReturnToday: false, pool: nil), "\(event)")
+        }
+    }
+
+    func testWelcomeAndGreetingsNeverRepeatALineInARow() {
+        for language in ["en", "tr"] {
+            for event in quiet {
+                var rules = Rules(now: 0, rng: SplitMix64(seed: 11))
+                var previous: String?
+                for step in 0..<300 {
+                    let line = rules.line(for: event, now: Double(step), language: language, hour: step % 24,
+                                          isFirstReturnToday: step % 2 == 0, pool: nil)
+                    XCTAssertNotNil(line)
+                    XCTAssertNotEqual(line, previous, "\(event) \(language) step \(step)")
+                    previous = line
+                }
+            }
+        }
+    }
+
+    func testGivenPoolIsUsedAndNotRepeated() {
+        let pool = SpeechLines.greetingLines(reply: false, otherName: "Tarçın", language: "tr",
+                                             canDraw: { _ in true })
+        var rules = Rules(now: 0, rng: SplitMix64(seed: 8))
+        var previous: String?
+        for step in 0..<100 {
+            let line = rules.line(for: .greeting, now: Double(step), language: "tr", hour: 12,
+                                  isFirstReturnToday: false, pool: pool)
+            XCTAssertTrue(pool.contains(line ?? "missing"), "step \(step)")
+            XCTAssertNotEqual(line, previous, "step \(step)")
+            previous = line
+        }
+    }
+
+    func testOneLinePoolSpeaksOnceThenWaitsForAnotherLine() {
+        var rules = Rules(now: 0, rng: SplitMix64(seed: 8))
+        XCTAssertEqual(rules.line(for: .greeting, now: 0, language: "en", hour: 12,
+                                  isFirstReturnToday: false, pool: ["Hi, Bo!"]), "Hi, Bo!")
+        XCTAssertNil(rules.line(for: .greeting, now: 1, language: "en", hour: 12,
+                                isFirstReturnToday: false, pool: ["Hi, Bo!"]))
+        XCTAssertNil(rules.line(for: .greeting, now: 2, language: "en", hour: 12,
+                                isFirstReturnToday: false, pool: []))
+    }
+
+    func testHourPicksThePool() {
+        for seed in UInt64(0)..<100 {
+            var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+            let night = rules.line(for: .ambient, now: 100, language: "en", hour: 2,
+                                   isFirstReturnToday: false, pool: nil)
+            XCTAssertTrue(SpeechLines.lines(for: .ambient, language: "en", hour: 2, isFirstReturnToday: false)
+                .contains(night ?? "missing"), "seed \(seed)")
+            let welcome = rules.line(for: .welcomedBack, now: 101, language: "en", hour: 8,
+                                     isFirstReturnToday: true, pool: nil)
+            XCTAssertTrue(SpeechLines.morningWelcome(language: "en").contains(welcome ?? "missing"), "seed \(seed)")
+        }
+    }
+
+    func testOldEntryUsesTheGeneralPools() {
+        for seed in UInt64(0)..<200 {
+            var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+            for (index, event) in SpeechEvent.allCases.enumerated() {
+                guard let line = rules.line(for: event, now: 100 + 30 * Double(index), language: "en") else { continue }
+                XCTAssertTrue(SpeechLines.lines(for: event, language: "en").contains(line), "\(event) seed \(seed)")
+            }
+            XCTAssertNotNil(rules.line(for: .greeting, now: 1000.5, language: "en"), "gap ignored, seed \(seed)")
+        }
+    }
+
     // MARK: - Ambient
 
     func testFirstAmbientIsDueBetween90And240Seconds() {

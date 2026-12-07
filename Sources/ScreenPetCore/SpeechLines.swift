@@ -6,7 +6,9 @@ public enum SpeechLines {
     /// Longest line in characters; the bubble is one line wide.
     public static let maxLength = 26
 
-    /// Every line for `event`; Turkish when `language` starts with "tr", otherwise English.
+    /// Every line for `event` whatever the time of day; Turkish when `language` starts with "tr", otherwise
+    /// English. Greetings are the unnamed ones. `lines(for:language:hour:isFirstReturnToday:)` adds the
+    /// time-of-day lines.
     public static func lines(for event: SpeechEvent, language: String) -> [String] {
         L10n.isTurkish(language) ? turkish(event) : english(event)
     }
@@ -26,12 +28,17 @@ public enum SpeechLines {
             return ["Zzz…", "Just a little nap…", "Eyes… closing…", "Wake me for snacks.",
                     "Nap time…", "Dreaming of treats…"]
         case .woke:
-            return ["Morning!", "How long was I out?", "What a great nap.", "I wasn't sleeping!",
+            return ["How long was I out?", "What a great nap.", "I wasn't sleeping!", "Did I miss anything?",
                     "I dreamed about you.", "Okay, I'm up… mostly.", "Stretch time!", "Fully recharged!"]
         case .ambient:
             return ["Snack time?", "What are you up to?", "I'm a little bored.", "Can I help?",
                     "You work too hard.", "Break time?", "This is my spot now.", "Drink some water!",
-                    "Still here, still cute.", "Is it lunch yet?"]
+                    "Still here, still cute."]
+        case .welcomedBack:
+            return ["Welcome back!", "There you are!", "Missed you!", "You're back!",
+                    "Where did you go?", "I kept your seat warm."]
+        case .greeting, .greetingReply:
+            return unnamedGreetings(reply: event == .greetingReply, turkish: false)
         }
     }
 
@@ -48,14 +55,19 @@ public enum SpeechLines {
                     "Başım dönüyor…", "Sağ salim indim.", "Hiç de korkmadım!", "Yerdeyim, her şey yolunda."]
         case .fellAsleep:
             return ["Zzz…", "Biraz kestireyim…", "Gözlerim kapanıyor…", "Beş dakika daha… Zzz",
-                    "İyi geceler…", "Rüyamda mama var…"]
+                    "Rüyamda mama var…"]
         case .woke:
-            return ["Günaydın!", "Ne kadar uyudum?", "Oh be, mis gibi uyudum!", "Biraz gerineyim…",
+            return ["Bir şey kaçırdım mı?", "Ne kadar uyudum?", "Oh be, mis gibi uyudum!", "Biraz gerineyim…",
                     "Ben uyumuyordum ki!", "Rüyamda seni gördüm.", "Tamam, uyandım… sayılır.", "Yeniden doğmuş gibiyim!"]
         case .ambient:
             return ["Karnım acıktı…", "Biraz sıkıldım.", "Ne yapıyorsun?", "Bana da göster!",
                     "Çok çalışıyorsun.", "Mola verelim mi?", "Burası artık benim yerim.", "Bir şeyler atıştırsak mı?",
                     "Su içmeyi unutma!", "Buradayım, merak etme."]
+        case .welcomedBack:
+            return ["Hoş geldin!", "Neredeydin?", "Seni özledim!", "Geri döndün!",
+                    "Sonunda geldin!", "Seni bekliyordum!"]
+        case .greeting, .greetingReply:
+            return unnamedGreetings(reply: event == .greetingReply, turkish: true)
         }
     }
 }

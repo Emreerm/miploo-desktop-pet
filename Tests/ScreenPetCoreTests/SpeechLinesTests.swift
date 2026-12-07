@@ -18,19 +18,50 @@ final class SpeechLinesTests: XCTestCase {
         return CTFontCopyCharacterSet(font) as CharacterSet
     }
 
+    /// Every line any pool can give: the general pools, every hour's pools with and without a first return,
+    /// and the named greetings and replies with sample names.
+    private func everyLine(_ language: String) -> Set<String> {
+        var lines = Set<String>()
+        for event in SpeechEvent.allCases {
+            lines.formUnion(SpeechLines.lines(for: event, language: language))
+            for hour in 0..<24 {
+                for first in [false, true] {
+                    lines.formUnion(SpeechLines.lines(for: event, language: language, hour: hour,
+                                                      isFirstReturnToday: first))
+                }
+            }
+        }
+        for name in ["Tarçın", "Bo", "Furby", "Pamuk Şeker"] {
+            for reply in [false, true] {
+                lines.formUnion(SpeechLines.greetingLines(reply: reply, otherName: name, language: language,
+                                                          canDraw: { _ in true }))
+            }
+        }
+        return lines
+    }
+
     func testEveryLineFitsOneLineAndTheFont() throws {
         let characters = try fontCharacters()
         for language in languages {
-            for event in SpeechEvent.allCases {
-                for line in SpeechLines.lines(for: event, language: language) {
-                    XCTAssertLessThanOrEqual(line.count, SpeechLines.maxLength, "\(line)")
-                    XCTAssertFalse(line.isEmpty)
-                    XCTAssertFalse(line.contains { $0.isNewline }, "\(line)")
-                    XCTAssertFalse(line.contains("..."), "use the one-character ellipsis: \(line)")
-                    for scalar in line.unicodeScalars {
-                        XCTAssertTrue(characters.contains(scalar), "\(line): U+\(String(scalar.value, radix: 16))")
-                    }
+            for line in everyLine(language) {
+                XCTAssertLessThanOrEqual(line.count, SpeechLines.maxLength, "\(line)")
+                XCTAssertFalse(line.isEmpty)
+                XCTAssertFalse(line.contains { $0.isNewline }, "\(line)")
+                XCTAssertFalse(line.contains("..."), "use the one-character ellipsis: \(line)")
+                for scalar in line.unicodeScalars {
+                    XCTAssertTrue(characters.contains(scalar), "\(line): U+\(String(scalar.value, radix: 16))")
                 }
+            }
+        }
+    }
+
+    func testEveryNamedGreetingTemplateIsUsedWithAShortName() {
+        for language in languages {
+            for reply in [false, true] {
+                let named = SpeechLines.greetingLines(reply: reply, otherName: "Bo", language: language,
+                                                      canDraw: { _ in true })
+                XCTAssertEqual(named.count, SpeechLines.namedGreetingCount(reply: reply, language: language),
+                               "reply \(reply) \(language)")
             }
         }
     }
@@ -54,10 +85,8 @@ final class SpeechLinesTests: XCTestCase {
     }
 
     func testTurkishLinesSayPetNotHayvan() {
-        for event in SpeechEvent.allCases {
-            for line in SpeechLines.lines(for: event, language: "tr-TR") {
-                XCTAssertFalse(line.lowercased().contains("hayvan"), line)
-            }
+        for line in everyLine("tr-TR") {
+            XCTAssertFalse(line.lowercased().contains("hayvan"), line)
         }
     }
 

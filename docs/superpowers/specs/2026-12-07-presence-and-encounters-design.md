@@ -51,6 +51,7 @@ Kullanıcı "2 ve 3 ile başlayalım" dedi; ayrıntılar aşağıdaki gibi karar
 | Akşam | 18:00–23:00 |
 | Gece | 23:00–06:00 |
 
+- Uykuya dalma cümleleri de dilime göredir: "İyi geceler" türü cümleler yalnızca akşam ve gece.
 - Uyanma cümleleri dilime göredir: "Günaydın" türü cümleler yalnızca sabah; diğer dilimlerde saatten bağımsız uyanma cümleleri ("Ne kadar uyudum?").
 - Boşta cümlelerine dilime özel cümleler eklenir (sabah: güne başlama; gündüz 12:00–14:00 arası: öğle yemeği; akşam: günün bitişi; gece: "Hâlâ uyumadın mı?"). Dilime özel cümle, o dilimin dışında hiç seçilmez. Her dilim ve dil için en az 4 özel boşta cümlesi; öğle yemeği için en az 2.
 - Gece: kestirme rutininin ağırlığı 15 yerine 45, kestirme arası bekleme 120 sn yerine 60 sn, uyku adımı 20–60 sn yerine 60–180 sn. Diğer dilimlerde değerler aynı kalır.
@@ -68,7 +69,7 @@ Kullanıcı "2 ve 3 ile başlayalım" dedi; ayrıntılar aşağıdaki gibi karar
 - Koşul: iki pet de rutin modunda, ayakta ya da yürüyor/koşuyor (uyumuyor, oturmuyor, esnemiyor), sürüklenmiyor; kullanıcı uzakta değil; görünen alanlarının yatay aralığı 24 noktadan az; ikisi de son 60 sn içinde selamlaşmamış; aynı çift son 180 sn içinde selamlaşmamış. Aynı adımda birden fazla çift uygunsa en yakın çift seçilir; aynı anda tek selamlaşma olur.
 - Olan: ikisi de durur (hareket eden, fren yaparak; yön hareket halindeyken değişmez), durduktan sonra birbirine döner. Solda olan önce selam verir; balonu bitince diğeri karşılık verir. Sonra ikisi de 1–2 sn bekleyip yeni rutin seçer; ilk hareket adımlarında birbirlerinden uzaklaşan yöne giderler.
 - Cümleler: selam ve karşılık için her dilde en az 6'şar cümle. Mümkünse karşıdaki petin adı geçer ("Selam Tarçın!"); ad cümleyi 26 karakterin üstüne çıkarıyorsa ya da fontta olmayan karakter içeriyorsa adsız cümle kullanılır.
-- Konuşma Balonları kapalıysa ya da başka bir pet o an konuşuyorsa selamlaşma yine olur ama o balon atlanır; toplam duruş 4 sn'yi geçmez.
+- Konuşma Balonları kapalıysa ya da başka bir pet o an konuşuyorsa selamlaşma yine olur ama o balon atlanır; toplam duruş 8 sn'yi geçmez.
 - Selamlaşma sırasında petlerden biri sürüklenir, sevilir ya da gizlenirse selamlaşma hemen biter; diğeri rutinine döner.
 
 ### Konuşma kuralları ile ilişki
@@ -83,5 +84,5 @@ Kullanıcı "2 ve 3 ile başlayalım" dedi; ayrıntılar aşağıdaki gibi karar
 ## Uygulayana bırakılanlar
 
 - Cümlelerin tam listesi.
-- Selamlaşmada duruş sürelerinin 4 sn sınırı içindeki ayrıntısı.
+- Selamlaşmada duruş sürelerinin 8 sn sınırı içindeki ayrıntısı.
 - Doğrulama için başlatma argümanları (`--demo-away`, `--demo-hour <0-23>` gibi; önceki `--demo-*` kararlarıyla aynı).
