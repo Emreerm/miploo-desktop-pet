@@ -75,3 +75,21 @@ public enum Routine: CaseIterable, Sendable {
         }
     }
 }
+
+/// Night makes naps likelier, more frequent and longer; other parts keep the day values.
+public extension Routine {
+    /// Relative chance of being picked during `part`.
+    func weight(for part: DayPart) -> Double {
+        self == .nap && part == .night ? 45 : weight
+    }
+
+    /// Seconds after a nap ends before another nap can begin, during `part`.
+    static func napCooldown(for part: DayPart) -> TimeInterval {
+        part == .night ? 60 : 120
+    }
+
+    /// Length of a nap's sleep step that starts during `part`.
+    static func napSleepLength(for part: DayPart) -> ClosedRange<Double> {
+        part == .night ? 60...180 : 20...60
+    }
+}

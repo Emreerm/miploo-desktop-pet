@@ -26,6 +26,11 @@ public extension BehaviorMode {
     }
 }
 
+/// Where a pet asked to greet another stands: still braking, or standing and facing its partner.
+public enum EncounterPhase: Equatable, Sendable {
+    case braking, facing
+}
+
 /// What the pet is doing right now. `x` is the pet's left edge.
 public struct BehaviorSnapshot: Equatable, Sendable {
     public var action: PetAction
@@ -39,6 +44,10 @@ public struct BehaviorSnapshot: Equatable, Sendable {
     public var mode: BehaviorMode
     /// Points above the floor; only above 0 while falling.
     public var height: Double
+    /// Asleep (or holding its fallback pose) because the user is away.
+    public var isAwaySleeping: Bool
+    /// The encounter phase, or nil outside an encounter.
+    public var encounter: EncounterPhase?
 
     public init(
         action: PetAction,
@@ -48,7 +57,9 @@ public struct BehaviorSnapshot: Equatable, Sendable {
         holdsFirstFrame: Bool = false,
         routine: Routine = .stroll,
         mode: BehaviorMode = .routine,
-        height: Double = 0
+        height: Double = 0,
+        isAwaySleeping: Bool = false,
+        encounter: EncounterPhase? = nil
     ) {
         self.action = action
         self.facing = facing
@@ -58,5 +69,7 @@ public struct BehaviorSnapshot: Equatable, Sendable {
         self.routine = routine
         self.mode = mode
         self.height = height
+        self.isAwaySleeping = isAwaySleeping
+        self.encounter = encounter
     }
 }

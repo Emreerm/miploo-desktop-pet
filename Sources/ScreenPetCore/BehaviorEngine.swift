@@ -3,8 +3,8 @@ import Foundation
 /// Pure state machine playing routines of actions, moving the pet and reacting to drops and petting.
 /// No timers, no AppKit.
 public struct BehaviorEngine<R: RandomNumberGenerator> {
-    /// Seconds of ticked time after a nap ends before another nap can begin.
-    public static var napCooldown: TimeInterval { 120 }
+    /// Seconds of ticked time after a nap ends before another nap can begin (outside the night).
+    public static var napCooldown: TimeInterval { Routine.napCooldown(for: .day) }
     /// Downward acceleration while falling, in points per second squared.
     public static var gravity: Double { 2000 }
     /// Seconds of continuous hover before petting starts.
@@ -16,29 +16,29 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     /// Length of the pause after the user places the pet.
     private static var placePause: ClosedRange<Double> { 3...8 }
     /// Length of the pause after landing or after petting ends.
-    private static var reactionPause: ClosedRange<Double> { 1...2 }
+    static var reactionPause: ClosedRange<Double> { 1...2 }
     /// Closer than this to the edge it would head for, a pet starting to move turns away from it.
-    private static var edgeMargin: Double { 160 }
+    static var edgeMargin: Double { 160 }
     /// Chance that a pet with room on both sides turns around when it starts to move.
     private static var turnChance: Double { 0.2 }
     /// Closer than this to the edge ahead, a moving pet has arrived (it brakes to it, so it never crawls).
-    private static var edgeTolerance: Double { 0.05 }
+    static var edgeTolerance: Double { 0.05 }
 
-    public private(set) var snapshot: BehaviorSnapshot
-    private let actions: [PetAction: ActionTiming]
+    public internal(set) var snapshot: BehaviorSnapshot
+    let actions: [PetAction: ActionTiming]
     private var rng: R
     /// Steps of the current routine (or pause) that can play with the imported actions.
-    private var plan: [RoutineStep] = []
+    var plan: [RoutineStep] = []
     /// Index into `plan` of the playing step. Internal so tests can see routine starts.
     private(set) var stepIndex = 0
     /// Length of the playing step. Internal so tests can check it.
-    private(set) var duration: TimeInterval = 0
+    var duration: TimeInterval = 0
     /// Speed envelope of the playing step.
     private var ramp = SpeedRamp(duration: 0)
     /// True while `plan` is a pause rather than a routine; `snapshot.routine` keeps the last real routine.
-    private var isPausing = false
+    var isPausing = false
     /// True once the current nap reached its sleep step; only then does ending it start the cooldown.
-    private var napSleepStarted = false
+    var napSleepStarted = false
     /// Internal so tests can check the nap cooldown.
     private(set) var timeSinceNap: TimeInterval = .infinity
     private var isHovered = false
@@ -47,9 +47,17 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     /// Downward speed while falling, in points per second.
     private var fallSpeed: Double = 0
     /// The range of the last tick; before the first tick, moving steps keep their facing.
-    private var lastRange: ClosedRange<Double>?
+    private(set) var lastRange: ClosedRange<Double>?
     /// False until the first moving step has picked a random facing.
     private var hasChosenFacing = false
+    /// Time of day and the user's presence; see BehaviorEngine+Presence.swift.
+    var presence = PresenceState()
+    /// The encounter in progress; see BehaviorEngine+Encounter.swift.
+    var encounterState: EncounterState?
+    /// Where the first moving step after an encounter heads, when there is room.
+    var leaveFacing: Facing?
+    /// Whether `x` changed during the last tick; a pet turns only after a tick standing still.
+    private(set) var movedOnLastTick = false
 
     /// - Precondition: `actions` contains `.walk`.
     public init(actions: [PetAction: ActionTiming], startX: Double, rng: R) {
@@ -66,11 +74,12 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         timeSinceNap += dt
         let upper = max(minX, maxX)
         snapshot.x = min(max(snapshot.x, minX), upper)
+        let startX = snapshot.x
         if minX.isFinite, upper.isFinite {
             let isFirstRange = lastRange == nil
             lastRange = minX...upper
             // The first step chose its facing without a range: near an edge, turn away before moving.
-            if isFirstRange, snapshot.mode == .routine, currentSpeed() != nil {
+            if isFirstRange, snapshot.mode == .routine, snapshot.encounter == nil, currentSpeed() != nil {
                 _ = faceAwayFromNearEdge()
             }
         }
@@ -78,8 +87,10 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         switch snapshot.mode {
         case .falling: tickFalling(dt)
         case .petted: tickPetted(dt)
+        case .routine where snapshot.encounter != nil: tickEncounter(dt, minX: minX, maxX: upper)
         case .routine: tickRoutine(dt, minX: minX, maxX: upper)
         }
+        movedOnLastTick = snapshot.x != startX
     }
 
     /// Whether the mouse rests on the pet. Call before each `tick`.
@@ -90,6 +101,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     /// After a drag: keep `x`, drop the current routine and pause before picking a new one.
     public mutating func place(x: Double) {
         if x.isFinite { snapshot.x = x }
+        cancelEncounter()
         resetReaction()
         snapshot.mode = .routine
         beginPause(Self.placePause)
@@ -111,12 +123,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     // MARK: - Ticking
 
     private mutating func tickRoutine(_ dt: TimeInterval, minX: Double, maxX: Double) {
-        // Hover during sleep does not count, so petting needs a fresh dwell after waking.
-        hoverTime = isHovered && snapshot.action != .sleep ? hoverTime + dt : 0
-        if hoverTime >= Self.hoverDwell, snapshot.action != .sleep {
-            beginReaction(.petted)
-            return
-        }
+        if startsPetting(after: dt) { return }
 
         if move(from: snapshot.elapsedInAction, for: dt, minX: minX, maxX: maxX) {
             // Stopped at the edge, still facing it: the next step stands; a later move turns.
@@ -164,7 +171,18 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
 
     // MARK: - Reactions
 
+    /// Counts hover toward petting and starts petting after the dwell; returns true when it started.
+    /// Hover during sleep (or the away rest) does not count, so petting needs a fresh dwell after waking.
+    mutating func startsPetting(after dt: TimeInterval) -> Bool {
+        let resting = snapshot.action == .sleep || snapshot.isAwaySleeping
+        hoverTime = isHovered && !resting ? hoverTime + dt : 0
+        guard hoverTime >= Self.hoverDwell else { return false }
+        beginReaction(.petted)
+        return true
+    }
+
     private mutating func beginReaction(_ mode: BehaviorMode) {
+        cancelEncounter()
         finishRoutine()
         snapshot.mode = mode
         let pose = mode.reactionAction(available: Set(actions.keys))
@@ -218,7 +236,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
 
     /// Discards the current routine and pauses for a random duration in `range`; a fresh routine follows.
     /// The pause is not a routine: `snapshot.routine` keeps the last real one for the no-repeat rule.
-    private mutating func beginPause(_ range: ClosedRange<Double>) {
+    mutating func beginPause(_ range: ClosedRange<Double>) {
         finishRoutine()
         isPausing = true
         plan = [RoutineStep(.idle, .seconds(range))]
@@ -226,6 +244,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     }
 
     private mutating func advance() {
+        if beginsAwayRest() { return }
         if stepIndex + 1 < plan.count {
             startStep(stepIndex + 1)
         } else {
@@ -235,17 +254,19 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     }
 
     /// Ends the current routine; a nap that reached sleep starts the cooldown. Safe to call twice.
-    private mutating func finishRoutine() {
+    mutating func finishRoutine() {
         if napSleepStarted {
             timeSinceNap = 0
         }
         napSleepStarted = false
+        presence.isInAwayPlan = false
+        snapshot.isAwaySleeping = false
     }
 
-    private mutating func startStep(_ index: Int) {
+    mutating func startStep(_ index: Int) {
         guard plan.indices.contains(index) else { return }
         stepIndex = index
-        let step = plan[index]
+        let step = forDayPart(plan[index])
         let pose = step.action == .idle
             ? BehaviorMode.routine.reactionAction(available: Set(actions.keys))
             : (action: step.action, holdsFirstFrame: false)
@@ -265,13 +286,15 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
                 return
             }
         }
-        duration = length(of: step, pose: pose)
+        // The last step of the away plan lasts until the user is back.
+        snapshot.isAwaySleeping = presence.isInAwayPlan && index == plan.count - 1
+        duration = snapshot.isAwaySleeping ? .infinity : length(of: step, pose: pose)
         ramp = SpeedRamp(duration: duration, startLevel: isSlowDown(at: index) ? 1 : 0, endLevel: endLevel(at: index))
     }
 
     /// A moving step followed by a moving step eases out to the next one's full speed (which then starts
     /// without easing in); any other step eases out to a stop.
-    private func endLevel(at index: Int) -> Double {
+    func endLevel(at index: Int) -> Double {
         guard plan.indices.contains(index + 1), let speed = Self.fullSpeed(of: plan[index].action),
               let next = Self.fullSpeed(of: plan[index + 1].action) else { return 0 }
         return min(next / speed, 1)
@@ -308,7 +331,8 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     private func isEligible(_ routine: Routine) -> Bool {
         switch routine {
         case .stroll: return true
-        case .nap: return actions[routine.keyAction] != nil && timeSinceNap >= Self.napCooldown
+        case .nap:
+            return actions[routine.keyAction] != nil && timeSinceNap >= Routine.napCooldown(for: presence.dayPart)
         case .lookAround, .rest, .sprint: return actions[routine.keyAction] != nil
         }
     }
@@ -318,13 +342,14 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         let eligible = Routine.allCases.filter(isEligible)
         let others = eligible.filter { $0 != snapshot.routine }
         let pool = others.isEmpty ? eligible : others
-        let total = pool.reduce(0) { $0 + $1.weight }
+        let total = pool.reduce(0) { $0 + $1.weight(for: presence.dayPart) }
         guard total > 0 else { return .stroll }
 
         var roll = Double.random(in: 0..<total, using: &rng)
         for routine in pool {
-            if roll < routine.weight { return routine }
-            roll -= routine.weight
+            let weight = routine.weight(for: presence.dayPart)
+            if roll < weight { return routine }
+            roll -= weight
         }
         return pool.last ?? .stroll
     }
@@ -350,7 +375,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     }
 
     /// Full speed of the playing step, or nil when it does not move.
-    private func currentSpeed() -> Double? {
+    func currentSpeed() -> Double? {
         guard snapshot.mode == .routine, !snapshot.holdsFirstFrame else { return nil }
         return Self.fullSpeed(of: snapshot.action)
     }
@@ -370,7 +395,7 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
             snapshot.facing = Bool.random(using: &rng) ? .right : .left
             return
         }
-        guard lastRange != nil, !faceAwayFromNearEdge() else { return }
+        guard !headsLeaveFacing(), lastRange != nil, !faceAwayFromNearEdge() else { return }
         if Double.random(in: 0..<1, using: &rng) < Self.turnChance {
             snapshot.facing = snapshot.facing == .right ? .left : .right
         }
