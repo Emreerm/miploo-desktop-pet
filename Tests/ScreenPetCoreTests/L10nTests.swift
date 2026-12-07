@@ -92,6 +92,11 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testSpeechBubblesMenuStringInBothLanguages() {
+        XCTAssertEqual(L10n.string(.speechBubbles, language: "en-US"), "Speech Bubbles")
+        XCTAssertEqual(L10n.string(.speechBubbles, language: "tr-TR"), "Konuşma Balonları")
+    }
+
     func testMultiPetMenuStringsInBothLanguages() {
         XCTAssertEqual(L10n.string(.menuPets, language: "en-US"), "Pets")
         XCTAssertEqual(L10n.string(.menuPets, language: "tr-TR"), "Petler")

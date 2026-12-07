@@ -1,0 +1,61 @@
+import Foundation
+
+/// The lines a pet says in its bubbles, in its own voice, per event and language.
+/// Every line is one line of at most `maxLength` characters the bundled pixel font can draw.
+public enum SpeechLines {
+    /// Longest line in characters; the bubble is one line wide.
+    public static let maxLength = 26
+
+    /// Every line for `event`; Turkish when `language` starts with "tr", otherwise English.
+    public static func lines(for event: SpeechEvent, language: String) -> [String] {
+        L10n.isTurkish(language) ? turkish(event) : english(event)
+    }
+
+    private static func english(_ event: SpeechEvent) -> [String] {
+        switch event {
+        case .petted:
+            return ["Purr… don't stop", "Right there!", "A little more, please…", "Best day ever!",
+                    "Behind the ears too…", "You're my favorite.", "Mmm, so nice…", "I could get used to this."]
+        case .pickedUp:
+            return ["Whoa! Where to?", "I'm flying!", "Easy, easy!", "Wheee!",
+                    "Where did my feet go?", "Careful, I'm precious!", "Nice view up here.", "Put me down! …Or don't."]
+        case .landed:
+            return ["Oof. Landed.", "Ta-da!", "Stuck the landing!", "Again! Again!",
+                    "The room is spinning…", "Totally meant to do that.", "Ten out of ten.", "Not scared. Not at all."]
+        case .fellAsleep:
+            return ["Zzz…", "Just a little nap…", "Eyes… closing…", "Wake me for snacks.",
+                    "Nap time…", "Dreaming of treats…"]
+        case .woke:
+            return ["Morning!", "How long was I out?", "What a great nap.", "I wasn't sleeping!",
+                    "I dreamed about you.", "Okay, I'm up… mostly.", "Stretch time!", "Fully recharged!"]
+        case .ambient:
+            return ["Snack time?", "Whatcha doing?", "I'm a little bored.", "Can I help?",
+                    "You work too hard.", "Break time?", "This is my spot now.", "Drink some water!",
+                    "Still here, still cute.", "Is it lunch yet?"]
+        }
+    }
+
+    private static func turkish(_ event: SpeechEvent) -> [String] {
+        switch event {
+        case .petted:
+            return ["Mırr… devam et", "Tam orası!", "Biraz daha, lütfen…", "Ooh, ne güzel!",
+                    "Kulağımın arkası da…", "Bugün şanslı günüm!", "Durma, durma!", "Mutluluktan eridim…"]
+        case .pickedUp:
+            return ["Hop! Nereye?", "Uçuyorum!", "Aman, yavaş!", "Beni nereye götürüyorsun?",
+                    "Yükseklik korkum var!", "Yukarısı ne güzel!", "Ayaklarım havada!", "Dikkat, ben kıymetliyim!"]
+        case .landed:
+            return ["Of! İndim.", "Ta-da!", "Tam on puan!", "Bir daha yapalım!",
+                    "Başım dönüyor…", "Sağ salim indim.", "Hiç de korkmadım!", "Yerdeyim, her şey yolunda."]
+        case .fellAsleep:
+            return ["Zzz…", "Biraz kestireyim…", "Gözlerim kapanıyor…", "Beş dakika daha… Zzz",
+                    "İyi geceler…", "Rüyamda mama var…"]
+        case .woke:
+            return ["Günaydın!", "Ne kadar uyudum?", "Ooh, harika bir uykuydu.", "Esneme vakti!",
+                    "Ben uyumuyordum ki!", "Rüyamda seni gördüm.", "Tamam, uyanığım… galiba.", "Yeniden doğdum!"]
+        case .ambient:
+            return ["Karnım acıktı…", "Biraz sıkıldım.", "Ne yapıyorsun?", "Bana da göster!",
+                    "Çok çalışıyorsun.", "Mola verelim mi?", "Burası artık benim yerim.", "Bir atıştırmalık?",
+                    "Su içmeyi unutma!", "Buradayım, merak etme."]
+        }
+    }
+}

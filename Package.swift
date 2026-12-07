@@ -12,7 +12,7 @@ let package = Package(
     targets: [
         .target(name: "ScreenPetCore"),
         .executableTarget(name: "screenpet-cli", dependencies: ["ScreenPetCore"]),
-        .executableTarget(name: "ScreenPet", dependencies: ["ScreenPetCore"]),
+        .executableTarget(name: "ScreenPet", dependencies: ["ScreenPetCore"], resources: [.copy("Resources")]),
         .testTarget(
             name: "ScreenPetCoreTests",
             dependencies: ["ScreenPetCore"],

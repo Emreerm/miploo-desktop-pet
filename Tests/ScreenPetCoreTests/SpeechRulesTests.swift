@@ -1,0 +1,215 @@
+import XCTest
+@testable import ScreenPetCore
+
+final class SpeechRulesTests: XCTestCase {
+    private typealias Rules = SpeechRules<SplitMix64>
+
+    private func obs(_ mode: BehaviorMode = .routine, _ action: PetAction = .idle,
+                     dragging: Bool = false) -> SpeechObservation {
+        SpeechObservation(mode: mode, action: action, isDragging: dragging)
+    }
+
+    // MARK: - Triggers
+
+    func testNoPreviousObservationGivesNoEvents() {
+        XCTAssertEqual(SpeechTriggers.events(from: nil, to: obs(.petted, .petted)), [])
+    }
+
+    func testTriggerTable() {
+        let cases: [(SpeechObservation, SpeechObservation, [SpeechEvent], String)] = [
+            (obs(.routine, .idle), obs(.routine, .idle), [], "nothing changed"),
+            (obs(.routine, .idle), obs(.routine, .walk), [], "routine action change"),
+            (obs(.routine, .idle), obs(.petted, .petted), [.petted], "petting starts"),
+            (obs(.petted, .petted), obs(.petted, .petted), [], "petting continues"),
+            (obs(.petted, .petted), obs(.routine, .idle), [], "petting ends"),
+            (obs(.routine, .walk), obs(.routine, .walk, dragging: true), [.pickedUp], "drag starts"),
+            (obs(.routine, .walk, dragging: true), obs(.routine, .walk, dragging: true), [], "drag continues"),
+            (obs(.routine, .walk, dragging: true), obs(.falling, .fall), [], "drag ends in a fall"),
+            (obs(.falling, .fall), obs(.falling, .fall), [], "still falling"),
+            (obs(.falling, .fall), obs(.routine, .idle), [.landed], "fall ends"),
+            (obs(.falling, .fall), obs(.falling, .fall, dragging: true), [.pickedUp], "caught mid-fall"),
+            (obs(.falling, .fall, dragging: true), obs(.routine, .idle), [], "placed after a catch"),
+            (obs(.routine, .idle), obs(.routine, .sleep), [.fellAsleep], "falls asleep"),
+            (obs(.routine, .sleep), obs(.routine, .sleep), [], "keeps sleeping"),
+            (obs(.routine, .sleep), obs(.routine, .stretch), [.woke], "wakes up"),
+            (obs(.routine, .sleep), obs(.routine, .sleep, dragging: true), [.pickedUp], "picked up asleep"),
+            (obs(.routine, .sleep, dragging: true), obs(.routine, .idle), [], "placed after a sleeping pickup"),
+            (obs(.routine, .sleep), obs(.petted, .petted), [.petted], "petted out of sleep"),
+        ]
+        for (previous, current, expected, name) in cases {
+            XCTAssertEqual(SpeechTriggers.events(from: previous, to: current), expected, name)
+        }
+    }
+
+    // MARK: - Probabilities
+
+    func testCertainEventsAlwaysSpeakOutsideTheGap() {
+        for seed in UInt64(0)..<200 {
+            for event in [SpeechEvent.petted, .landed] {
+                var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+                XCTAssertNotNil(rules.line(for: event, now: 50, language: "en"), "\(event) seed \(seed)")
+            }
+        }
+    }
+
+    func testUncertainEventsSpeakAtTheirRate() {
+        let rates: [(SpeechEvent, Double)] = [(.pickedUp, 0.7), (.fellAsleep, 0.6), (.woke, 0.7)]
+        for (event, rate) in rates {
+            var spoken = 0
+            for seed in UInt64(0)..<2000 {
+                var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+                if rules.line(for: event, now: 50, language: "en") != nil { spoken += 1 }
+            }
+            XCTAssertEqual(Double(spoken) / 2000, rate, accuracy: 0.1, "\(event)")
+        }
+    }
+
+    func testRefusedRollStartsNoGapAndKeepsAmbientDue() throws {
+        let seed = try XCTUnwrap((UInt64(0)..<500).first { seed in
+            var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+            return rules.line(for: .pickedUp, now: 300, language: "en") == nil
+        })
+        var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+        XCTAssertNil(rules.line(for: .pickedUp, now: 300, language: "en"))
+        XCTAssertTrue(rules.ambientDue(now: 300, observation: obs()))
+        XCTAssertNotNil(rules.line(for: .landed, now: 301, language: "en"))
+    }
+
+    // MARK: - Gap and repeats
+
+    func testGapBetweenLines() {
+        var rules = Rules(now: 0, rng: SplitMix64(seed: 1))
+        XCTAssertNotNil(rules.line(for: .landed, now: 100, language: "en"))
+        XCTAssertNil(rules.line(for: .landed, now: 119.9, language: "en"))
+        XCTAssertNil(rules.line(for: .petted, now: 110, language: "en"))
+        XCTAssertNotNil(rules.line(for: .petted, now: 120, language: "en"))
+    }
+
+    func testNoLineTwiceInARow() {
+        for language in ["en", "tr"] {
+            var rules = Rules(now: 0, rng: SplitMix64(seed: 7))
+            var previous: String?
+            for step in 0..<500 {
+                let event: SpeechEvent = step % 3 == 0 ? .ambient : .landed
+                let line = rules.line(for: event, now: Double(step) * 20, language: language)
+                XCTAssertNotNil(line)
+                XCTAssertNotEqual(line, previous, "step \(step)")
+                previous = line
+            }
+        }
+    }
+
+    func testLinesComeFromTheEventsPoolInTheLanguage() {
+        var rules = Rules(now: 0, rng: SplitMix64(seed: 3))
+        let turkish = rules.line(for: .woke, now: 0, language: "tr-TR")
+        if let turkish { XCTAssertTrue(SpeechLines.lines(for: .woke, language: "tr-TR").contains(turkish)) }
+        let english = rules.line(for: .landed, now: 30, language: "en-US")
+        XCTAssertTrue(SpeechLines.lines(for: .landed, language: "en-US").contains(english ?? "missing"))
+    }
+
+    // MARK: - Ambient
+
+    func testFirstAmbientIsDueBetween90And240Seconds() {
+        for seed in UInt64(0)..<300 {
+            let rules = Rules(now: 1000, rng: SplitMix64(seed: seed))
+            XCTAssertFalse(rules.ambientDue(now: 1089.9, observation: obs()), "seed \(seed)")
+            XCTAssertTrue(rules.ambientDue(now: 1240, observation: obs()), "seed \(seed)")
+        }
+    }
+
+    func testAmbientDueOnlyWhenIdleOrSittingInRoutine() {
+        let rules = Rules(now: 0, rng: SplitMix64(seed: 5))
+        XCTAssertTrue(rules.ambientDue(now: 300, observation: obs(.routine, .idle)))
+        XCTAssertTrue(rules.ambientDue(now: 300, observation: obs(.routine, .sit)))
+        for action in [PetAction.walk, .run, .stretch, .sleep] {
+            XCTAssertFalse(rules.ambientDue(now: 300, observation: obs(.routine, action)), "\(action)")
+        }
+        XCTAssertFalse(rules.ambientDue(now: 300, observation: obs(.routine, .idle, dragging: true)))
+        XCTAssertFalse(rules.ambientDue(now: 300, observation: obs(.petted, .idle)))
+        XCTAssertFalse(rules.ambientDue(now: 300, observation: obs(.falling, .idle)))
+    }
+
+    func testSpokenLineRearmsTheAmbientTimer() {
+        for seed in UInt64(0)..<100 {
+            var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+            XCTAssertNotNil(rules.line(for: .landed, now: 500, language: "en"))
+            XCTAssertFalse(rules.ambientDue(now: 589.9, observation: obs()), "seed \(seed)")
+            XCTAssertTrue(rules.ambientDue(now: 740, observation: obs()), "seed \(seed)")
+        }
+    }
+
+    func testAmbientLineStillRespectsTheGap() {
+        var rules = Rules(now: 0, rng: SplitMix64(seed: 2))
+        XCTAssertNotNil(rules.line(for: .landed, now: 10, language: "en"))
+        XCTAssertNil(rules.line(for: .ambient, now: 20, language: "en"))
+        XCTAssertNotNil(rules.line(for: .ambient, now: 30, language: "en"))
+    }
+
+    // MARK: - One hour of chatter
+
+    func testOneHourOfAnIdlePetStaysQuietEnough() {
+        var rules = Rules(now: 0, rng: SplitMix64(seed: 42))
+        var driver = SplitMix64(seed: 99)
+        let idle = obs(.routine, .idle)
+        var spoken: [(time: Double, line: String, event: SpeechEvent)] = []
+        let dt = 0.1
+        for tick in 0..<36_000 {
+            let now = Double(tick) * dt
+            var event: SpeechEvent?
+            if Double.random(in: 0..<1, using: &driver) < 1.0 / 1800 {
+                event = [.petted, .pickedUp, .landed, .fellAsleep, .woke].randomElement(using: &driver)
+            } else if rules.ambientDue(now: now, observation: idle) {
+                event = .ambient
+            }
+            if let event, let line = rules.line(for: event, now: now, language: "tr") {
+                spoken.append((now, line, event))
+            }
+        }
+        XCTAssertGreaterThan(spoken.filter { $0.event == .ambient }.count, 5)
+        XCTAssertGreaterThan(spoken.filter { $0.event != .ambient }.count, 5)
+        var previousTime = 0.0
+        var previousLine: String?
+        for (index, bubble) in spoken.enumerated() {
+            if index > 0 { XCTAssertGreaterThanOrEqual(bubble.time - previousTime, 20, "bubble \(index)") }
+            if bubble.event == .ambient {
+                XCTAssertGreaterThanOrEqual(bubble.time - previousTime, 90, "ambient \(index)")
+            }
+            XCTAssertNotEqual(bubble.line, previousLine, "bubble \(index)")
+            previousTime = bubble.time
+            previousLine = bubble.line
+        }
+    }
+
+    // MARK: - Arbiter
+
+    func testArbiterGrantsOneClaimAtATime() {
+        var arbiter = SpeechArbiter()
+        XCTAssertTrue(arbiter.claim("a", now: 0, until: 5))
+        XCTAssertFalse(arbiter.claim("b", now: 0, until: 5), "same tick, second pet")
+        XCTAssertFalse(arbiter.claim("b", now: 4.9, until: 9))
+        arbiter.release("a")
+        XCTAssertTrue(arbiter.claim("b", now: 4.9, until: 9))
+        XCTAssertFalse(arbiter.claim("a", now: 5, until: 10))
+    }
+
+    func testHolderCanExtendItsClaim() {
+        var arbiter = SpeechArbiter()
+        XCTAssertTrue(arbiter.claim("a", now: 0, until: 5))
+        XCTAssertTrue(arbiter.claim("a", now: 1, until: 8))
+        XCTAssertFalse(arbiter.claim("b", now: 6, until: 10))
+        XCTAssertTrue(arbiter.claim("b", now: 8, until: 12))
+    }
+
+    func testExpiredClaimIsFree() {
+        var arbiter = SpeechArbiter()
+        XCTAssertTrue(arbiter.claim("a", now: 0, until: 5))
+        XCTAssertTrue(arbiter.claim("b", now: 5.1, until: 9))
+    }
+
+    func testReleaseByAnotherPetKeepsTheClaim() {
+        var arbiter = SpeechArbiter()
+        XCTAssertTrue(arbiter.claim("a", now: 0, until: 5))
+        arbiter.release("b")
+        XCTAssertFalse(arbiter.claim("b", now: 1, until: 5))
+    }
+}

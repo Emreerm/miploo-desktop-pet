@@ -13,6 +13,7 @@ public enum L10n {
         case hidePet, showPet
         // Several pets: the menu's Pets section
         case menuPets, hideAllPets, showAllPets, petLibraryUnreadable
+        case speechBubbles
         case launchAtLogin
         case quit
         case actionIdle, actionSit, actionWalk, actionRun, actionStretch, actionSleep, actionFall, actionPetted
@@ -95,7 +96,12 @@ public enum L10n {
 
     /// `"tr…"` selects Turkish; anything else selects English.
     public static func string(_ key: Key, language: String = Locale.preferredLanguages.first ?? "en") -> String {
-        language.lowercased().hasPrefix("tr") ? turkish(key) : english(key)
+        isTurkish(language) ? turkish(key) : english(key)
+    }
+
+    /// The language rule every localized table shares: `"tr…"` is Turkish, anything else English.
+    static func isTurkish(_ language: String) -> Bool {
+        language.lowercased().hasPrefix("tr")
     }
 
     /// `string(key)` with `%d` / `%@` placeholders filled in order.
@@ -121,6 +127,7 @@ public enum L10n {
         case .hideAllPets: return "Hide All Pets"
         case .showAllPets: return "Show All Pets"
         case .petLibraryUnreadable: return "Can’t read the pet list"
+        case .speechBubbles: return "Speech Bubbles"
         case .launchAtLogin: return "Launch at Login"
         case .quit: return "Quit Screen Pet"
         case .actionIdle: return "Idle"
@@ -253,6 +260,7 @@ public enum L10n {
         case .hideAllPets: return "Tüm Petleri Gizle"
         case .showAllPets: return "Tüm Petleri Göster"
         case .petLibraryUnreadable: return "Pet listesi okunamıyor"
+        case .speechBubbles: return "Konuşma Balonları"
         case .launchAtLogin: return "Girişte Başlat"
         case .quit: return "Screen Pet’ten Çık"
         case .actionIdle: return "Bekleme"
