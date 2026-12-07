@@ -44,6 +44,7 @@ Screen Pet has no Dock icon. Everything lives in the paw menu:
 | Import Sprite Sheet… | Opens the import window |
 | Copy Prompt | *All Actions (One Image)* copies the one-image prompt; below it, one prompt per action. Hold Option for an action's full prompt |
 | Pet Size | Small, Medium or Large, for every pet |
+| Speech Bubbles | Lets pets say a short line now and then (on by default; see [Speech bubbles](#speech-bubbles)) |
 | Pets | With two or more pets (or a pet you hid), one item per pet: click a name to hide or show that pet. A check mark means the pet is not hidden on its own; while *Hide All Pets* is on, no pet is on screen, whatever the check marks show |
 | Hide Pet / Show Pet | Hides the pet without quitting. With two or more pets it reads *Hide All Pets* / *Show All Pets* |
 | Launch at Login | Starts Screen Pet when you log in |
@@ -70,6 +71,15 @@ Your pet can have eight actions, in this row order on the one-image sheet. **Onl
 - **Routines.** Instead of picking one random action after another, the pet plays short routines: a stroll (walk, then a pause), looking around, a rest (sitting down), a nap (stretch, sleep, stretch again) and a sprint (run, then a pause). A routine is only chosen when its main action is imported (a nap needs Sleep, a sprint needs Run), so a pet with only Walk just strolls, pausing on its first walk frame. When there is a choice, the same routine doesn't play twice in a row, and after a nap the next one waits at least two minutes.
 - **Falling.** Drag the pet up and let go: it falls back down to the bottom of the screen. Without a Fall animation it falls in its Idle (or Walk) pose.
 - **Petting.** Rest the mouse on the pet for a moment, without clicking, and it stops to be petted until shortly after you move away. Passing over it does not count, and neither does the pet walking under a mouse you left still; a sleeping pet is not woken. You can still click and drag it while it is being petted. Without a Petted animation it stops in its Sit (or Idle) animation instead.
+
+## Speech bubbles
+
+Now and then a pet says a short line in its own voice, in a pixel speech bubble above its head, in English or Turkish following your system language:
+
+- when you start petting it, when you pick it up (most of the time), when it lands after a fall, often when it falls asleep or wakes up,
+- and, while it stands or sits, once every few minutes on its own.
+
+Bubbles stay rare: a pet waits at least 20 seconds between lines, never says the same line twice in a row, and only one pet talks at a time. The text types itself out, stays a few seconds (never more than five) and the bubble closes. Bubbles never catch clicks, so you can click whatever is under them. A hidden pet doesn't talk, and a bubble closes when its pet is hidden or removed. Turn bubbles off with *Speech Bubbles* in the paw menu; with them off no bubble window is made and nothing is drawn, and each pet only checks the switch as it moves.
 
 ## Several pets
 
@@ -190,3 +200,7 @@ The script signs, notarizes and staples the app, then creates the GitHub release
 ## License
 
 License: TBD by the project owner.
+
+### Credits
+
+The speech bubble text uses [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), Copyright 2021 The Pixelify Sans Project Authors, licensed under the SIL Open Font License 1.1 (see `Sources/ScreenPet/Resources/OFL.txt`). The font is bundled with the app and loaded for Screen Pet only; it is not installed on your Mac.

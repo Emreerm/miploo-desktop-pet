@@ -23,9 +23,12 @@ final class Settings {
     private enum Key {
         static let petSize = "petSize"
         static let isHidden = "isHidden"
+        static let speechBubbles = "speechBubbles"
     }
 
     private let defaults: UserDefaults
+    /// `speechBubbles` as last read or set; pets read it on every tick.
+    private var speechBubblesCache: Bool?
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -45,6 +48,23 @@ final class Settings {
         set {
             guard newValue != isHidden else { return }
             defaults.set(newValue, forKey: Key.isHidden)
+            postChanged()
+        }
+    }
+
+    /// Pets now and then say a short line in a pixel bubble. On unless the user turned it off.
+    var speechBubbles: Bool {
+        // `bool(forKey:)` also reads "NO"/"0" given as a launch argument (`-speechBubbles NO`).
+        get {
+            if let cached = speechBubblesCache { return cached }
+            let value = defaults.object(forKey: Key.speechBubbles) == nil ? true : defaults.bool(forKey: Key.speechBubbles)
+            speechBubblesCache = value
+            return value
+        }
+        set {
+            guard newValue != speechBubbles else { return }
+            defaults.set(newValue, forKey: Key.speechBubbles)
+            speechBubblesCache = newValue
             postChanged()
         }
     }

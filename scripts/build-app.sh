@@ -2,6 +2,7 @@
 # Builds dist/ScreenPet.app (universal arm64 + x86_64) from the Swift package.
 #
 # Environment:
+#   OUT_DIR        Folder that receives ScreenPet.app (default: dist/ in the repository).
 #   VERSION        Bundle version (default 0.1.0).
 #   SIGN_IDENTITY  Code signing identity, e.g. "Developer ID Application: …".
 #                  When set, binaries and bundle are signed with the hardened
@@ -29,7 +30,8 @@ SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 
 ICON_SOURCE="$REPO_ROOT/assets/app-logo.png"
 PLIST_TEMPLATE="$REPO_ROOT/scripts/Info.plist"
-DIST="$REPO_ROOT/dist"
+DIST="${OUT_DIR:-$REPO_ROOT/dist}"
+RESOURCES_SOURCE="$REPO_ROOT/Sources/ScreenPet/Resources"
 APP="$DIST/ScreenPet.app"
 CONTENTS="$APP/Contents"
 # Helper first: signing the main executable seals the bundle, which needs the helper signed.
@@ -37,6 +39,9 @@ BINARIES=("screenpet-cli" "ScreenPet")
 
 [[ -f "$ICON_SOURCE" ]] || die "missing icon source $ICON_SOURCE"
 [[ -f "$PLIST_TEMPLATE" ]] || die "missing Info.plist template $PLIST_TEMPLATE"
+for resource in bubble.png PixelifySans.ttf OFL.txt; do
+    [[ -f "$RESOURCES_SOURCE/$resource" ]] || die "missing app resource $RESOURCES_SOURCE/$resource"
+done
 
 echo "==> Building release binaries (arm64 + x86_64)"
 swift build --package-path "$REPO_ROOT" -c release --arch arm64 --arch x86_64
@@ -56,6 +61,10 @@ done
 sed "s/__VERSION__/$VERSION/g" "$PLIST_TEMPLATE" > "$CONTENTS/Info.plist"
 plutil -lint "$CONTENTS/Info.plist" >/dev/null || die "generated Info.plist is invalid"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
+
+echo "==> Copying app resources (speech bubble, font and its license)"
+# Flat in Contents/Resources/, where AppResources looks first.
+cp -R "$RESOURCES_SOURCE"/* "$CONTENTS/Resources/"
 
 echo "==> Generating AppIcon.icns"
 WORK_DIR="$(mktemp -d)"

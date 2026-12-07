@@ -2,15 +2,19 @@ import AppKit
 import QuartzCore
 import ScreenPetCore
 
-/// `--demo-drop <points>` and `--demo-hover <seconds>`: reactions triggered once at launch, so falling
-/// and petting can be checked without a mouse. Ignored when no pet is loaded.
+/// `--demo-drop <points>`, `--demo-hover <seconds>` and `--demo-speech <text>`: reactions triggered once at
+/// launch, so falling, petting and speech bubbles can be checked without a mouse. Ignored when no pet is loaded.
+/// The demo line is said `PetController.demoSpeechDelay` after the first load, skipping probability and gap but
+/// not the length limit, the one-bubble floor or the Speech Bubbles setting.
 struct PetDemo {
     var dropHeight: Double?
     var hoverSeconds: TimeInterval?
+    var speechText: String?
 
-    init(dropHeight: Double? = nil, hoverSeconds: TimeInterval? = nil) {
+    init(dropHeight: Double? = nil, hoverSeconds: TimeInterval? = nil, speechText: String? = nil) {
         self.dropHeight = dropHeight.flatMap(Self.positive)
         self.hoverSeconds = hoverSeconds.flatMap(Self.positive)
+        self.speechText = speechText
     }
 
     private static func positive(_ value: Double) -> Double? {
@@ -110,6 +114,9 @@ extension PetController {
         }
         if let seconds = demo.hoverSeconds {
             demoHoverUntil = CACurrentMediaTime() + seconds
+        }
+        if demo.speechText != nil {
+            demoSpeechAt = CACurrentMediaTime() + Self.demoSpeechDelay
         }
     }
 }

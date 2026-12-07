@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppResources.registerFonts()
         let coordinator = PetCoordinator(library: library, demo: launchOptions.demo)
         self.coordinator = coordinator
         coordinator.start()
@@ -48,7 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// checked against the name rules at once. Like typed text, it is saved if Return or focus loss commits a valid name;
 /// `--import-confirm-delete` shows the delete question for the selected pet (neither button deletes);
 /// `--import-confirm-discard` shows the unsaved-changes question when there is unsaved work (neither button acts).
-/// `--demo-drop <points>` and `--demo-hover <seconds>` trigger a reaction once at launch on the default pet (see `PetDemo`).
+/// `--demo-drop <points>`, `--demo-hover <seconds>` and `--demo-speech <text>` trigger a reaction once at launch on the
+/// default pet (see `PetDemo`).
 struct LaunchOptions {
     let opensImport: Bool
     let importURL: URL?
@@ -79,7 +81,8 @@ struct LaunchOptions {
             confirmDiscard: rest.contains("--import-confirm-discard")
         )
         demo = PetDemo(dropHeight: Self.number(after: "--demo-drop", in: rest),
-                       hoverSeconds: Self.number(after: "--demo-hover", in: rest))
+                       hoverSeconds: Self.number(after: "--demo-hover", in: rest),
+                       speechText: Self.value(after: "--demo-speech", in: rest))
     }
 
     /// The argument after `flag`, unless it is another flag.

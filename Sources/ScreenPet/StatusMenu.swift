@@ -67,6 +67,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(submenuItem(.copyPrompt, symbol: "doc.on.clipboard", submenu: promptMenu(store: defaultStore)))
         menu.addItem(submenuItem(.petSize, symbol: "arrow.up.left.and.arrow.down.right", submenu: sizeMenu()))
+        menu.addItem(speechBubblesItem())
         // A lone pet hidden on its own still needs its item, or it could never be shown again.
         if pets.count >= 2 || pets.contains(where: \.hidden) {
             menu.addItem(.separator())
@@ -156,6 +157,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
     }
 
+    private func speechBubblesItem() -> NSMenuItem {
+        let bubblesItem = item(.speechBubbles, symbol: "text.bubble", action: #selector(toggleSpeechBubbles))
+        bubblesItem.state = settings.speechBubbles ? .on : .off
+        return bubblesItem
+    }
+
     private func launchAtLoginItem() -> NSMenuItem {
         let loginItem = item(.launchAtLogin, action: #selector(toggleLaunchAtLogin))
         let state = settings.launchAtLogin
@@ -209,6 +216,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func toggleHidden() {
         settings.isHidden.toggle()
+    }
+
+    @objc private func toggleSpeechBubbles() {
+        settings.speechBubbles.toggle()
     }
 
     @objc private func toggleLaunchAtLogin() {

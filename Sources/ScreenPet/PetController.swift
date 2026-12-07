@@ -15,8 +15,8 @@ final class PetController {
     private let ticker: PetTicker
     /// Where the pet starts walking on its first load; later reloads keep the engine's position.
     private let startX: Double?
-    /// Names the pet in log messages (its library id).
-    private let label: String
+    /// Names the pet in log messages and to the speech floor (its library id).
+    let label: String
     let settings = Settings.shared
     let window = PetWindow()
     private let view = PetView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
@@ -39,16 +39,31 @@ final class PetController {
     var shownFeetInset: CGFloat = 0
     /// Opaque area of the drawn frame in screen coordinates; clicks outside it pass through.
     private(set) var hitRect: NSRect = .zero
+    /// The shown action's frames, where and at what scale they are drawn; kept (no copying, no math) so a speech
+    /// bubble can measure the whole pose only while it shows.
+    private(set) var shownPose: (frames: [Sprite], frame: NSRect, pixelScale: CGFloat)?
     /// Launch-argument reactions for verification without a mouse.
     let demo: PetDemo
     /// Until when `--demo-hover` counts the pet as hovered.
     var demoHoverUntil: CFTimeInterval?
     /// Tracks where the cursor came to rest, so only a cursor the user moved onto the pet starts petting.
     var hoverRules = HoverRules()
+    /// The one-bubble-at-a-time floor shared with the other pets.
+    let speechFloor: SpeechFloor
+    /// When this pet may speak and what it says (`PetController+Speech.swift`).
+    var speechRules = SpeechRules(now: CACurrentMediaTime(), rng: SystemRandomNumberGenerator())
+    /// What the pet was doing on the last tick it was shown, for spotting speech events.
+    var lastSpeechObservation: SpeechObservation?
+    /// The bubble on screen, if any.
+    var speech: ShownSpeech?
+    /// When `--demo-speech` speaks.
+    var demoSpeechAt: CFTimeInterval?
 
-    init(store: PetStore, ticker: PetTicker, demo: PetDemo = PetDemo(), startX: Double? = nil, label: String = "pet") {
+    init(store: PetStore, ticker: PetTicker, speechFloor: SpeechFloor, demo: PetDemo = PetDemo(),
+         startX: Double? = nil, label: String = "pet") {
         self.store = store
         self.ticker = ticker
+        self.speechFloor = speechFloor
         self.demo = demo
         self.startX = startX.flatMap { $0.isFinite ? $0 : nil }
         self.label = label
@@ -89,6 +104,8 @@ final class PetController {
                 return
             }
             cancelInteraction()
+            endSpeech()
+            lastSpeechObservation = nil
             pet = loaded
             let x = previousX ?? startX ?? currentVisibleFrame().map { Double($0.midX) } ?? 0
             engine = BehaviorEngine(actions: loaded.timings, startX: x.isFinite ? x : 0,
@@ -120,6 +137,7 @@ final class PetController {
         }
         observers.removeAll()
         cancelInteraction()
+        endSpeech()
         window.orderOut(nil)
         window.close()
     }
@@ -143,8 +161,9 @@ final class PetController {
     }
 
     /// Advances the engine by `dt` (0 only re-lays out) and places the window `snapshot.height` above the floor.
-    /// While dragging the engine is paused and the window follows the cursor instead.
+    /// While dragging the engine is paused and the window follows the cursor instead. The speech bubble follows.
     func update(dt: TimeInterval) {
+        defer { updateSpeech() }
         guard let pet, var engine, !settings.isHidden else {
             cancelInteraction()
             window.orderOut(nil)
@@ -203,7 +222,9 @@ final class PetController {
             window.setFrame(frame, display: false)
         }
         view.show(frames[index].image)
-        hitRect = frames[index].hitRect(in: frame, scale: frame.height / loaded.pixelSize.height)
+        let pixelScale = frame.height / loaded.pixelSize.height
+        hitRect = frames[index].hitRect(in: frame, scale: pixelScale)
+        shownPose = (frames, frame, pixelScale)
         shownFeetInset = CGFloat(loaded.bottomInset) * scale
         updateClickThrough()
         if !window.isVisible {
@@ -259,6 +280,7 @@ final class PetController {
 
     private func clearPet() {
         cancelInteraction()
+        endSpeech()
         stopTicking()
         pet = nil
         engine = nil

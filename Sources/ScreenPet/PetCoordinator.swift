@@ -21,6 +21,8 @@ final class PetCoordinator {
     private var pendingDemo: PetDemo
     private var controllers: [String: PetController] = [:]
     private let ticker = PetTicker()
+    /// One speech bubble at a time across all pets.
+    private let speechFloor = SpeechFloor()
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var isRunning = false
     /// "Hide All Pets" as of the last reload, so a size change does not re-read the library.
@@ -79,6 +81,7 @@ final class PetCoordinator {
         let defaultID = records.first?.id
         for record in added {
             let controller = PetController(store: library.store(for: record.id), ticker: ticker,
+                                           speechFloor: speechFloor,
                                            demo: record.id == defaultID ? demo : PetDemo(),
                                            startX: starts[record.id],
                                            label: record.id)

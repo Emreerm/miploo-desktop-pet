@@ -29,7 +29,7 @@ public enum SpeechLines {
             return ["Morning!", "How long was I out?", "What a great nap.", "I wasn't sleeping!",
                     "I dreamed about you.", "Okay, I'm up… mostly.", "Stretch time!", "Fully recharged!"]
         case .ambient:
-            return ["Snack time?", "Whatcha doing?", "I'm a little bored.", "Can I help?",
+            return ["Snack time?", "What are you up to?", "I'm a little bored.", "Can I help?",
                     "You work too hard.", "Break time?", "This is my spot now.", "Drink some water!",
                     "Still here, still cute.", "Is it lunch yet?"]
         }
@@ -38,11 +38,11 @@ public enum SpeechLines {
     private static func turkish(_ event: SpeechEvent) -> [String] {
         switch event {
         case .petted:
-            return ["Mırr… devam et", "Tam orası!", "Biraz daha, lütfen…", "Ooh, ne güzel!",
-                    "Kulağımın arkası da…", "Bugün şanslı günüm!", "Durma, durma!", "Mutluluktan eridim…"]
+            return ["Mırr… devam et", "Tam orası!", "Biraz daha, lütfen…", "Oh, ne güzel!",
+                    "Kulağımın arkasını da…", "Bugün şanslı günüm!", "Durma, durma!", "Mutluluktan eridim…"]
         case .pickedUp:
             return ["Hop! Nereye?", "Uçuyorum!", "Aman, yavaş!", "Beni nereye götürüyorsun?",
-                    "Yükseklik korkum var!", "Yukarısı ne güzel!", "Ayaklarım havada!", "Dikkat, ben kıymetliyim!"]
+                    "Yükseklik korkum var!", "Yukarısı ne güzel!", "Ayaklarım yerden kesildi!", "Dikkat, ben kıymetliyim!"]
         case .landed:
             return ["Of! İndim.", "Ta-da!", "Tam on puan!", "Bir daha yapalım!",
                     "Başım dönüyor…", "Sağ salim indim.", "Hiç de korkmadım!", "Yerdeyim, her şey yolunda."]
@@ -50,11 +50,11 @@ public enum SpeechLines {
             return ["Zzz…", "Biraz kestireyim…", "Gözlerim kapanıyor…", "Beş dakika daha… Zzz",
                     "İyi geceler…", "Rüyamda mama var…"]
         case .woke:
-            return ["Günaydın!", "Ne kadar uyudum?", "Ooh, harika bir uykuydu.", "Esneme vakti!",
-                    "Ben uyumuyordum ki!", "Rüyamda seni gördüm.", "Tamam, uyanığım… galiba.", "Yeniden doğdum!"]
+            return ["Günaydın!", "Ne kadar uyudum?", "Oh be, mis gibi uyudum!", "Biraz gerineyim…",
+                    "Ben uyumuyordum ki!", "Rüyamda seni gördüm.", "Tamam, uyandım… sayılır.", "Yeniden doğmuş gibiyim!"]
         case .ambient:
             return ["Karnım acıktı…", "Biraz sıkıldım.", "Ne yapıyorsun?", "Bana da göster!",
-                    "Çok çalışıyorsun.", "Mola verelim mi?", "Burası artık benim yerim.", "Bir atıştırmalık?",
+                    "Çok çalışıyorsun.", "Mola verelim mi?", "Burası artık benim yerim.", "Bir şeyler atıştırsak mı?",
                     "Su içmeyi unutma!", "Buradayım, merak etme."]
         }
     }

@@ -1,0 +1,166 @@
+import AppKit
+import os
+import QuartzCore
+import ScreenPetCore
+
+/// The one bubble allowed across all pets. Owned by `PetCoordinator` and handed to every controller.
+@MainActor
+final class SpeechFloor {
+    var arbiter = SpeechArbiter()
+}
+
+/// A line on screen: its session, its laid-out text, its window and what was last drawn and where.
+struct ShownSpeech {
+    let session: SpeechSession
+    var text: BubbleText
+    let window: BubbleWindow
+    var drawn: BubbleDrawing?
+    var frame: NSRect?
+}
+
+/// Speech bubbles: each tick turns what the pet is doing into events, asks the rules for a line, takes the
+/// shared floor and shows the line above the pet until its session ends. Nothing runs and no window exists
+/// while no bubble shows; the pet's own 30 Hz step drives the bubble.
+extension PetController {
+    /// Seconds after the first load before `--demo-speech` speaks.
+    static let demoSpeechDelay: TimeInterval = 1
+    /// Points between the tail's tip and the top of the pet's visible pixels.
+    private static let bubbleGap: CGFloat = 2
+    private static let speechLogger = Logger(subsystem: "com.emreerim.ScreenPet", category: "speech")
+
+    /// Runs after every `update(dt:)`: ends, advances or starts this pet's bubble.
+    func updateSpeech() {
+        let now = CACurrentMediaTime()
+        let isEnabled = settings.speechBubbles
+        // Bubbles off and none showing: only this check runs. Nothing observed, so turning them on fires no stale event.
+        guard speech != nil || isEnabled else {
+            lastSpeechObservation = nil
+            if let due = demoSpeechAt, now >= due { demoSpeechAt = nil }
+            return
+        }
+        let isShown = pet != nil && window.isVisible && !settings.isHidden
+        let observation = engine.map {
+            SpeechObservation(mode: $0.snapshot.mode, action: $0.snapshot.action, isDragging: isDragging)
+        }
+        let events = observation.map { SpeechTriggers.events(from: lastSpeechObservation, to: $0) } ?? []
+        // A hidden pet observes nothing, so coming back does not count as falling asleep or waking.
+        lastSpeechObservation = isShown ? observation : nil
+
+        if let speech {
+            guard speech.session.survives(isEnabled: isEnabled, isPetShown: isShown, isDragging: isDragging),
+                  speech.session.phase(at: now) != .closed else {
+                endSpeech()
+                return
+            }
+            showSpeech(now: now)
+            return
+        }
+        // The demo line is due once; with bubbles off or the pet hidden at that moment it is dropped.
+        let demoDue = demoSpeechAt.map { now >= $0 } ?? false
+        if demoDue { demoSpeechAt = nil }
+        guard isShown, isEnabled, let observation else { return }
+        if demoDue, let text = demo.speechText, startDemoSpeech(text, now: now) { return }
+        var candidates = events
+        if speechRules.ambientDue(now: now, observation: observation) { candidates.append(.ambient) }
+        for event in candidates where speak(event, now: now) { return }
+    }
+
+    /// Closes the bubble at once and frees the floor. Safe to call with nothing showing.
+    func endSpeech() {
+        guard let speech else { return }
+        speech.window.orderOut(nil)
+        speech.window.close()
+        speechFloor.arbiter.release(label)
+        self.speech = nil
+    }
+
+    // MARK: - Starting
+
+    /// Takes the floor first, so a pet that cannot speak now loses nothing; a returned line counts as spoken.
+    private func speak(_ event: SpeechEvent, now: CFTimeInterval) -> Bool {
+        guard speechFloor.arbiter.claim(label, now: now, until: now + SpeechSession.maximumLife) else { return false }
+        let language = Locale.preferredLanguages.first ?? "en"
+        guard let line = speechRules.line(for: event, now: now, language: language) else {
+            speechFloor.arbiter.release(label)
+            return false
+        }
+        return begin(SpeechSession(text: line, event: event, start: now), now: now)
+    }
+
+    /// `--demo-speech`: skips probability and gap, keeps the length limit, the floor and the settings.
+    private func startDemoSpeech(_ text: String, now: CFTimeInterval) -> Bool {
+        guard !text.isEmpty, text.count <= SpeechLines.maxLength else {
+            Self.speechLogger.error("--demo-speech text is empty or longer than \(SpeechLines.maxLength) characters")
+            return false
+        }
+        guard speechFloor.arbiter.claim(label, now: now, until: now + SpeechSession.maximumLife) else { return false }
+        return begin(SpeechSession(text: text, event: .ambient, start: now), now: now)
+    }
+
+    private func begin(_ session: SpeechSession, now: CFTimeInterval) -> Bool {
+        guard BubbleArt.bundled != nil else {
+            Self.speechLogger.error("bubble.png missing or unreadable; no speech bubble shown")
+            speechFloor.arbiter.release(label)
+            return false
+        }
+        _ = speechFloor.arbiter.claim(label, now: now, until: session.end)
+        let text = BubbleText(session.text, scale: BubbleDrawing.scale(backing: backingScale))
+        speech = ShownSpeech(session: session, text: text, window: BubbleWindow())
+        showSpeech(now: now)
+        return true
+    }
+
+    // MARK: - Showing
+
+    /// Places the bubble over the visible pixels of the pet's current action (all its frames, so the bubble
+    /// does not bob with each step); redraws only when the drawing changes and moves the window only when its
+    /// frame changes.
+    private func showSpeech(now: CFTimeInterval) {
+        guard var speech, let art = BubbleArt.bundled, let screen = Self.primaryScreen else { return }
+        let scale = BubbleDrawing.scale(backing: backingScale)
+        if speech.text.scale != scale {
+            speech.text = BubbleText(speech.session.text, scale: scale)
+            speech.drawn = nil
+        }
+        let points = CGFloat(BubbleDrawing.pointsPerPixel)
+        let width = BubbleDrawing.width(for: speech.text, art: art)
+        let size = CGSize(width: CGFloat(width) * points, height: CGFloat(art.height) * points)
+        let head = BubbleLayout.headArea(of: poseRect, facing: engine?.snapshot.facing ?? .right)
+        let placement = BubbleLayout.place(petRect: head, bubbleSize: size,
+                                           tailWidth: CGFloat(art.tailWidth) * points,
+                                           bodyInset: CGFloat(art.capInset) * points,
+                                           gap: Self.bubbleGap, screen: screen.visibleFrame)
+        let stage: BubbleDrawing.Stage
+        switch speech.session.phase(at: now) {
+        case .popIn: stage = .popIn
+        case let .typing(visible): stage = .text(visible: visible)
+        case .holding, .closed: stage = .text(visible: speech.text.count)
+        }
+        let drawing = BubbleDrawing(width: width, tailX: Int((placement.tailX / points).rounded()), stage: stage)
+        if drawing != speech.drawn, let image = drawing.image(art: art, text: speech.text, backing: backingScale) {
+            speech.window.show(image)
+            speech.drawn = drawing
+        }
+        let frame = NSRect(origin: placement.origin, size: size)
+        if frame != speech.frame {
+            speech.window.setFrame(frame, display: false)
+            speech.frame = frame
+        }
+        if !speech.window.isVisible {
+            speech.window.orderFrontRegardless()
+        }
+        self.speech = speech
+    }
+
+    /// Opaque area of every frame of the shown action, so the bubble does not bob with each frame.
+    private var poseRect: NSRect {
+        guard let pose = shownPose else { return hitRect }
+        let union = pose.frames.map { $0.hitRect(in: pose.frame, scale: pose.pixelScale) }.filter { !$0.isEmpty }
+            .reduce(NSRect.null) { $0.union($1) }
+        return union.isNull ? hitRect : union
+    }
+
+    private var backingScale: Int {
+        Int((Self.primaryScreen?.backingScaleFactor ?? 2).rounded())
+    }
+}

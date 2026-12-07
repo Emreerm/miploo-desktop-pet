@@ -20,6 +20,15 @@ public enum BubbleLayout {
         return Placement(origin: CGPoint(x: x, y: y), tailX: tailX)
     }
 
+    /// Where a pet's head is: the half of its opaque area on the side it faces (sprites are drawn facing
+    /// right and mirrored when facing left). Pass it as `petRect` so the tail points at the head.
+    public static func headArea(of petRect: CGRect, facing: Facing) -> CGRect {
+        var head = petRect
+        head.size.width = petRect.width / 2
+        if facing == .right { head.origin.x = petRect.midX }
+        return head
+    }
+
     /// `value` inside `lower...upper`; `lower` wins when the range is empty.
     private static func clamp(_ value: CGFloat, _ lower: CGFloat, _ upper: CGFloat) -> CGFloat {
         max(lower, min(value, upper))

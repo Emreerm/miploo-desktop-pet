@@ -99,10 +99,10 @@ final class SpeechRulesTests: XCTestCase {
         }
     }
 
-    func testLinesComeFromTheEventsPoolInTheLanguage() {
+    func testLinesComeFromTheEventsPoolInTheLanguage() throws {
         var rules = Rules(now: 0, rng: SplitMix64(seed: 3))
-        let turkish = rules.line(for: .woke, now: 0, language: "tr-TR")
-        if let turkish { XCTAssertTrue(SpeechLines.lines(for: .woke, language: "tr-TR").contains(turkish)) }
+        let turkish = try XCTUnwrap(rules.line(for: .petted, now: 0, language: "tr-TR"))
+        XCTAssertTrue(SpeechLines.lines(for: .petted, language: "tr-TR").contains(turkish))
         let english = rules.line(for: .landed, now: 30, language: "en-US")
         XCTAssertTrue(SpeechLines.lines(for: .landed, language: "en-US").contains(english ?? "missing"))
     }

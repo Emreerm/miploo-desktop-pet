@@ -110,4 +110,23 @@ final class BubbleLayoutTests: XCTestCase {
         XCTAssertEqual(placement.tailX, placement.tailX.rounded())
         assertOnScreen(placement)
     }
+
+    // MARK: - Head
+
+    func testHeadIsTheHalfOfThePetItFaces() {
+        let pet = CGRect(x: 100, y: 50, width: 80, height: 60)
+        XCTAssertEqual(BubbleLayout.headArea(of: pet, facing: .right), CGRect(x: 140, y: 50, width: 40, height: 60))
+        XCTAssertEqual(BubbleLayout.headArea(of: pet, facing: .left), CGRect(x: 100, y: 50, width: 40, height: 60))
+    }
+
+    func testTailPointsAtTheHeadOfAPetFacingRight() {
+        let pet = CGRect(x: 600, y: 0, width: 80, height: 60)
+        let placement = place(BubbleLayout.headArea(of: pet, facing: .right))
+        let tailCenter = placement.origin.x + placement.tailX + tailWidth / 2
+        XCTAssertEqual(tailCenter, 660, accuracy: 1)
+    }
+
+    func testEmptyPetRectIsItsOwnHead() {
+        XCTAssertEqual(BubbleLayout.headArea(of: .zero, facing: .right), .zero)
+    }
 }

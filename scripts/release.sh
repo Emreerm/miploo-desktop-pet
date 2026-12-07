@@ -61,7 +61,7 @@ swift build
 swift test
 
 echo "==> Building $TAG from $COMMIT"
-VERSION="$VERSION" SIGN_IDENTITY="$SIGN_IDENTITY" "$REPO_ROOT/scripts/build-app.sh"
+OUT_DIR="$DIST" VERSION="$VERSION" SIGN_IDENTITY="$SIGN_IDENTITY" "$REPO_ROOT/scripts/build-app.sh"
 
 echo "==> Zipping for notarization"
 rm -f "$ZIP"
