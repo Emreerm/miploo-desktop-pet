@@ -45,15 +45,17 @@ Kullanıcı "önerinle devam et; amaç yalnızca piksel bir font" dedi.
 | Olay | Olasılık | Örnek (TR / EN) |
 |---|---|---|
 | Sevilmeye başladı | 1,0 | "Mırr… devam et" / "Purr… don't stop" |
-| Tutulup kaldırıldı | 0,7 | "Hop! Nereye?" / "Whoa! Where to?" |
+| Tutulup kaldırıldı | 1,0 | "Hop! Nereye?" / "Whoa! Where to?" |
 | Düşüp yere indi | 1,0 | "Of! İndim." / "Oof. Landed." |
 | Uykuya daldı | 0,6 | "Zzz…" |
 | Uyandı | 0,7 | "Günaydın!" / "Morning!" |
 | Boşta (bekleme ya da oturma sırasında) | zamanlayıcı | "Karnım acıktı…" / "Snack time?" |
 
+Sevilme, tutulup kaldırılma ve yere inme her zaman konuşur: 20 sn aralığa bakmaz, petin kendi balonunu hemen yenisiyle değiştirir ve başka bir pet konuşuyorsa sözü ondan alır.
+
 - Boşta konuşma: pet başına, son balondan 90–240 sn sonra (rastgele), yalnızca bekleme ya da oturma sırasında.
-- Aynı petin iki balonu arasında en az 20 sn. Sevilme için ayrıca: aynı sevme boyunca bir kez.
-- Bütün petler arasında aynı anda tek balon; biri konuşurken başka petin olayı sessizce atlanır.
+- Uykuya dalma, uyanma ve boşta cümleleri için aynı petin iki balonu arasında en az 20 sn. Sevilme, aynı sevme boyunca bir kez konuşur.
+- Bütün petler arasında aynı anda tek balon; biri konuşurken başka petin uykuya dalma, uyanma ya da boşta olayı sessizce atlanır.
 - Aynı cümle aynı pet için art arda iki kez seçilmez. Olay başına her dilde en az 6 cümle (uykuya dalma için en az 3).
 - Cümle en fazla 26 karakter, tek satır; yalnızca seçilen fontta bulunan karakterler. Bunlar testle doğrulanır.
 - Cümleler petin ağzından, sevimli ve kısa; hakaret, argo, marka adı yok.

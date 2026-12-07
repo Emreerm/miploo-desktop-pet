@@ -43,9 +43,13 @@ final class SpeechRulesTests: XCTestCase {
 
     // MARK: - Probabilities
 
+    func testInteractiveEventsArePettedPickedUpAndLanded() {
+        XCTAssertEqual(SpeechEvent.allCases.filter { $0.isInteractive }, [.petted, .pickedUp, .landed])
+    }
+
     func testCertainEventsAlwaysSpeakOutsideTheGap() {
         for seed in UInt64(0)..<200 {
-            for event in [SpeechEvent.petted, .landed] {
+            for event in [SpeechEvent.petted, .pickedUp, .landed, .ambient] {
                 var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
                 XCTAssertNotNil(rules.line(for: event, now: 50, language: "en"), "\(event) seed \(seed)")
             }
@@ -53,7 +57,7 @@ final class SpeechRulesTests: XCTestCase {
     }
 
     func testUncertainEventsSpeakAtTheirRate() {
-        let rates: [(SpeechEvent, Double)] = [(.pickedUp, 0.7), (.fellAsleep, 0.6), (.woke, 0.7)]
+        let rates: [(SpeechEvent, Double)] = [(.fellAsleep, 0.6), (.woke, 0.7)]
         for (event, rate) in rates {
             var spoken = 0
             for seed in UInt64(0)..<2000 {
@@ -67,10 +71,10 @@ final class SpeechRulesTests: XCTestCase {
     func testRefusedRollStartsNoGapAndKeepsAmbientDue() throws {
         let seed = try XCTUnwrap((UInt64(0)..<500).first { seed in
             var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
-            return rules.line(for: .pickedUp, now: 300, language: "en") == nil
+            return rules.line(for: .woke, now: 300, language: "en") == nil
         })
         var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
-        XCTAssertNil(rules.line(for: .pickedUp, now: 300, language: "en"))
+        XCTAssertNil(rules.line(for: .woke, now: 300, language: "en"))
         XCTAssertTrue(rules.ambientDue(now: 300, observation: obs()))
         XCTAssertNotNil(rules.line(for: .landed, now: 301, language: "en"))
     }
@@ -79,10 +83,48 @@ final class SpeechRulesTests: XCTestCase {
 
     func testGapBetweenLines() {
         var rules = Rules(now: 0, rng: SplitMix64(seed: 1))
-        XCTAssertNotNil(rules.line(for: .landed, now: 100, language: "en"))
-        XCTAssertNil(rules.line(for: .landed, now: 119.9, language: "en"))
-        XCTAssertNil(rules.line(for: .petted, now: 110, language: "en"))
-        XCTAssertNotNil(rules.line(for: .petted, now: 120, language: "en"))
+        XCTAssertNotNil(rules.line(for: .ambient, now: 100, language: "en"))
+        XCTAssertNil(rules.line(for: .ambient, now: 119.9, language: "en"))
+        XCTAssertNil(rules.line(for: .fellAsleep, now: 110, language: "en"))
+        XCTAssertNotNil(rules.line(for: .ambient, now: 120, language: "en"))
+    }
+
+    // MARK: - Interactive events
+
+    func testLiftThenLandTwoSecondsApartBothSpeak() {
+        for seed in UInt64(0)..<200 {
+            var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+            XCTAssertNotNil(rules.line(for: .pickedUp, now: 100, language: "en"), "lift, seed \(seed)")
+            XCTAssertNotNil(rules.line(for: .landed, now: 102, language: "en"), "land, seed \(seed)")
+        }
+    }
+
+    func testThreePettingsThreeSecondsApartAllSpeakWithoutRepeating() {
+        for language in ["en", "tr"] {
+            for seed in UInt64(0)..<200 {
+                var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+                var previous: String?
+                for now in [100.0, 103, 106] {
+                    let line = rules.line(for: .petted, now: now, language: language)
+                    XCTAssertNotNil(line, "\(language) seed \(seed) at \(now)")
+                    XCTAssertNotEqual(line, previous, "\(language) seed \(seed) at \(now)")
+                    previous = line
+                }
+            }
+        }
+    }
+
+    func testInteractiveLineStartsTheGapAndRearmsAmbient() {
+        var wokeAfterGap = 0
+        for seed in UInt64(0)..<200 {
+            var rules = Rules(now: 0, rng: SplitMix64(seed: seed))
+            XCTAssertNotNil(rules.line(for: .petted, now: 500, language: "en"))
+            XCTAssertNil(rules.line(for: .woke, now: 519.9, language: "en"), "seed \(seed)")
+            XCTAssertFalse(rules.ambientDue(now: 589.9, observation: obs()), "seed \(seed)")
+            XCTAssertTrue(rules.ambientDue(now: 740, observation: obs()), "seed \(seed)")
+            if rules.line(for: .woke, now: 520, language: "en") != nil { wokeAfterGap += 1 }
+        }
+        XCTAssertGreaterThan(wokeAfterGap, 0, "woke speaks again once the gap is over")
     }
 
     func testNoLineTwiceInARow() {
@@ -170,7 +212,10 @@ final class SpeechRulesTests: XCTestCase {
         var previousTime = 0.0
         var previousLine: String?
         for (index, bubble) in spoken.enumerated() {
-            if index > 0 { XCTAssertGreaterThanOrEqual(bubble.time - previousTime, 20, "bubble \(index)") }
+            // Interactive events ignore the gap; every other line waits 20 s after the last one.
+            if index > 0, !bubble.event.isInteractive {
+                XCTAssertGreaterThanOrEqual(bubble.time - previousTime, 20, "bubble \(index)")
+            }
             if bubble.event == .ambient {
                 XCTAssertGreaterThanOrEqual(bubble.time - previousTime, 90, "ambient \(index)")
             }
@@ -204,6 +249,27 @@ final class SpeechRulesTests: XCTestCase {
         var arbiter = SpeechArbiter()
         XCTAssertTrue(arbiter.claim("a", now: 0, until: 5))
         XCTAssertTrue(arbiter.claim("b", now: 5.1, until: 9))
+    }
+
+    func testTakeOverTheFloorFromAnotherPet() {
+        var arbiter = SpeechArbiter()
+        XCTAssertTrue(arbiter.claim("a", now: 0, until: 5))
+        XCTAssertTrue(arbiter.holds("a", now: 1))
+        arbiter.take("b", until: 6)
+        XCTAssertFalse(arbiter.holds("a", now: 1), "the old holder lost the floor")
+        XCTAssertTrue(arbiter.holds("b", now: 1))
+        XCTAssertFalse(arbiter.claim("a", now: 2, until: 7), "the old holder cannot claim it back")
+        arbiter.release("a")
+        XCTAssertTrue(arbiter.holds("b", now: 2), "the old holder's release frees nothing")
+        XCTAssertFalse(arbiter.holds("b", now: 6), "an expired claim is held by nobody")
+    }
+
+    func testNonInteractiveClaimRefusedWhileAnotherHolds() {
+        var arbiter = SpeechArbiter()
+        arbiter.take("a", until: 5)
+        XCTAssertFalse(arbiter.claim("b", now: 1, until: 6))
+        XCTAssertTrue(arbiter.holds("a", now: 1))
+        XCTAssertFalse(arbiter.holds("b", now: 1))
     }
 
     func testReleaseByAnotherPetKeepsTheClaim() {

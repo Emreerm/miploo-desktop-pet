@@ -46,23 +46,18 @@ extension PetController {
         // A hidden pet observes nothing, so coming back does not count as falling asleep or waking.
         lastSpeechObservation = isShown ? observation : nil
 
-        if let speech {
-            guard speech.session.survives(isEnabled: isEnabled, isPetShown: isShown, isDragging: isDragging),
-                  speech.session.phase(at: now) != .closed else {
-                endSpeech()
-                return
-            }
-            showSpeech(now: now)
-            return
+        // Ended first, so this tick's trigger (a drag's pickedUp line) can take its place.
+        if let speech, !speech.session.survives(isEnabled: isEnabled, isPetShown: isShown, isDragging: isDragging)
+            || speech.session.phase(at: now) == .closed || !speechFloor.arbiter.holds(label, now: now) {
+            endSpeech()
         }
-        // The demo line is due once; with bubbles off or the pet hidden at that moment it is dropped.
-        let demoDue = demoSpeechAt.map { now >= $0 } ?? false
+        // The demo line is due once, while no bubble shows; with bubbles off or the pet hidden it is dropped.
+        let demoDue = speech == nil && (demoSpeechAt.map { now >= $0 } ?? false)
         if demoDue { demoSpeechAt = nil }
-        guard isShown, isEnabled, let observation else { return }
-        if demoDue, let text = demo.speechText, startDemoSpeech(text, now: now) { return }
-        var candidates = events
-        if speechRules.ambientDue(now: now, observation: observation) { candidates.append(.ambient) }
-        for event in candidates where speak(event, now: now) { return }
+        if isShown, isEnabled, let observation {
+            startSpeech(events: events, observation: observation, demoDue: demoDue, now: now)
+        }
+        if speech != nil { showSpeech(now: now) }
     }
 
     /// Closes the bubble at once and frees the floor. Safe to call with nothing showing.
@@ -76,9 +71,28 @@ extension PetController {
 
     // MARK: - Starting
 
-    /// Takes the floor first, so a pet that cannot speak now loses nothing; a returned line counts as spoken.
+    /// Tries the demo line, then this tick's events, then an ambient line; stops at the first that speaks.
+    private func startSpeech(events: [SpeechEvent], observation: SpeechObservation, demoDue: Bool,
+                             now: CFTimeInterval) {
+        if demoDue, let text = demo.speechText, startDemoSpeech(text, now: now) { return }
+        var candidates = events
+        if speechRules.ambientDue(now: now, observation: observation) { candidates.append(.ambient) }
+        for event in candidates where speak(event, now: now) { return }
+    }
+
+    /// An interactive event replaces this pet's bubble and takes the floor from any other pet.
+    /// Any other event needs no bubble showing and a free floor, and takes the floor before asking the rules,
+    /// so a pet that cannot speak now loses nothing. A returned line counts as spoken.
     private func speak(_ event: SpeechEvent, now: CFTimeInterval) -> Bool {
-        guard speechFloor.arbiter.claim(label, now: now, until: now + SpeechSession.maximumLife) else { return false }
+        if event.isInteractive {
+            let language = Locale.preferredLanguages.first ?? "en"
+            guard let line = speechRules.line(for: event, now: now, language: language) else { return false }
+            endSpeech()
+            speechFloor.arbiter.take(label, until: now + SpeechSession.maximumLife)
+            return begin(SpeechSession(text: line, event: event, start: now), now: now)
+        }
+        guard speech == nil,
+              speechFloor.arbiter.claim(label, now: now, until: now + SpeechSession.maximumLife) else { return false }
         let language = Locale.preferredLanguages.first ?? "en"
         guard let line = speechRules.line(for: event, now: now, language: language) else {
             speechFloor.arbiter.release(label)
@@ -88,6 +102,7 @@ extension PetController {
     }
 
     /// `--demo-speech`: skips probability and gap, keeps the length limit, the floor and the settings.
+    /// Called only while no bubble shows.
     private func startDemoSpeech(_ text: String, now: CFTimeInterval) -> Bool {
         guard !text.isEmpty, text.count <= SpeechLines.maxLength else {
             Self.speechLogger.error("--demo-speech text is empty or longer than \(SpeechLines.maxLength) characters")
@@ -105,8 +120,8 @@ extension PetController {
         }
         _ = speechFloor.arbiter.claim(label, now: now, until: session.end)
         let text = BubbleText(session.text, scale: BubbleDrawing.scale(backing: backingScale))
+        // `updateSpeech` shows it at the end of this tick.
         speech = ShownSpeech(session: session, text: text, window: BubbleWindow())
-        showSpeech(now: now)
         return true
     }
 

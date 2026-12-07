@@ -76,10 +76,11 @@ Your pet can have eight actions, in this row order on the one-image sheet. **Onl
 
 Now and then a pet says a short line in its own voice, in a pixel speech bubble above its head, in English or Turkish following your system language:
 
-- when you start petting it, when you pick it up (most of the time), when it lands after a fall, often when it falls asleep or wakes up,
+- every time you start petting it, pick it up, or drop it and it lands after a fall (a pet set down at floor height doesn't fall, so it has nothing to say on landing),
+- often when it falls asleep or wakes up,
 - and, while it stands or sits, once every few minutes on its own.
 
-Bubbles stay rare: a pet waits at least 20 seconds between lines, never says the same line twice in a row, and only one pet talks at a time. The text types itself out, stays a few seconds (never more than five) and the bubble closes. Bubbles never catch clicks, so you can click whatever is under them. A hidden pet doesn't talk, and a bubble closes when its pet is hidden or removed. Turn bubbles off with *Speech Bubbles* in the paw menu; with them off no bubble window is made and nothing is drawn, and each pet only checks the switch as it moves.
+Bubbles stay rare: a pet waits at least 20 seconds between lines, never says the same line twice in a row, and only one pet talks at a time. Petting, picking up and landing are the exception: the pet always answers your touch, even seconds after its last line, replacing its own bubble at once and taking the word from any other pet that is talking. The text types itself out, stays a few seconds (never more than five) and the bubble closes. Bubbles never catch clicks, so you can click whatever is under them. A hidden pet doesn't talk, and a bubble closes when its pet is hidden or removed. Turn bubbles off with *Speech Bubbles* in the paw menu; with them off no bubble window is made and nothing is drawn, and each pet only checks the switch as it moves.
 
 ## Several pets
 

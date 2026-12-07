@@ -4,12 +4,22 @@ import Foundation
 public enum SpeechEvent: String, CaseIterable, Sendable {
     case petted, pickedUp, landed, fellAsleep, woke, ambient
 
+    /// Petting, lifting and landing: the owner's own touch. These always speak, ignore the per-pet gap,
+    /// replace the pet's own bubble and take the floor from another pet.
+    public var isInteractive: Bool {
+        switch self {
+        case .petted, .pickedUp, .landed: return true
+        case .fellAsleep, .woke, .ambient: return false
+        }
+    }
+
     /// Chance that the event produces a line; `ambient` is driven by its own timer instead.
     var probability: Double {
+        if isInteractive { return 1.0 }
         switch self {
-        case .petted, .landed, .ambient: return 1.0
-        case .pickedUp, .woke: return 0.7
+        case .woke: return 0.7
         case .fellAsleep: return 0.6
+        case .ambient, .petted, .pickedUp, .landed: return 1.0
         }
     }
 }
@@ -68,6 +78,18 @@ public struct SpeechArbiter {
         holder = pet
         self.until = until
         return true
+    }
+
+    /// Grants the bubble to `pet` until `until` whoever holds it: an interactive event takes the floor.
+    /// The previous holder finds out through `holds` and closes its bubble.
+    public mutating func take(_ pet: String, until: TimeInterval) {
+        holder = pet
+        self.until = until
+    }
+
+    /// True while `pet` holds an unexpired claim.
+    public func holds(_ pet: String, now: TimeInterval) -> Bool {
+        holder == pet && now < until
     }
 
     /// Frees the bubble if `pet` holds it; does nothing otherwise.
