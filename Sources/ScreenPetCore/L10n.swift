@@ -2,7 +2,7 @@ import Foundation
 
 /// Every user-facing app string in English and Turkish. Prompts are English only and live in `Prompts`.
 public enum L10n {
-    public enum Key: String, CaseIterable {
+    public enum Key: String, CaseIterable, Sendable {
         case importSpriteSheet
         case copyPrompt
         case copyPromptHint
@@ -14,6 +14,8 @@ public enum L10n {
         // Several pets: the menu's Pets section
         case menuPets, hideAllPets, showAllPets, petLibraryUnreadable
         case speechBubbles
+        // The language submenu; its title names both languages, so it can be found in either
+        case language, languageSystem
         case launchAtLogin
         case quit
         case actionIdle, actionSit, actionWalk, actionRun, actionStretch, actionSleep, actionFall, actionPetted
@@ -94,8 +96,24 @@ public enum L10n {
         case discardTitle, discardImageDetail, discardMarksDetail, discardScaleDetail, discardConfirm, discardCancel
     }
 
+    /// The language every string is built in unless a `language:` argument says otherwise: the menu's choice,
+    /// or the first system language while that choice is `system`. Safe to read from any thread.
+    public static var currentLanguage: String {
+        LanguageSetting.shared.code
+    }
+
+    /// The choice behind `currentLanguage`; `system` until the app applies its setting.
+    public static var languageChoice: AppLanguage {
+        LanguageSetting.shared.choice
+    }
+
+    /// Changes the language for every string built from now on, in this process.
+    public static func setLanguage(_ choice: AppLanguage) {
+        LanguageSetting.shared.choice = choice
+    }
+
     /// `"tr…"` selects Turkish; anything else selects English.
-    public static func string(_ key: Key, language: String = Locale.preferredLanguages.first ?? "en") -> String {
+    public static func string(_ key: Key, language: String = currentLanguage) -> String {
         isTurkish(language) ? turkish(key) : english(key)
     }
 
@@ -106,7 +124,7 @@ public enum L10n {
 
     /// `string(key)` with `%d` / `%@` placeholders filled in order.
     public static func format(_ key: Key, _ arguments: CVarArg...,
-                              language: String = Locale.preferredLanguages.first ?? "en") -> String {
+                              language: String = currentLanguage) -> String {
         String(format: string(key, language: language), arguments: arguments)
     }
 
@@ -128,6 +146,8 @@ public enum L10n {
         case .showAllPets: return "Show All Pets"
         case .petLibraryUnreadable: return "Can’t read the pet list"
         case .speechBubbles: return "Speech Bubbles"
+        case .language: return "Language / Dil"
+        case .languageSystem: return "System"
         case .launchAtLogin: return "Launch at Login"
         case .quit: return "Quit Screen Pet"
         case .actionIdle: return "Idle"
@@ -261,6 +281,8 @@ public enum L10n {
         case .showAllPets: return "Tüm Petleri Göster"
         case .petLibraryUnreadable: return "Pet listesi okunamıyor"
         case .speechBubbles: return "Konuşma Balonları"
+        case .language: return "Language / Dil"
+        case .languageSystem: return "Sistem"
         case .launchAtLogin: return "Girişte Başlat"
         case .quit: return "Screen Pet’ten Çık"
         case .actionIdle: return "Bekleme"

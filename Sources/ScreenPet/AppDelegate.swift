@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Settings.shared.applyLanguage()
         AppResources.registerFonts()
         let coordinator = PetCoordinator(library: library, demo: launchOptions.demo)
         self.coordinator = coordinator

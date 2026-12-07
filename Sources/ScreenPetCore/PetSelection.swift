@@ -64,7 +64,7 @@ extension PetNameProblem {
     }
 
     /// One short line saying why the name cannot be used.
-    public func message(language: String = Locale.preferredLanguages.first ?? "en") -> String {
+    public func message(language: String = L10n.currentLanguage) -> String {
         switch self {
         case .tooLong(let max): return L10n.format(messageKey, max, language: language)
         case .empty, .duplicate, .invalidCharacters: return L10n.string(messageKey, language: language)

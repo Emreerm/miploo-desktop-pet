@@ -29,12 +29,13 @@ final class ImportModel: ObservableObject {
     @Published var excluded: Set<Int> = []
     @Published var scale: Double = 1
     @Published var frameCountHint: Int?
-    @Published var errorMessage: String?
+    @Published var errorMessage: LocalizedText?
     @Published var detectedCount = 0
 
     @Published private(set) var thumbnails: [CGImage?] = []
     @Published private(set) var isProcessing = false
-    @Published private(set) var sourceName: String?
+    /// The file name, or "Saved sheet" in the language current when shown.
+    @Published private(set) var sourceName: LocalizedText?
     @Published private(set) var sourceImage: CGImage?
     @Published private(set) var importedActions: Set<PetAction> = []
     @Published private(set) var frameMetrics: SpriteMetrics?
@@ -137,7 +138,7 @@ final class ImportModel: ObservableObject {
 
     /// Reads the file and runs the pipeline off the main thread.
     func load(url: URL) {
-        sourceName = url.lastPathComponent
+        sourceName = .verbatim(url.lastPathComponent)
         frameCountHint = nil
         hasPendingFile = true
         sheetOrigin = .fresh
@@ -234,13 +235,13 @@ final class ImportModel: ObservableObject {
         }
     }
 
-    private static func message(for error: Error) -> String {
+    private static func message(for error: Error) -> LocalizedText {
         switch error {
-        case SpriteSheetError.noBackground: return L10n.string(.importErrorNoBackground)
-        case SpriteSheetError.noFrames: return L10n.string(.importErrorNoFrames)
+        case SpriteSheetError.noBackground: return .key(.importErrorNoBackground)
+        case SpriteSheetError.noFrames: return .key(.importErrorNoFrames)
         case let SpriteSheetError.rowCountMismatch(found, expected):
-            return L10n.format(.importErrorRowCount, found, expected)
-        default: return L10n.string(.importErrorUnreadable)
+            return .key(.importErrorRowCount, .int(found), .int(expected))
+        default: return .key(.importErrorUnreadable)
         }
     }
 
@@ -281,7 +282,7 @@ final class ImportModel: ObservableObject {
         source = storedSource
         sheetIsUnsaved = false
         sourceImage = storedSource.makeCGImage()
-        sourceName = L10n.string(.importStoredSheet)
+        sourceName = .key(.importStoredSheet)
         frameCountHint = entry.frameCountHint
         // Without a hint the frames are exactly what detection found; with one, detect again off the main thread.
         detectedCount = stored.count

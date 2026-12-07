@@ -29,6 +29,10 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
     private var model: ImportModel?
     private var hosting: NSHostingController<ImportWindowContent>?
     private var selectionObserver: AnyCancellable?
+    /// Settings changes; a new language redraws the open window at once.
+    private var settingsObserver: NSObjectProtocol?
+    /// The language the window's text was last drawn in.
+    private var shownLanguage = L10n.currentLanguage
     private var contentHeight: CGFloat = ImportStyle.windowSize.height
     private let appearanceOverride: NSAppearance?
     /// A confirmation sheet is up: drops and other requests are ignored until it closes.
@@ -91,6 +95,8 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
         // A fresh model next time, so the window reopens on what is saved, not a half-finished import.
         pets?.stop()
         selectionObserver = nil
+        settingsObserver.map(NotificationCenter.default.removeObserver)
+        settingsObserver = nil
         window = nil
         pets = nil
         model = nil
@@ -107,7 +113,7 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
         pets.onSelectedPetRemoved = { [weak self] removed in
             guard let self, let pets = self.pets else { return }
             let dropped = self.model?.unsavedChanges.needsConfirmation ?? false
-            pets.notice = L10n.format(dropped ? .petRemovedChangesDropped : .petRemovedElsewhere, removed.name)
+            pets.notice = .key(dropped ? .petRemovedChangesDropped : .petRemovedElsewhere, .text(removed.name))
         }
         pets.open(preferredName: requests.petName)
         self.pets = pets
@@ -128,6 +134,12 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
             defer: false
         )
         window.title = L10n.string(.importWindowTitle)
+        shownLanguage = L10n.currentLanguage
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: Settings.changedNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.redrawIfLanguageChanged() }
+        }
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.appearance = appearanceOverride
@@ -135,6 +147,16 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
         window.setContentSize(size)
         self.window = window
         return window
+    }
+
+    /// Every string in the window is built when its view is drawn, so a new root with the new language as its
+    /// identity redraws all of it. Unsaved work lives in the models and is kept; a sheet already up stays as asked.
+    private func redrawIfLanguageChanged() {
+        let language = L10n.currentLanguage
+        guard language != shownLanguage, let window else { return }
+        shownLanguage = language
+        window.title = L10n.string(.importWindowTitle)
+        hosting?.rootView = makeContent()
     }
 
     private func makeModel(for id: String?) -> ImportModel? {
@@ -147,6 +169,7 @@ final class ImportWindowController: NSObject, NSWindowDelegate {
             pets: pets ?? PetLibraryModel(library: library),
             model: model,
             contentHeight: contentHeight,
+            language: shownLanguage,
             actions: ImportWindowActions(
                 select: { [weak self] id in self?.select(id) },
                 add: { [weak self] in

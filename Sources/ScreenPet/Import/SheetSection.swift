@@ -27,7 +27,7 @@ struct SheetSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.sourceName ?? "")
+                Text(model.sourceName?.string() ?? "")
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -53,7 +53,7 @@ struct SheetSection: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             } else if let message = model.errorMessage {
-                errorContent(message)
+                errorContent(message.string())
             } else {
                 emptyContent
             }

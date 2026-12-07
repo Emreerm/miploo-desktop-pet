@@ -68,6 +68,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(submenuItem(.copyPrompt, symbol: "doc.on.clipboard", submenu: promptMenu(store: defaultStore)))
         menu.addItem(submenuItem(.petSize, symbol: "arrow.up.left.and.arrow.down.right", submenu: sizeMenu()))
         menu.addItem(speechBubblesItem())
+        menu.addItem(submenuItem(.language, symbol: "globe", submenu: languageMenu()))
         // A lone pet hidden on its own still needs its item, or it could never be shown again.
         if pets.count >= 2 || pets.contains(where: \.hidden) {
             menu.addItem(.separator())
@@ -135,6 +136,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return submenu
     }
 
+    /// Each language named in itself; the check mark is on the stored choice.
+    private func languageMenu() -> NSMenu {
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for language in AppLanguage.allCases {
+            let languageItem = NSMenuItem(title: language.displayName(), action: #selector(chooseLanguage(_:)),
+                                          keyEquivalent: "")
+            languageItem.target = self
+            languageItem.representedObject = language
+            languageItem.state = settings.language == language ? .on : .off
+            submenu.addItem(languageItem)
+        }
+        return submenu
+    }
+
     /// One item per pet, titled with its name as typed; checked while the pet is not hidden on its own.
     private func addPetsSection(_ pets: [PetRecord]) {
         menu.addItem(NSMenuItem.sectionHeader(title: text(.menuPets)))
@@ -197,6 +213,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func chooseSize(_ sender: NSMenuItem) {
         guard let size = sender.representedObject as? PetSize else { return }
         settings.petSize = size
+    }
+
+    /// Applies at once: the menu is rebuilt when it next opens, and the change notification updates the rest.
+    @objc private func chooseLanguage(_ sender: NSMenuItem) {
+        guard let language = sender.representedObject as? AppLanguage else { return }
+        settings.language = language
     }
 
     /// Writes off the main thread: the library waits for its file lock. The library's change notification

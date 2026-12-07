@@ -16,8 +16,9 @@ final class PetLibraryModel: ObservableObject {
     @Published private(set) var thumbnails: [String: CGImage] = [:]
     /// Set while the library cannot be read: the strip and Save are disabled until a clean read.
     @Published private(set) var libraryProblem: L10n.Key?
-    /// One line about the last thing that went wrong or changed under the window (shown in the footer).
-    @Published var notice: String?
+    /// One line about the last thing that went wrong or changed under the window (shown in the footer),
+    /// drawn in the language current when shown.
+    @Published var notice: LocalizedText?
     /// The name open for editing in the strip: the pet it belongs to and its own draft.
     @Published var renameSession: RenameSession?
     /// Why the open name cannot be used, shown beside the field until the draft changes.
@@ -149,7 +150,7 @@ final class PetLibraryModel: ObservableObject {
                 return false
             } catch {
                 closeRename()
-                failChange(error, message: L10n.string(.petRenameFailed))
+                failChange(error, message: .key(.petRenameFailed))
                 return true
             }
         }
@@ -174,7 +175,7 @@ final class PetLibraryModel: ObservableObject {
             setSelection(record.id)
             beginRename(record.id)
         } catch {
-            failChange(error, message: L10n.string(.petAddFailed))
+            failChange(error, message: .key(.petAddFailed))
         }
     }
 
@@ -186,13 +187,13 @@ final class PetLibraryModel: ObservableObject {
         do {
             try library.remove(id)
         } catch PetLibraryError.trashFailed {
-            notice = L10n.format(.petDeleteFailed, record.name)
+            notice = .key(.petDeleteFailed, .text(record.name))
             return
         } catch PetLibraryError.unknownPet {
             reload()
             return
         } catch {
-            failChange(error, message: L10n.format(.petDeleteFailed, record.name))
+            failChange(error, message: .key(.petDeleteFailed, .text(record.name)))
             return
         }
         closeRename()
@@ -239,7 +240,7 @@ final class PetLibraryModel: ObservableObject {
     }
 
     /// A change that failed: a library-level problem disables the strip, anything else is one line.
-    private func failChange(_ error: Error, message: String) {
+    private func failChange(_ error: Error, message: LocalizedText) {
         switch error {
         case PetLibraryError.unsupportedVersion, is FileLockError: fail(error)
         default:

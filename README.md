@@ -45,11 +45,12 @@ Screen Pet has no Dock icon. Everything lives in the paw menu:
 | Copy Prompt | *All Actions (One Image)* copies the one-image prompt; below it, one prompt per action. Hold Option for an action's full prompt |
 | Pet Size | Small, Medium or Large, for every pet |
 | Speech Bubbles | Lets pets say a short line now and then (on by default; see [Speech bubbles](#speech-bubbles)) |
+| Language / Dil | System, Türkçe or English; the change applies at once to the menu, the import window and the next speech bubble |
 | Pets | With two or more pets (or a pet you hid), one item per pet: click a name to hide or show that pet. A check mark means the pet is not hidden on its own; while *Hide All Pets* is on, no pet is on screen, whatever the check marks show |
 | Hide Pet / Show Pet | Hides the pet without quitting. With two or more pets it reads *Hide All Pets* / *Show All Pets* |
 | Launch at Login | Starts Screen Pet when you log in |
 
-The interface is in English and Turkish, following your system language.
+The interface is in English and Turkish. It follows your system language until you pick one under *Language / Dil*; the ChatGPT prompts stay in English.
 
 ## Actions
 
@@ -74,7 +75,7 @@ Your pet can have eight actions, in this row order on the one-image sheet. **Onl
 
 ## Speech bubbles
 
-Now and then a pet says a short line in its own voice, in a pixel speech bubble above its head, in English or Turkish following your system language:
+Now and then a pet says a short line in its own voice, in a pixel speech bubble above its head, in English or Turkish, the app's language (see *Language / Dil* in the paw menu):
 
 - every time you start petting it, pick it up, or drop it and it lands after a fall (a pet set down at floor height doesn't fall, so it has nothing to say on landing),
 - often when it falls asleep or wakes up,

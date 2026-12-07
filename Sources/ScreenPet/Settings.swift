@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ScreenPetCore
 import ServiceManagement
 
 enum PetSize: String, CaseIterable {
@@ -24,6 +25,7 @@ final class Settings {
         static let petSize = "petSize"
         static let isHidden = "isHidden"
         static let speechBubbles = "speechBubbles"
+        static let language = "language"
     }
 
     private let defaults: UserDefaults
@@ -67,6 +69,22 @@ final class Settings {
             speechBubblesCache = newValue
             postChanged()
         }
+    }
+
+    /// The app's language; `system` follows macOS. Read also from the argument domain (`-language tr`).
+    var language: AppLanguage {
+        get { defaults.string(forKey: Key.language).flatMap(AppLanguage.init(rawValue:)) ?? .system }
+        set {
+            guard newValue != language else { return }
+            defaults.set(newValue.rawValue, forKey: Key.language)
+            L10n.setLanguage(newValue)
+            postChanged()
+        }
+    }
+
+    /// Hands the stored language to `L10n`; called at launch before the first string is built.
+    func applyLanguage() {
+        L10n.setLanguage(language)
     }
 
     // MARK: - Launch at login

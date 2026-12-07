@@ -85,16 +85,16 @@ extension PetController {
     /// so a pet that cannot speak now loses nothing. A returned line counts as spoken.
     private func speak(_ event: SpeechEvent, now: CFTimeInterval) -> Bool {
         if event.isInteractive {
-            let language = Locale.preferredLanguages.first ?? "en"
-            guard let line = speechRules.line(for: event, now: now, language: language) else { return false }
+            guard let line = speechRules.line(for: event, now: now, language: L10n.currentLanguage) else {
+                return false
+            }
             endSpeech()
             speechFloor.arbiter.take(label, until: now + SpeechSession.maximumLife)
             return begin(SpeechSession(text: line, event: event, start: now), now: now)
         }
         guard speech == nil,
               speechFloor.arbiter.claim(label, now: now, until: now + SpeechSession.maximumLife) else { return false }
-        let language = Locale.preferredLanguages.first ?? "en"
-        guard let line = speechRules.line(for: event, now: now, language: language) else {
+        guard let line = speechRules.line(for: event, now: now, language: L10n.currentLanguage) else {
             speechFloor.arbiter.release(label)
             return false
         }

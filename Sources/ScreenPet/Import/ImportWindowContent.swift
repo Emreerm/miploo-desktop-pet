@@ -20,6 +20,8 @@ struct ImportWindowContent: View {
     @ObservedObject var pets: PetLibraryModel
     let model: ImportModel?
     let contentHeight: CGFloat
+    /// The language the text is drawn in; a new one rebuilds every view, so no string is left in the old one.
+    let language: String
     let actions: ImportWindowActions
 
     @State private var isDropTargeted = false
@@ -36,7 +38,7 @@ struct ImportWindowContent: View {
                            saveTarget: pets.pets.count > 1 ? pets.selectedPet?.name : nil,
                            hiddenPetName: hiddenPetName,
                            libraryNotice: libraryNotice,
-                           notice: pets.notice,
+                           notice: pets.notice?.string(),
                            onChooseFile: actions.chooseFile,
                            onSelectAction: actions.selectAction,
                            onSaved: actions.saved,
@@ -46,6 +48,8 @@ struct ImportWindowContent: View {
                 unavailable
             }
         }
+        // The save-failure line and the rename field's focus start over; the rename draft itself is kept.
+        .id(language)
         .frame(width: ImportStyle.windowSize.width, height: contentHeight)
         // Over the strip too; step 1's own drop zone highlights itself instead when it is on screen.
         // `model` is read when the drag state changes, which is when this is drawn.
@@ -83,7 +87,7 @@ struct ImportWindowContent: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
             if let notice = pets.notice {
-                Label(notice, systemImage: "info.circle.fill")
+                Label(notice.string(), systemImage: "info.circle.fill")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
