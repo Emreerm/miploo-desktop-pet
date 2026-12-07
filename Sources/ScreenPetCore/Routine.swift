@@ -19,7 +19,8 @@ public struct RoutineStep: Equatable, Sendable {
     }
 }
 
-/// A meaningful sequence of actions the pet plays from start to end.
+/// A meaningful sequence of actions the pet plays from start to end. Every routine ends standing (idle),
+/// so the next one never starts moving from another pose.
 public enum Routine: CaseIterable, Sendable {
     case stroll, lookAround, rest, nap, sprint
 
@@ -30,7 +31,11 @@ public enum Routine: CaseIterable, Sendable {
         case .lookAround:
             return [RoutineStep(.idle, .seconds(3...8))]
         case .rest:
-            return [RoutineStep(.idle, .seconds(1...2)), RoutineStep(.sit, .seconds(6...15))]
+            return [
+                RoutineStep(.idle, .seconds(1...2)),
+                RoutineStep(.sit, .seconds(6...15)),
+                RoutineStep(.idle, .seconds(0.8...1.5)),
+            ]
         case .nap:
             return [
                 RoutineStep(.stretch, .playthrough),
@@ -39,7 +44,12 @@ public enum Routine: CaseIterable, Sendable {
                 RoutineStep(.idle, .seconds(2...4)),
             ]
         case .sprint:
-            return [RoutineStep(.run, .seconds(2...4)), RoutineStep(.idle, .seconds(2...4))]
+            // The walk slows the run down in the same direction before the pet stands.
+            return [
+                RoutineStep(.run, .seconds(2...4)),
+                RoutineStep(.walk, .playthrough),
+                RoutineStep(.idle, .seconds(2...4)),
+            ]
         }
     }
 

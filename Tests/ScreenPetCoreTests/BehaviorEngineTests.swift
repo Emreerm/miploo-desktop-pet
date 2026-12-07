@@ -55,29 +55,42 @@ final class BehaviorEngineTests: XCTestCase {
             seed += 1
             e = engine([.walk], seed: seed)
         }
+        // Eases in over 0.3 s: 6 pt in the ramp, then full speed.
         e.tick(dt: 0.5, minX: 0, maxX: 1000)
-        XCTAssertEqual(e.snapshot.x, 120, accuracy: 1e-9)
+        XCTAssertEqual(e.snapshot.x, 114, accuracy: 1e-9)
+        e.tick(dt: 0.5, minX: 0, maxX: 1000)
+        XCTAssertEqual(e.snapshot.x, 134, accuracy: 1e-9)
         XCTAssertEqual(e.snapshot.action, .walk)
     }
 
-    func testReversesAtEdges() {
+    /// At an edge the pet stops facing it and turns only when its next walk starts.
+    func testStopsAtEdgesAndTurnsOnlyWhenWalkingAgain() {
         var e = engine([.walk], startX: 150)
         var reachedMax = false
+        var reachedMin = false
         for _ in 0..<5_000 {
+            let before = e.snapshot
             e.tick(dt: 0.1, minX: 0, maxX: 300)
-            XCTAssertGreaterThanOrEqual(e.snapshot.x, 0)
-            XCTAssertLessThanOrEqual(e.snapshot.x, 300)
-            // A tick that starts a new walk picks a random facing, so only check mid-walk ticks.
-            guard e.snapshot.elapsedInAction > 0 else { continue }
-            if e.snapshot.x == 300 {
+            let s = e.snapshot
+            XCTAssertGreaterThanOrEqual(s.x, 0)
+            XCTAssertLessThanOrEqual(s.x, 300)
+            if s.x != before.x, s.x == 300 {
                 reachedMax = true
-                XCTAssertEqual(e.snapshot.facing, .left)
+                XCTAssertEqual(s.facing, .right)
+                XCTAssertTrue(s.holdsFirstFrame, "stands on arrival")
             }
-            if e.snapshot.x == 0 {
-                XCTAssertEqual(e.snapshot.facing, .right)
+            if s.x != before.x, s.x == 0 {
+                reachedMin = true
+                XCTAssertEqual(s.facing, .left)
+                XCTAssertTrue(s.holdsFirstFrame, "stands on arrival")
+            }
+            if s.facing != before.facing {
+                XCTAssertFalse(s.holdsFirstFrame, "turns only when a walk starts")
+                XCTAssertEqual(s.elapsedInAction, 0)
             }
         }
         XCTAssertTrue(reachedMax)
+        XCTAssertTrue(reachedMin)
     }
 
     func testOnlyImportedActionsAreChosen() {
@@ -198,7 +211,8 @@ final class BehaviorEngineTests: XCTestCase {
     }
 
     func testEmptyPlanFallsBackToStroll() {
-        var e = engine([.walk])
+        // Far from both edges: a walk that reaches an edge ends there.
+        var e = engine([.walk], startX: 500)
         e.begin(.rest, steps: [RoutineStep(.sit, .seconds(5...5))])
         XCTAssertEqual(e.snapshot.routine, .stroll)
         XCTAssertEqual(e.snapshot.action, .walk)

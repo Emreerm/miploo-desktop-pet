@@ -69,7 +69,7 @@ Your pet can have eight actions, in this row order on the one-image sheet. **Onl
 
 ## What your pet does
 
-- **Routines.** Instead of picking one random action after another, the pet plays short routines: a stroll (walk, then a pause), looking around, a rest (sitting down), a nap (stretch, sleep, stretch again) and a sprint (run, then a pause). A routine is only chosen when its main action is imported (a nap needs Sleep, a sprint needs Run), so a pet with only Walk just strolls, pausing on its first walk frame. When there is a choice, the same routine doesn't play twice in a row, and after a nap the next one waits at least two minutes.
+- **Routines.** Instead of picking one random action after another, the pet plays short routines: a stroll (walk, then a pause), looking around, a rest (sitting down, then standing up), a nap (stretch, sleep, stretch again) and a sprint (run, slow to a walk, then a pause). A routine is only chosen when its main action is imported (a nap needs Sleep, a sprint needs Run), so a pet with only Walk just strolls, pausing on its first walk frame. When there is a choice, the same routine doesn't play twice in a row, and after a nap the next one waits at least two minutes.
 - **Falling.** Drag the pet up and let go: it falls back down to the bottom of the screen. Without a Fall animation it falls in its Idle (or Walk) pose.
 - **Petting.** Rest the mouse on the pet for a moment, without clicking, and it stops to be petted until shortly after you move away. Passing over it does not count, and neither does the pet walking under a mouse you left still; a sleeping pet is not woken. You can still click and drag it while it is being petted. Without a Petted animation it stops in its Sit (or Idle) animation instead.
 

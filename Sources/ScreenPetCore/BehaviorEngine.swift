@@ -1,77 +1,5 @@
 import Foundation
 
-public enum Facing: Equatable, Sendable {
-    case left, right
-}
-
-/// What drives the pet: its routines, or a reaction to the user.
-public enum BehaviorMode: Equatable, Sendable {
-    case routine, falling, petted
-}
-
-public extension BehaviorMode {
-    /// The action to show in this mode, falling back to imported actions; `holdsFirstFrame` means
-    /// draw frame 0 of walk. `.routine` gives the pause pose (idle, else the held walk frame).
-    func reactionAction(available: Set<PetAction>) -> (action: PetAction, holdsFirstFrame: Bool) {
-        let preferred: [PetAction]
-        switch self {
-        case .falling: preferred = [.fall, .idle]
-        case .petted: preferred = [.petted, .sit, .idle]
-        case .routine: preferred = [.idle]
-        }
-        if let action = preferred.first(where: available.contains) {
-            return (action, false)
-        }
-        return (.walk, true)
-    }
-}
-
-/// How an imported action animates.
-public struct ActionTiming: Equatable, Sendable {
-    public var frameCount: Int
-    public var fps: Double
-
-    public init(frameCount: Int, fps: Double) {
-        self.frameCount = frameCount
-        self.fps = fps
-    }
-}
-
-/// What the pet is doing right now. `x` is the pet's left edge.
-public struct BehaviorSnapshot: Equatable, Sendable {
-    public var action: PetAction
-    public var facing: Facing
-    public var x: Double
-    public var elapsedInAction: TimeInterval
-    /// True while the pet pauses without an idle sprite: draw frame 0 of `action` and stay put.
-    public var holdsFirstFrame: Bool
-    /// The routine playing, or the last one that played during a pause or a reaction.
-    public var routine: Routine
-    public var mode: BehaviorMode
-    /// Points above the floor; only above 0 while falling.
-    public var height: Double
-
-    public init(
-        action: PetAction,
-        facing: Facing,
-        x: Double,
-        elapsedInAction: TimeInterval,
-        holdsFirstFrame: Bool = false,
-        routine: Routine = .stroll,
-        mode: BehaviorMode = .routine,
-        height: Double = 0
-    ) {
-        self.action = action
-        self.facing = facing
-        self.x = x
-        self.elapsedInAction = elapsedInAction
-        self.holdsFirstFrame = holdsFirstFrame
-        self.routine = routine
-        self.mode = mode
-        self.height = height
-    }
-}
-
 /// Pure state machine playing routines of actions, moving the pet and reacting to drops and petting.
 /// No timers, no AppKit.
 public struct BehaviorEngine<R: RandomNumberGenerator> {
@@ -89,6 +17,12 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     private static var placePause: ClosedRange<Double> { 3...8 }
     /// Length of the pause after landing or after petting ends.
     private static var reactionPause: ClosedRange<Double> { 1...2 }
+    /// Closer than this to the edge it would head for, a pet starting to move turns away from it.
+    private static var edgeMargin: Double { 160 }
+    /// Chance that a pet with room on both sides turns around when it starts to move.
+    private static var turnChance: Double { 0.2 }
+    /// Closer than this to the edge ahead, a moving pet has arrived (it brakes to it, so it never crawls).
+    private static var edgeTolerance: Double { 0.05 }
 
     public private(set) var snapshot: BehaviorSnapshot
     private let actions: [PetAction: ActionTiming]
@@ -97,7 +31,10 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     private var plan: [RoutineStep] = []
     /// Index into `plan` of the playing step. Internal so tests can see routine starts.
     private(set) var stepIndex = 0
-    private var duration: TimeInterval = 0
+    /// Length of the playing step. Internal so tests can check it.
+    private(set) var duration: TimeInterval = 0
+    /// Speed envelope of the playing step.
+    private var ramp = SpeedRamp(duration: 0)
     /// True while `plan` is a pause rather than a routine; `snapshot.routine` keeps the last real routine.
     private var isPausing = false
     /// True once the current nap reached its sleep step; only then does ending it start the cooldown.
@@ -109,6 +46,10 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
     private var unhoveredTime: TimeInterval = 0
     /// Downward speed while falling, in points per second.
     private var fallSpeed: Double = 0
+    /// The range of the last tick; before the first tick, moving steps keep their facing.
+    private var lastRange: ClosedRange<Double>?
+    /// False until the first moving step has picked a random facing.
+    private var hasChosenFacing = false
 
     /// - Precondition: `actions` contains `.walk`.
     public init(actions: [PetAction: ActionTiming], startX: Double, rng: R) {
@@ -125,6 +66,14 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         timeSinceNap += dt
         let upper = max(minX, maxX)
         snapshot.x = min(max(snapshot.x, minX), upper)
+        if minX.isFinite, upper.isFinite {
+            let isFirstRange = lastRange == nil
+            lastRange = minX...upper
+            // The first step chose its facing without a range: near an edge, turn away before moving.
+            if isFirstRange, snapshot.mode == .routine, currentSpeed() != nil {
+                _ = faceAwayFromNearEdge()
+            }
+        }
 
         switch snapshot.mode {
         case .falling: tickFalling(dt)
@@ -169,14 +118,22 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
             return
         }
 
-        if let speed = currentSpeed() {
-            move(by: speed * dt, minX: minX, maxX: maxX)
-        }
-
-        snapshot.elapsedInAction += dt
-        if snapshot.elapsedInAction >= duration {
+        if move(from: snapshot.elapsedInAction, for: dt, minX: minX, maxX: maxX) {
+            // Stopped at the edge, still facing it: the next step stands; a later move turns.
             advance()
+            return
         }
+        snapshot.elapsedInAction += dt
+        guard snapshot.elapsedInAction >= duration else { return }
+        let leftover = snapshot.elapsedInAction - duration
+        advance()
+        // A slow-down step goes on from where the previous one ended, so the handover tick keeps its speed.
+        guard leftover > 0, stepIndex > 0, isSlowDown(at: stepIndex), currentSpeed() != nil else { return }
+        if move(from: 0, for: leftover, minX: minX, maxX: maxX) {
+            advance()
+            return
+        }
+        snapshot.elapsedInAction = leftover
     }
 
     /// Exact constant-acceleration step, so the landing time does not depend on the tick rate.
@@ -299,13 +256,45 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
         if !isPausing, snapshot.routine == .nap, step.action == .sleep {
             napSleepStarted = true
         }
-        if !holds, step.action == .walk || step.action == .run {
-            snapshot.facing = Bool.random(using: &rng) ? .right : .left
+        if !holds, Self.moves(step.action) {
+            if !isSlowDown(at: index) {
+                chooseFacing()
+            } else if let room = roomAhead(), room < Self.edgeTolerance {
+                // A slow-down walk keeps the facing; at the edge there is nowhere to walk, so skip it.
+                advance()
+                return
+            }
         }
+        duration = length(of: step, pose: pose)
+        ramp = SpeedRamp(duration: duration, startLevel: isSlowDown(at: index) ? 1 : 0, endLevel: endLevel(at: index))
+    }
+
+    /// A moving step followed by a moving step eases out to the next one's full speed (which then starts
+    /// without easing in); any other step eases out to a stop.
+    private func endLevel(at index: Int) -> Double {
+        guard plan.indices.contains(index + 1), let speed = Self.fullSpeed(of: plan[index].action),
+              let next = Self.fullSpeed(of: plan[index + 1].action) else { return 0 }
+        return min(next / speed, 1)
+    }
+
+    /// The drawn length; a looping action that animates lasts whole cycles, so it never stops mid-cycle.
+    /// Held first frames and pauses keep the drawn length.
+    private mutating func length(
+        of step: RoutineStep, pose: (action: PetAction, holdsFirstFrame: Bool)
+    ) -> TimeInterval {
         switch step.length {
-        case .seconds(let range): duration = Double.random(in: range, using: &rng)
-        case .playthrough: duration = playthrough(of: step.action)
+        case .playthrough:
+            return playthrough(of: step.action)
+        case .seconds(let range):
+            let drawn = Double.random(in: range, using: &rng)
+            guard !isPausing, !pose.holdsFirstFrame, pose.action.loops else { return drawn }
+            return wholeCycleLength(drawn, cycle: playthrough(of: pose.action), maximum: range.upperBound)
         }
+    }
+
+    /// A moving step right after a moving step: the walk a sprint slows through.
+    private func isSlowDown(at index: Int) -> Bool {
+        index > 0 && Self.moves(plan[index - 1].action)
     }
 
     /// One full playthrough of the imported timing; falls back to the action's defaults if invalid.
@@ -342,38 +331,75 @@ public struct BehaviorEngine<R: RandomNumberGenerator> {
 
     // MARK: - Movement
 
-    private func currentSpeed() -> Double? {
-        guard !snapshot.holdsFirstFrame else { return nil }
-        switch snapshot.action {
-        case .walk: return Self.walkSpeed
-        case .run: return Self.runSpeed
+    /// Fraction of full speed the pet moves at right now. Internal so tests can check the easing.
+    var speedFactor: Double {
+        guard currentSpeed() != nil else { return 0 }
+        return ramp.factor(at: snapshot.elapsedInAction)
+    }
+
+    private static func moves(_ action: PetAction) -> Bool {
+        fullSpeed(of: action) != nil
+    }
+
+    private static func fullSpeed(of action: PetAction) -> Double? {
+        switch action {
+        case .walk: return walkSpeed
+        case .run: return runSpeed
         case .idle, .sit, .stretch, .sleep, .fall, .petted: return nil
         }
     }
 
-    private mutating func move(by distance: Double, minX: Double, maxX: Double) {
-        let proposed = snapshot.x + (snapshot.facing == .right ? distance : -distance)
-        if proposed >= maxX {
-            snapshot.x = maxX
-            snapshot.facing = .left
-        } else if proposed <= minX {
-            snapshot.x = minX
-            snapshot.facing = .right
-        } else {
-            snapshot.x = proposed
+    /// Full speed of the playing step, or nil when it does not move.
+    private func currentSpeed() -> Double? {
+        guard snapshot.mode == .routine, !snapshot.holdsFirstFrame else { return nil }
+        return Self.fullSpeed(of: snapshot.action)
+    }
+
+    /// Points between the pet and the edge it faces, or nil before the first tick.
+    private func roomAhead() -> Double? {
+        guard let range = lastRange else { return nil }
+        return snapshot.facing == .right ? range.upperBound - snapshot.x : snapshot.x - range.lowerBound
+    }
+
+    /// Facing for a moving step that starts from standing. The first step picks at random; then the pet
+    /// heads away from an edge closer than `edgeMargin` (toward the roomier side if both are), and
+    /// otherwise keeps its facing, turning with `turnChance`. Without a known range it keeps its facing.
+    private mutating func chooseFacing() {
+        guard hasChosenFacing else {
+            hasChosenFacing = true
+            snapshot.facing = Bool.random(using: &rng) ? .right : .left
+            return
+        }
+        guard lastRange != nil, !faceAwayFromNearEdge() else { return }
+        if Double.random(in: 0..<1, using: &rng) < Self.turnChance {
+            snapshot.facing = snapshot.facing == .right ? .left : .right
         }
     }
-}
 
-/// Frame to draw `elapsed` seconds into an action. Loops, or holds the last frame when not looping.
-public func frameIndex(elapsed: TimeInterval, timing: ActionTiming, loops: Bool) -> Int {
-    guard timing.frameCount > 0, timing.fps > 0, timing.fps.isFinite,
-          elapsed.isFinite, elapsed > 0 else { return 0 }
-    let count = Double(timing.frameCount)
-    let raw = (elapsed * timing.fps).rounded(.down)
-    guard raw.isFinite else { return loops ? 0 : timing.frameCount - 1 }
-    if loops {
-        return Int(raw.truncatingRemainder(dividingBy: count))
+    /// With an edge closer than `edgeMargin` on either side, faces the roomier side and returns true.
+    /// Returns false (facing unchanged) with room on both sides or before the first tick.
+    private mutating func faceAwayFromNearEdge() -> Bool {
+        guard let range = lastRange else { return false }
+        let right = range.upperBound - snapshot.x
+        let left = snapshot.x - range.lowerBound
+        guard min(left, right) < Self.edgeMargin else { return false }
+        if right != left { snapshot.facing = right > left ? .right : .left }
+        return true
     }
-    return Int(min(raw, count - 1))
+
+    /// Moves the pet the way it faces for `dt` seconds from `start` seconds into the step, along the ramp
+    /// but never faster than it can brake to a stop at the edge ahead. Returns true when it reached that
+    /// edge, where it stops, still facing it. Does nothing for a step that does not move.
+    private mutating func move(from start: TimeInterval, for dt: TimeInterval, minX: Double, maxX: Double) -> Bool {
+        guard let speed = currentSpeed() else { return false }
+        let room = max(snapshot.facing == .right ? maxX - snapshot.x : snapshot.x - minX, 0)
+        let eased = speed * ramp.distance(from: start, to: start + dt)
+        let distance = min(eased, SpeedRamp.brakingDistance(room: room, fullSpeed: speed, dt: dt))
+        guard room - distance >= Self.edgeTolerance else {
+            snapshot.x = snapshot.facing == .right ? maxX : minX
+            return true
+        }
+        snapshot.x += snapshot.facing == .right ? distance : -distance
+        return false
+    }
 }

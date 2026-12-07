@@ -78,13 +78,15 @@ Tek tek rastgele hareket yerine pet bir rutin seçer ve adımlarını sırayla o
 |---|---|---|
 | Gezinti | yürüme 4–10 sn, bekleme 2–5 sn | 35 |
 | Etrafa bakma | bekleme 3–8 sn | 20 |
-| Dinlenme | bekleme 1–2 sn, oturma 6–15 sn | 20 |
+| Dinlenme | bekleme 1–2 sn, oturma 6–15 sn, bekleme 0,8–1,5 sn | 20 |
 | Kestirme | esneme, uyuma 20–60 sn, esneme, bekleme 2–4 sn | 15 |
-| Koşu | koşma 2–4 sn, bekleme 2–4 sn | 10 |
+| Koşu | koşma 2–4 sn, aynı yöne bir tur yürüme, bekleme 2–4 sn | 10 |
+
+Pet yönünü korur; yalnızca yeniden yürümeye ya da koşmaya başlarken döner. Ekran kenarına yaklaşınca yavaşlar ve adım ortasında dönmek yerine kenarda durur. Tekrarlanan hareketler (yürüme, koşma, bekleme, oturma, uyuma) animasyon turunun sonunda biter; süre bir sonraki tam tura yuvarlanır. Hız yavaşça artıp yavaşça azalır; koşu durmadan yürümeye geçer.
 
 - Aynı rutin art arda iki kez seçilmez. Kestirmeden sonra 120 sn yeni kestirme olmaz.
 - Görseli olmayan adım atlanır; hiçbir adımı oynanamayan rutin seçilmez. Yalnızca yürümesi olan pet Gezinti'yi yürüme adımıyla oynar ve duraklamalarda yürümenin ilk karesinde bekler.
-- Mevcut hız ve süre değerleri korunur. Eski "oturmadan sonra %40 uyuma" kuralı kalkar.
+- Hızlar korunur (yürüme 40, koşma 110 nokta/sn); tablodaki süreler tam animasyon turuna yuvarlanır. Eski "oturmadan sonra %40 uyuma" kuralı kalkar.
 - Sevilme ve düşme rutini keser; bitince yeni rutin seçilir.
 
 ### Çok satırlı sayfa
