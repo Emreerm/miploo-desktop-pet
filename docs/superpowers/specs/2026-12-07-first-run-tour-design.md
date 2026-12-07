@@ -69,7 +69,7 @@ Her adımda rehber petin üstünde kapanmayan bir tur balonu durur. Adım, kulla
 ### Kart (pati menüsünün altında)
 
 - 5. adımda menü çubuğundaki pati simgesine bağlı küçük bir kart açılır (menünün kendisi açılmaz). Kart, patinin yerini gösterir ve kendi petini yapmanın üç adımını anlatır:
-  1. İstemi kopyala — düğme: "İstemi Kopyala" / "Copy Prompt" (tek görselli istemi panoya kopyalar; basılınca "Kopyalandı" görünür).
+  1. İstemi kopyala — düğme: "Prompt Kopyala" / "Copy Prompt" (menüdeki adla aynı) (tek görselli istemi panoya kopyalar; basılınca "Kopyalandı" görünür).
   2. ChatGPT'de petinin fotoğrafıyla birlikte yapıştır, çıkan görseli indir.
   3. İçe aktar — düğme: "İçe Aktar…" / "Import…" (içe aktarma penceresini açar ve turu bitirir).
 - Altında "Bitir" / "Done". Kartın dışına tıklamak kartı kapatmaz; Esc ve "Bitir" kapatır.

@@ -26,6 +26,8 @@ final class Settings {
         static let isHidden = "isHidden"
         static let speechBubbles = "speechBubbles"
         static let language = "language"
+        static let tourSeen = "tourSeen"
+        static let samplePetInstalled = "samplePetInstalled"
     }
 
     private let defaults: UserDefaults
@@ -79,6 +81,26 @@ final class Settings {
             defaults.set(newValue.rawValue, forKey: Key.language)
             L10n.setLanguage(newValue)
             postChanged()
+        }
+    }
+
+    /// The first-run tour was finished or skipped; it then never starts by itself again (the menu still offers it).
+    /// Read also from the argument domain (`-tourSeen YES`). Never written under `--demo-tour`.
+    var tourSeen: Bool {
+        get { defaults.bool(forKey: Key.tourSeen) }
+        set {
+            guard newValue != tourSeen else { return }
+            defaults.set(newValue, forKey: Key.tourSeen)
+        }
+    }
+
+    /// Whether the sample pet was ever installed, so a user who deleted every pet before the tour was seen does
+    /// not get it again at launch. Read also from the argument domain. Never written under `--demo-tour`.
+    var samplePetInstalled: Bool {
+        get { defaults.bool(forKey: Key.samplePetInstalled) }
+        set {
+            guard newValue != samplePetInstalled else { return }
+            defaults.set(newValue, forKey: Key.samplePetInstalled)
         }
     }
 

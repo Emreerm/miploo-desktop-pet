@@ -58,6 +58,8 @@ final class PetController {
     var speech: ShownSpeech?
     /// When `--demo-speech` speaks.
     var demoSpeechAt: CFTimeInterval?
+    /// Set while this pet guides the first-run tour: its sticky bubble and the touches the tour has not read yet.
+    var tour: TourSpeech?
     /// The local hour and whether the user is away, as the coordinator last set them; every new engine gets them.
     private(set) var hour = 12
     private(set) var isUserAway = false

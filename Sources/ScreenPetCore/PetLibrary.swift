@@ -50,7 +50,8 @@ public final class PetLibrary {
         PetStore.defaultRoot.deletingLastPathComponent()
     }
 
-    private let root: URL
+    /// Internal for `PetLibrary+AddIfEmpty.swift`.
+    let root: URL
     private let trash: (URL) throws -> Void
     private let notify: () -> Void
     private let lockTimeout: TimeInterval
@@ -189,7 +190,7 @@ public final class PetLibrary {
 
     private var indexURL: URL { root.appendingPathComponent(Self.indexName) }
     private var lockURL: URL { root.appendingPathComponent("pets.lock") }
-    private var petsFolder: URL { root.appendingPathComponent("pets", isDirectory: true) }
+    var petsFolder: URL { root.appendingPathComponent("pets", isDirectory: true) }
     private var legacyFolder: URL { root.appendingPathComponent("pet", isDirectory: true) }
     private var tombstoneURL: URL { root.appendingPathComponent("pet", isDirectory: false) }
 
@@ -209,7 +210,7 @@ public final class PetLibrary {
         ].joined(separator: "\n")
     }
 
-    private func petFolder(_ id: String) -> URL {
+    func petFolder(_ id: String) -> URL {
         petsFolder.appendingPathComponent(id, isDirectory: true)
     }
 
@@ -297,7 +298,7 @@ public final class PetLibrary {
     /// Runs `body` on the repaired index under the lock and writes the index when anything changed.
     /// Notifies after the lock is released when the index was written, even if `body` threw afterwards.
     @discardableResult
-    private func withLockedIndex<T>(
+    func withLockedIndex<T>(
         _ body: (inout [PetRecord]) throws -> T
     ) throws -> (value: T, records: [PetRecord]) {
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
@@ -395,7 +396,7 @@ public final class PetLibrary {
     }
 
     /// A fresh `pet-xxxxxxxx` id used by no record and no folder.
-    private func newID(avoiding records: [PetRecord]) -> String {
+    func newID(avoiding records: [PetRecord]) -> String {
         let taken = Set(records.map(\.id))
         while true {
             let id = "pet-" + UUID().uuidString.lowercased().prefix(8)
@@ -425,7 +426,7 @@ public final class PetLibrary {
     }
 
     /// `rename(2)` that never copies (fails with EXDEV across volumes) and never replaces an existing item.
-    private static func renameExclusively(_ source: URL, to destination: URL) throws {
+    static func renameExclusively(_ source: URL, to destination: URL) throws {
         guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 else { throw posixError() }
     }
 

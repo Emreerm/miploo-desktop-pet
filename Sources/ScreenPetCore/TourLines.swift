@@ -5,14 +5,17 @@ import Foundation
 /// the bundled pixel font can draw, and no cheer is a line the pet says outside the tour.
 public enum TourLines {
     /// The step's bubble; `.hello` names the guide when the result fits 26 characters and `canDraw(name)`.
-    /// The name is trimmed; a blank, undrawable or too long name gives the unnamed hello.
+    /// The name is trimmed; a blank, undrawable or too long name, or one with a control character such as a
+    /// newline, gives the unnamed hello.
     public static func line(for step: TourStep, guideName: String, language: String,
                             canDraw: (String) -> Bool) -> String {
         let turkish = L10n.isTurkish(language)
         guard step == .hello else { return turkish ? turkishLine(step) : englishLine(step) }
         let name = guideName.trimmingCharacters(in: .whitespacesAndNewlines)
         let unnamed = turkish ? "Merhaba!" : "Hi there!"
-        guard !name.isEmpty else { return unnamed }
+        let breaking = CharacterSet.controlCharacters.union(.newlines)
+        let hasControl = name.unicodeScalars.contains { breaking.contains($0) }
+        guard !name.isEmpty, !hasControl else { return unnamed }
         let named = turkish ? "Merhaba! Ben \(name)." : "Hi! I'm \(name)."
         guard named.count <= SpeechLines.maxLength, canDraw(name) else { return unnamed }
         return named
@@ -47,8 +50,8 @@ public enum TourLines {
 
     private static func englishCheers(_ step: TourStep) -> [String] {
         switch step {
-        case .petMe: return ["Purr… Perfect!", "Ooh, you're good at this!", "Mmm, just like that!"]
-        case .liftMe: return ["Hup! There you go!", "Up we go! Nice!", "Look how tall I am!"]
+        case .petMe: return ["Purr… Perfect!", "Ooh, you're good at this!", "Aah, so cozy!"]
+        case .liftMe: return ["Whee! Up I go!", "Up we go! Nice!", "Look how tall I am!"]
         case .dropMe: return ["Oof! Nice landing!", "Boing! Safe and sound!", "Perfect touchdown!"]
         case .hello, .lookUp, .makeYourOwn: return []
         }

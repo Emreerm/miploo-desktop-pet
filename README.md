@@ -33,6 +33,12 @@ One image covers every action, so a single ChatGPT generation is enough (the fre
 
 Screen Pet is free and needs no API key or account. The app makes no network requests. Your photo only goes where you send it yourself, in your own ChatGPT chat; the app only ever sees the finished sprite sheet.
 
+## First launch
+
+The first time Screen Pet opens with no pets, a sample pet called **Boncuk**, a curly poodle, lands at the bottom of the screen and gives a short tour in its speech bubbles: it asks you to pet it, lift it and drop it, then points at the paw in the menu bar, where a small card explains the three steps to make your own pet, with *Copy Prompt* and *Import…* buttons. If you do nothing, each step moves on by itself after at most 20 seconds and the card closes after two minutes; *Done* on the card or *Skip Tour* at the top of the paw menu ends the tour at once. With *Speech Bubbles* off, *Show Tour* opens only the card. The tour starts by itself only once, and only with an empty library; *Show Tour* in the paw menu runs it again with the first pet on screen.
+
+Boncuk is an ordinary pet: rename or delete it in the import window and hide it from the paw menu, like any other. Once deleted it does not come back.
+
 ## Install
 
 Download `ScreenPet.zip` from the [latest release](https://github.com/Emreerm/screen-pet-skill/releases/latest), unzip it and move **ScreenPet.app** to `/Applications`. Release builds are signed with a Developer ID and notarized by Apple. If no release is listed yet, [build from source](#building-from-source).
@@ -49,6 +55,7 @@ Screen Pet has no Dock icon. Everything lives in the paw menu:
 | Pets | With two or more pets (or a pet you hid), one item per pet: click a name to hide or show that pet. A check mark means the pet is not hidden on its own; while *Hide All Pets* is on, no pet is on screen, whatever the check marks show |
 | Hide Pet / Show Pet | Hides the pet without quitting. With two or more pets it reads *Hide All Pets* / *Show All Pets* |
 | Launch at Login | Starts Screen Pet when you log in |
+| Show Tour | Runs the [first-launch tour](#first-launch) again. While it runs, *Skip Tour* at the top of the menu ends it |
 
 The interface is in English and Turkish. It follows your system language until you pick one under *Language / Dil*; the ChatGPT prompts stay in English.
 
@@ -94,6 +101,8 @@ Now and then a pet says a short line in its own voice, in a pixel speech bubble 
 - and, while it stands or sits, once every few minutes on its own.
 
 Bubbles stay rare: a pet waits at least 20 seconds between lines, never says the same line twice in a row, and only one pet talks at a time. Petting, picking up and landing are the exception: the pet always answers your touch, even seconds after its last line, replacing its own bubble at once and taking the word from any other pet that is talking. The welcome when you come back and the greetings between pets also skip the 20-second wait, but they never cut into another bubble: they wait up to two seconds for it to close, and are left out after that. The text types itself out, stays a few seconds (never more than five) and the bubble closes. Bubbles never catch clicks, so you can click whatever is under them. A hidden pet doesn't talk, and a bubble closes when its pet is hidden or removed. Turn bubbles off with *Speech Bubbles* in the paw menu; with them off no bubble window is made and nothing is drawn, and each pet only checks the switch as it moves.
+
+The tour's bubble (see [First launch](#first-launch)) is the exception to these rules: it stays up until the tour moves on (no five-second limit, no 20-second wait) and does not keep other pets from talking.
 
 ## Several pets
 
@@ -190,6 +199,8 @@ scripts/build-app.sh          # universal dist/ScreenPet.app, ad-hoc signed
 open dist/ScreenPet.app
 ```
 
+The sample pet is `Sources/ScreenPet/Resources/sample-pet.webp`, made from `Tests/ScreenPetCoreTests/Fixtures/sample-grid8.png` by `scripts/derive-sample-pet.sh` (needs `cwebp`); the app imports it on first launch like any one-image sheet.
+
 `scripts/build-app.sh` builds for arm64 and x86_64, assembles the app bundle, generates the icon from `assets/app-logo.png` and signs the result. Set `VERSION` to change the version (default `0.1.0`) and `SIGN_IDENTITY` to sign with a real identity and the hardened runtime.
 
 ## Releasing
@@ -216,5 +227,7 @@ The script signs, notarizes and staples the app, then creates the GitHub release
 License: TBD by the project owner.
 
 ### Credits
+
+The sample pet Boncuk is the project owner's own image.
 
 The speech bubble text uses [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), Copyright 2021 The Pixelify Sans Project Authors, licensed under the SIL Open Font License 1.1 (see `Sources/ScreenPet/Resources/OFL.txt`). The font is bundled with the app and loaded for Screen Pet only; it is not installed on your Mac.

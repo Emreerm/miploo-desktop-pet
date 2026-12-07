@@ -19,6 +19,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         case action(PetAction, fullRequested: Bool)
     }
 
+    /// The first-run tour as the menu sees it: whether one runs (asked when the menu opens), Show and Skip.
+    struct TourHooks {
+        let isRunning: () -> Bool
+        let show: () -> Void
+        let skip: () -> Void
+    }
+
     /// What one pet item does when chosen.
     private struct PetToggle {
         let id: String
@@ -33,6 +40,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     /// Increments on every copy so an older feedback timer does not restore the icon early.
     private var feedbackGeneration = 0
+    /// Set once the tour exists; without it the menu has no tour items.
+    var tourHooks: TourHooks?
 
     init(library: PetLibrary, onImport: @escaping () -> Void) {
         self.library = library
@@ -63,6 +72,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             libraryUnreadable = true
         }
         let defaultStore = pets.first.map { library.store(for: $0.id) }
+        let tourRunning = tourHooks?.isRunning() ?? false
+        if tourRunning {
+            menu.addItem(item(L10n.string(.skipTour), symbol: "forward.end", action: #selector(skipTour)))
+            menu.addItem(.separator())
+        }
         menu.addItem(item(.importSpriteSheet, symbol: "square.and.arrow.down", action: #selector(importSheet)))
         menu.addItem(.separator())
         menu.addItem(submenuItem(.copyPrompt, symbol: "doc.on.clipboard", submenu: promptMenu(store: defaultStore)))
@@ -82,6 +96,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(launchAtLoginItem())
+        if tourHooks != nil {
+            // Always listed; while a tour runs, Skip Tour at the top ends it instead.
+            let showTour = item(L10n.string(.showTour), symbol: "sparkles", action: #selector(showTour))
+            showTour.isEnabled = !tourRunning
+            menu.addItem(showTour)
+        }
         menu.addItem(.separator())
         let quit = item(.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
@@ -198,16 +218,40 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let prompt: String
         switch request {
         case .grid:
-            prompt = Prompts.grid
+            copyGridPrompt()
+            return
         case let .action(action, fullRequested):
             let store = (try? library.defaultPet(createIfNone: false)).flatMap { $0 }.map { library.store(for: $0.id) }
             prompt = Prompts.menuPrompt(for: action, hasImportedActions: !importedActions(in: store).isEmpty,
                                         fullRequested: fullRequested || NSEvent.modifierFlags.contains(.option))
         }
+        copy(prompt)
+    }
+
+    /// What All Actions (One Image) copies, with the same feedback; also the tour card's Copy Prompt.
+    func copyGridPrompt() {
+        copy(Prompts.grid)
+    }
+
+    private func copy(_ prompt: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(prompt, forType: .string)
         showCopiedFeedback()
+    }
+
+    /// The paw's frame on screen, for the tour card; nil while the status item is not shown.
+    var buttonScreenFrame: NSRect? {
+        guard let button = statusItem.button, let window = button.window else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
+    }
+
+    @objc private func showTour() {
+        tourHooks?.show()
+    }
+
+    @objc private func skipTour() {
+        tourHooks?.skip()
     }
 
     @objc private func chooseSize(_ sender: NSMenuItem) {
@@ -269,7 +313,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func item(_ key: L10n.Key, symbol: String? = nil, action: Selector, keyEquivalent: String = "") -> NSMenuItem {
-        let menuItem = NSMenuItem(title: text(key), action: action, keyEquivalent: keyEquivalent)
+        item(text(key), symbol: symbol, action: action, keyEquivalent: keyEquivalent)
+    }
+
+    private func item(_ title: String, symbol: String? = nil, action: Selector,
+                      keyEquivalent: String = "") -> NSMenuItem {
+        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
         menuItem.target = self
         menuItem.image = symbol.flatMap { Self.symbol($0, label: nil) }
         return menuItem

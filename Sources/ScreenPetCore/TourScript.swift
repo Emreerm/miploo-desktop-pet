@@ -18,15 +18,15 @@ public enum TourStep: Int, CaseIterable, Sendable {
 ///   Only the three action steps react to events; `.lookUp` and `.makeYourOwn` ignore them.
 /// - `.landed` during `.liftMe` goes to `.lookUp` without a cheer (the lift itself was not seen).
 /// - A step that ends by its limit carries the overshoot into the next stage, so ticks never add up past the
-///   limits.
+///   limits; so does an action on the tick its step's limit passed. One tick counts at most `maxTick`: after the Mac sleeps (not "away") the tour resumes, not ends.
 /// - Ending conditions (skip, guide gone, bubbles off, the card closed) apply even while the user is away.
 /// - Nothing is emitted while the user is away, the first call included: the tour starts on return.
 /// - Returning from away re-shows the current step; returning during a cheer pause ends the pause at once.
 /// - `.makeYourOwn` ends when the card was seen open and is now closed; a card that never opened waits out
-///   the limit. Its limit closes the card if it is open.
+///   the limit. Every ending after `openCard` was sent sends `closeCard` (harmless when already closed).
 /// - Started with bubbles off, the script only opens the card: guide presence and the bubbles setting are not
 ///   watched, and it ends on skip, on the card closing after it was seen open, or after the `.makeYourOwn`
-///   limit.
+///   limit, each with `closeCard`.
 public struct TourScript: Equatable, Sendable {
     public enum Command: Equatable, Sendable {
         case show(TourStep)            // put this step's sticky bubble on the guide pet (replaces any tour bubble)
@@ -60,6 +60,8 @@ public struct TourScript: Equatable, Sendable {
         .hello: 3, .petMe: 20, .liftMe: 20, .dropMe: 20, .lookUp: 2, .makeYourOwn: 120,
     ]
     public static let cheerPause: TimeInterval = 1.5
+    /// Most time one tick may count: a Mac asleep is not "away", and its long gap must not run the tour out.
+    public static let maxTick: TimeInterval = 1
     /// Slack for comparing summed tick times with a limit.
     private static let epsilon: TimeInterval = 1e-9
 
@@ -88,6 +90,8 @@ public struct TourScript: Equatable, Sendable {
     /// Events seen during `.hello` or a cheer pause, for the next step.
     private var pending: [SpeechEvent] = []
     private var cardSeenOpen = false
+    /// `openCard` was sent: every ending sends `closeCard`, since the app's open flag may lag.
+    private var cardOpened = false
 
     public init(start: TimeInterval, bubblesEnabled: Bool) {
         self.lastNow = start
@@ -103,7 +107,7 @@ public struct TourScript: Equatable, Sendable {
         if input.cardIsOpen, step == .makeYourOwn, stage != .notStarted { cardSeenOpen = true }
         if shouldEnd(input) { return finish(cardIsOpen: input.cardIsOpen) }
 
-        let delta = max(0, now - lastNow)
+        let delta = min(max(0, now - lastNow), Self.maxTick)
         lastNow = now
         if input.isUserAway {
             wasAway = true
@@ -113,7 +117,7 @@ public struct TourScript: Equatable, Sendable {
         var commands: [Command] = []
         if stage == .notStarted {
             stage = bubblesAtStart ? .asking(.hello) : .cardOnly
-            if !bubblesAtStart { commands.append(.openCard) }
+            if !bubblesAtStart { openCard(&commands) }
         }
         let returned = wasAway
         wasAway = false
@@ -140,8 +144,7 @@ public struct TourScript: Equatable, Sendable {
         apply(events, commands: &commands)
         while let limit = currentLimit, elapsed + Self.epsilon >= limit {
             if stage == .asking(.makeYourOwn) || stage == .cardOnly {
-                // A card opened this very tick counts as open: it must not outlive the tour.
-                return commands + finish(cardIsOpen: cardIsOpen || commands.contains(.openCard))
+                return commands + finish(cardIsOpen: cardIsOpen)
             }
             expire(carry: elapsed - limit, commands: &commands)
         }
@@ -161,13 +164,19 @@ public struct TourScript: Equatable, Sendable {
         }
     }
 
+    /// Time counted past the current stage's limit: an action on the very tick the limit passed still keeps
+    /// the schedule.
+    private var overshoot: TimeInterval {
+        max(0, elapsed - (currentLimit ?? elapsed))
+    }
+
     /// The current stage's limit passed: moves on, keeping `carry` of the time past the limit.
     private mutating func expire(carry: TimeInterval, commands: inout [Command]) {
         switch stage {
         case .asking(.liftMe): begin(.lookUp, carry: carry)   // never lifted: nothing to drop
         case .asking(.lookUp):
             begin(.makeYourOwn, carry: carry)
-            commands.append(.openCard)
+            openCard(&commands)
         case .asking(let asked):
             let next = TourStep(rawValue: asked.rawValue + 1) ?? .makeYourOwn
             if asked == .hello {
@@ -205,11 +214,11 @@ public struct TourScript: Equatable, Sendable {
             case (.asking(.hello), _), (.cheering, _):
                 pending.append(event)
             case (.asking(.petMe), .pickedUp):
-                begin(.dropMe, carry: 0)              // in the air already: skip the lift
+                begin(.dropMe, carry: overshoot)      // in the air already: skip the lift
             case (.asking(.petMe), .petted), (.asking(.liftMe), .pickedUp), (.asking(.dropMe), .landed):
                 cheer(commands: &commands)
             case (.asking(.liftMe), .landed):
-                begin(.lookUp, carry: 0)
+                begin(.lookUp, carry: overshoot)
             default:
                 break
             }
@@ -218,16 +227,23 @@ public struct TourScript: Equatable, Sendable {
 
     private mutating func cheer(commands: inout [Command]) {
         guard case .asking(let done) = stage else { return }
+        let carry = overshoot
         stage = .cheering(done)
-        elapsed = 0
+        elapsed = carry
         shown = nil
         commands.append(.cheer(done))
     }
 
+    private mutating func openCard(_ commands: inout [Command]) {
+        cardOpened = true
+        commands.append(.openCard)
+    }
+
+    /// Ends the tour; closes the card when it was opened or is seen open.
     private mutating func finish(cardIsOpen: Bool) -> [Command] {
         stage = .finished
         step = nil
-        return cardIsOpen ? [.closeCard, .finished] : [.finished]
+        return cardIsOpen || cardOpened ? [.closeCard, .finished] : [.finished]
     }
 
     /// One tick's tour events in the order they are read; others are dropped. A pick-up in the same tick

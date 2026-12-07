@@ -39,7 +39,7 @@ BINARIES=("screenpet-cli" "ScreenPet")
 
 [[ -f "$ICON_SOURCE" ]] || die "missing icon source $ICON_SOURCE"
 [[ -f "$PLIST_TEMPLATE" ]] || die "missing Info.plist template $PLIST_TEMPLATE"
-for resource in bubble.png PixelifySans.ttf OFL.txt; do
+for resource in bubble.png PixelifySans.ttf OFL.txt sample-pet.webp; do
     [[ -f "$RESOURCES_SOURCE/$resource" ]] || die "missing app resource $RESOURCES_SOURCE/$resource"
 done
 
@@ -62,7 +62,7 @@ sed "s/__VERSION__/$VERSION/g" "$PLIST_TEMPLATE" > "$CONTENTS/Info.plist"
 plutil -lint "$CONTENTS/Info.plist" >/dev/null || die "generated Info.plist is invalid"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 
-echo "==> Copying app resources (speech bubble, font and its license)"
+echo "==> Copying app resources (speech bubble, font and its license, sample pet)"
 # Flat in Contents/Resources/, where AppResources looks first.
 cp -R "$RESOURCES_SOURCE"/* "$CONTENTS/Resources/"
 

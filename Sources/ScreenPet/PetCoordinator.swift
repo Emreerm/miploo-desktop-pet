@@ -14,9 +14,12 @@ import ScreenPetCore
 /// A pet shown again comes back where it was this session; a pet not seen yet takes a spawn position.
 /// A library that cannot be read shows no pets until a later notification.
 ///
-/// After every tick of the shared ticker (so never while no pet is shown) the coordinator samples the user's
+/// After every tick of the shared ticker (so never while no pet is shown, unless the tour keeps it running) the
+/// coordinator samples the user's
 /// presence and the hour at most once a second (`PresenceMonitor`), pushes them into every controller, has one
-/// pet welcome the user back, and runs the encounters between pets (`PetCoordinator+Encounters.swift`).
+/// pet welcome the user back, and runs the encounters between pets (`PetCoordinator+Encounters.swift`). Then it
+/// steps the first-run tour, which it also steps after every reload, so a guide hidden or removed ends the tour
+/// even when no pet is left ticking. While the tour holds its guide, the guide neither welcomes nor greets.
 @MainActor
 final class PetCoordinator {
     private let library: PetLibrary
@@ -49,6 +52,12 @@ final class PetCoordinator {
     /// Where each stopped pet was, so hiding and showing it again does not move it.
     private var lastX: [String: Double] = [:]
     private var reloadScheduled = false
+    /// The last reload could not read the library (its pets were stopped until a later notification).
+    private(set) var libraryIsUnreadable = false
+    /// The first-run tour, stepped after every tick and every reload.
+    weak var tour: TourController?
+    /// The pet the tour holds as its guide.
+    var tourGuide: String? { tour?.guideID }
 
     init(library: PetLibrary, demo: PetDemo, presenceDemo: PresenceDemo = PresenceDemo(), demoMeet: Bool = false) {
         self.library = library
@@ -82,11 +91,14 @@ final class PetCoordinator {
 
     func reload() {
         guard isRunning else { return }
+        defer { tour?.pump() }
         appliedHidden = settings.isHidden
         let records: [PetRecord]
         do {
             records = try library.pets()
+            libraryIsUnreadable = false
         } catch {
+            libraryIsUnreadable = true
             logger.error("Could not read the pet library: \(String(describing: error), privacy: .public)")
             stopControllers { _ in true }
             return
@@ -130,6 +142,17 @@ final class PetCoordinator {
         }
     }
 
+    /// Keeps the shared ticker running for `owner` (the tour while no pet may be ticking), so `afterTick` and
+    /// with it the tour's pump run on the pets' one timer. `owner` has nothing of its own to step.
+    func keepTicking(for owner: AnyObject) {
+        guard isRunning else { return }
+        ticker.add(owner) {}
+    }
+
+    func stopTicking(for owner: AnyObject) {
+        ticker.remove(owner)
+    }
+
     // MARK: - Presence
 
     /// Once per tick, after every pet stepped.
@@ -138,6 +161,7 @@ final class PetCoordinator {
         samplePresence(now: now, force: false)
         sayPendingWelcome(now: now)
         stepEncounters(now: now)
+        tour?.pump()
     }
 
     /// Samples at most once a second (or now, when `force`) and pushes the reading into every controller.
@@ -160,7 +184,7 @@ final class PetCoordinator {
     private func welcomer() -> String? {
         let pointer = NSEvent.mouseLocation
         let candidates = shownOrder.compactMap { id in controllers[id].map { (id, $0) } }
-            .filter { $0.1.window.isVisible }
+            .filter { $0.1.window.isVisible && $0.0 != tourGuide }
         // `min` keeps the first of equal elements, so a tie goes to library order.
         let nearest = candidates.min { lhs, rhs in
             Self.distance(from: pointer, to: lhs.1.window.frame) < Self.distance(from: pointer, to: rhs.1.window.frame)

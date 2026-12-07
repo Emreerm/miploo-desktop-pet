@@ -2,7 +2,8 @@ import Foundation
 
 /// One 30 Hz timer shared by every shown pet: each tick steps all pets that are ticking, so five pets cost one
 /// wake-up per frame instead of five. The timer exists only while at least one pet is ticking; with every pet
-/// hidden or without walk there is no timer at all.
+/// hidden or without walk there is no timer at all, except while the first-run tour keeps it (see
+/// `PetCoordinator.keepTicking`).
 @MainActor
 final class PetTicker {
     static let interval: TimeInterval = 1.0 / 30.0

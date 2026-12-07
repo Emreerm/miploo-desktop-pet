@@ -15,8 +15,9 @@ struct EncounterBook {
     var bubbles: [String: SpeechSession] = [:]
 }
 
-/// Encounters: after every tick, two free pets whose visible areas came close greet each other. The rules
-/// (`EncounterRules`) and the order of the greeting (`EncounterSession`) live in the core; this extension only
+/// Encounters: after every tick, two free pets whose visible areas came close greet each other; the first-run
+/// tour's guide never does. The rules (`EncounterRules`) and the order of the greeting (`EncounterSession`) live
+/// in the core; this extension only
 /// feeds them what the controllers show and carries out the session's commands on the controllers' engines.
 /// One session runs at a time. It is created and first stepped on the tick its pair was found, from the same
 /// engine state, so both `beginEncounter` calls see what the candidates saw.
@@ -47,8 +48,11 @@ extension PetCoordinator {
     /// the user is not holding it.
     private func encounterCandidates() -> [EncounterCandidate] {
         guard let floor = PetController.primaryScreen?.frame else { return [] }
+        let guide = tourGuide
         return controllers.compactMap { id, controller in
-            guard let engine = controller.engine, let span = encounterSpan(of: controller, floor: floor) else {
+            // The tour's guide is busy guiding: never a candidate.
+            guard id != guide, let engine = controller.engine,
+                  let span = encounterSpan(of: controller, floor: floor) else {
                 return nil
             }
             let isFree = engine.canEncounter && !controller.isDragging && !controller.isPressed
@@ -75,7 +79,9 @@ extension PetCoordinator {
         }
         let phase = engine.snapshot.encounter
         let isShown = controller.pet != nil && controller.window.isVisible && !settings.isHidden
+        // A pet that became the tour's guide mid-greeting leaves it.
         let isPresent = isShown && phase != nil && !controller.isDragging && !presence.current.isAway
+            && id != tourGuide
         let isSpeaking = encounters.bubbles[id].map { controller.speech?.session == $0 } ?? false
         // The pet's own bubble blocks it too: a greeting is never said over it, so it would be lost.
         let othersHold = controllers.values.contains { $0 !== controller && speechFloor.arbiter.holds($0.label, now: now) }

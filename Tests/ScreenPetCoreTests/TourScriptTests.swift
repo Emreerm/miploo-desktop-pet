@@ -1,6 +1,35 @@
 import XCTest
 @testable import ScreenPetCore
 
+/// Feeds a script as the app's ticker would: one tick per `maxTick` up to the asked time, the asked input's
+/// events and skip only on the last tick.
+private struct Driver {
+    var script: TourScript
+    private var now: TimeInterval
+
+    init(start: TimeInterval, bubblesEnabled: Bool) {
+        script = TourScript(start: start, bubblesEnabled: bubblesEnabled)
+        now = start
+    }
+
+    var step: TourStep? { script.step }
+    var isFinished: Bool { script.isFinished }
+
+    /// Every command from the ticks up to and including `time`.
+    mutating func step(now time: TimeInterval, input: TourScript.Input) -> [TourScript.Command] {
+        var quiet = input
+        quiet.events = []
+        quiet.skipRequested = false
+        var commands: [TourScript.Command] = []
+        while time - now > TourScript.maxTick {
+            now += TourScript.maxTick
+            commands += script.step(now: now, input: quiet)
+        }
+        now = time
+        return commands + script.step(now: time, input: input)
+    }
+}
+
 final class TourScriptTests: XCTestCase {
     private func input(_ events: Set<SpeechEvent> = [], guide: Bool = true, bubbles: Bool = true,
                        away: Bool = false, card: Bool = false, skip: Bool = false) -> TourScript.Input {
@@ -9,15 +38,15 @@ final class TourScriptTests: XCTestCase {
     }
 
     /// A script started at 0 that has just shown `.petMe` (at 3 s).
-    private func atPetMe() -> TourScript {
-        var script = TourScript(start: 0, bubblesEnabled: true)
+    private func atPetMe() -> Driver {
+        var script = Driver(start: 0, bubblesEnabled: true)
         XCTAssertEqual(script.step(now: 0, input: input()), [.show(.hello)])
         XCTAssertEqual(script.step(now: 3, input: input()), [.show(.petMe)])
         return script
     }
 
     /// A script that has just shown `.liftMe` (at 6.5 s, after petting at 5 s).
-    private func atLiftMe() -> TourScript {
+    private func atLiftMe() -> Driver {
         var script = atPetMe()
         XCTAssertEqual(script.step(now: 5, input: input([.petted])), [.cheer(.petMe)])
         XCTAssertEqual(script.step(now: 6.5, input: input()), [.show(.liftMe)])
@@ -31,7 +60,7 @@ final class TourScriptTests: XCTestCase {
     }
 
     func testFirstCallShowsHelloAndHelloEndsAfterItsLimit() {
-        var script = TourScript(start: 10, bubblesEnabled: true)
+        var script = Driver(start: 10, bubblesEnabled: true)
         XCTAssertEqual(script.step, .hello)
         XCTAssertEqual(script.step(now: 10, input: input()), [.show(.hello)])
         XCTAssertEqual(script.step(now: 12.9, input: input()), [])
@@ -51,7 +80,7 @@ final class TourScriptTests: XCTestCase {
         XCTAssertEqual(script.step(now: 14, input: input(card: true)), [])
         XCTAssertEqual(script.step(now: 30, input: input(card: true)), [])
         XCTAssertFalse(script.isFinished)
-        XCTAssertEqual(script.step(now: 31, input: input()), [.finished])
+        XCTAssertEqual(script.step(now: 31, input: input()), [.closeCard, .finished])
         XCTAssertTrue(script.isFinished)
         XCTAssertNil(script.step)
         XCTAssertEqual(script.step(now: 32, input: input()), [])
@@ -109,7 +138,7 @@ final class TourScriptTests: XCTestCase {
     }
 
     func testPettingDuringHelloCompletesPetMe() {
-        var script = TourScript(start: 0, bubblesEnabled: true)
+        var script = Driver(start: 0, bubblesEnabled: true)
         XCTAssertEqual(script.step(now: 0, input: input()), [.show(.hello)])
         XCTAssertEqual(script.step(now: 1, input: input([.petted])), [])
         XCTAssertEqual(script.step(now: 3, input: input()), [.cheer(.petMe)])
@@ -138,7 +167,8 @@ final class TourScriptTests: XCTestCase {
         XCTAssertEqual(script.step(now: 26.5, input: input()), [.show(.lookUp)])
         XCTAssertEqual(script.step(now: 28.5, input: input()), [.openCard, .show(.makeYourOwn)])
         XCTAssertEqual(script.step(now: 100, input: input()), [], "a card that never opened has not closed")
-        XCTAssertEqual(script.step(now: 148.5, input: input()), [.finished])
+        XCTAssertEqual(script.step(now: 148.5, input: input()), [.closeCard, .finished],
+                       "the app's open flag may lag: the card that was sent open is closed")
     }
 
     func testAwayStopsTheClockAndReturnShowsTheStepAgain() {
@@ -164,12 +194,25 @@ final class TourScriptTests: XCTestCase {
         var script = atLiftMe()
         XCTAssertEqual(script.step(now: 26.5, input: input()), [.show(.lookUp)])
         XCTAssertEqual(script.step(now: 27, input: input(away: true)), [])
+        XCTAssertEqual(script.step(now: 49, input: input(away: true)), [])
         XCTAssertEqual(script.step(now: 50, input: input()), [.show(.lookUp)])
         XCTAssertEqual(script.step(now: 51.9, input: input()), [], "away time is not counted")
         XCTAssertEqual(script.step(now: 52, input: input()), [.openCard, .show(.makeYourOwn)])
         XCTAssertEqual(script.step(now: 53, input: input(away: true, card: true)), [])
+        XCTAssertEqual(script.step(now: 499, input: input(away: true, card: true)), [])
         XCTAssertEqual(script.step(now: 500, input: input(card: true)), [.show(.makeYourOwn)])
-        XCTAssertEqual(script.step(now: 501, input: input()), [.finished])
+        XCTAssertEqual(script.step(now: 501, input: input()), [.closeCard, .finished])
+    }
+
+    func testALongGapCountsOneTickOnly() {
+        var script = TourScript(start: 0, bubblesEnabled: true)
+        XCTAssertEqual(script.step(now: 0, input: input()), [.show(.hello)])
+        XCTAssertEqual(script.step(now: 3, input: input()), [], "a 3 s gap counts as one tick")
+        XCTAssertEqual(script.step(now: 4, input: input()), [])
+        XCTAssertEqual(script.step(now: 5, input: input()), [.show(.petMe)])
+        XCTAssertEqual(script.step(now: 5 + 8 * 3600, input: input()), [], "the Mac slept for 8 hours")
+        XCTAssertEqual(script.step, .petMe)
+        XCTAssertFalse(script.isFinished)
     }
 
     func testSkipFinishes() {
@@ -197,88 +240,149 @@ final class TourScriptTests: XCTestCase {
     }
 
     func testEndingOnTheFirstCall() {
-        var script = TourScript(start: 0, bubblesEnabled: true)
+        var script = Driver(start: 0, bubblesEnabled: true)
         XCTAssertEqual(script.step(now: 0, input: input(guide: false)), [.finished])
         XCTAssertTrue(script.isFinished)
     }
 
     func testStartedWithBubblesOffOpensOnlyTheCard() {
-        var script = TourScript(start: 0, bubblesEnabled: false)
+        var script = Driver(start: 0, bubblesEnabled: false)
         XCTAssertEqual(script.step(now: 0, input: input(guide: false, bubbles: false)), [.openCard])
         XCTAssertEqual(script.step(now: 1, input: input(guide: false, bubbles: false, card: true)), [])
         XCTAssertEqual(script.step(now: 50, input: input(guide: false, bubbles: false, card: true)), [])
-        XCTAssertEqual(script.step(now: 51, input: input(guide: false, bubbles: false)), [.finished])
+        XCTAssertEqual(script.step(now: 51, input: input(guide: false, bubbles: false)),
+                       [.closeCard, .finished])
         XCTAssertEqual(script.step(now: 52, input: input()), [])
     }
 
     func testCardOnlyTimesOut() {
-        var script = TourScript(start: 0, bubblesEnabled: false)
+        var script = Driver(start: 0, bubblesEnabled: false)
         XCTAssertEqual(script.step(now: 0, input: input(bubbles: false)), [.openCard])
         XCTAssertEqual(script.step(now: 119.9, input: input(bubbles: false, card: true)), [])
         XCTAssertEqual(script.step(now: 120, input: input(bubbles: false, card: true)), [.closeCard, .finished])
     }
 
     func testCardOnlySkip() {
-        var script = TourScript(start: 0, bubblesEnabled: false)
+        var script = Driver(start: 0, bubblesEnabled: false)
         XCTAssertEqual(script.step(now: 0, input: input(bubbles: false)), [.openCard])
         XCTAssertEqual(script.step(now: 1, input: input(bubbles: false, card: true, skip: true)),
                        [.closeCard, .finished])
     }
 
-    // MARK: - Random inputs
+    // MARK: - Simulation
 
-    /// Whatever the input, the tour is over once the time not spent away reaches the sum of the limits plus
-    /// three cheer pauses; `finished` comes exactly once and nothing follows it.
+    /// The longest tour: every limit and three cheer pauses.
+    private static let bound = TourScript.limits.values.reduce(0, +) + 3 * TourScript.cheerPause
+
+    func testBound() {
+        XCTAssertEqual(Self.bound, 189.5)
+    }
+
+    func testAnIdleUserFinishesAfterEveryLimitButDrop() {
+        for hertz in [30.0, 4.0] {
+            let dt = 1 / hertz
+            let (commands, end) = run(dt: dt, actLate: false)
+            XCTAssertEqual(commands, [.show(.hello), .show(.petMe), .show(.liftMe), .show(.lookUp), .openCard,
+                                      .show(.makeYourOwn), .closeCard, .finished], "\(hertz) Hz")
+            XCTAssertGreaterThanOrEqual(end, 165 - 1e-6, "\(hertz) Hz")
+            XCTAssertLessThan(end, 165 + dt + 1e-6, "\(hertz) Hz")
+        }
+    }
+
+    func testTheLatestUserFinishesAtTheBound() {
+        for hertz in [30.0, 4.0] {
+            let dt = 1 / hertz
+            let (commands, end) = run(dt: dt, actLate: true)
+            XCTAssertEqual(commands, [.show(.hello), .show(.petMe), .cheer(.petMe), .show(.liftMe), .cheer(.liftMe),
+                                      .show(.dropMe), .cheer(.dropMe), .show(.lookUp), .openCard,
+                                      .show(.makeYourOwn), .closeCard, .finished], "\(hertz) Hz")
+            XCTAssertGreaterThanOrEqual(end, Self.bound - 1e-6, "\(hertz) Hz")
+            XCTAssertLessThan(end, Self.bound + dt + 1e-6, "\(hertz) Hz")
+        }
+    }
+
+    /// One user, never away, with a truthful card (it opens on the tick after `openCard`, the user never
+    /// closes it): idle, or acting on the very tick each action step would time out. Returns every command and
+    /// when the tour finished.
+    private func run(dt: TimeInterval, actLate: Bool) -> (commands: [TourScript.Command], end: TimeInterval) {
+        let asks: [TourStep: SpeechEvent] = [.petMe: .petted, .liftMe: .pickedUp, .dropMe: .landed]
+        var script = TourScript(start: 0, bubblesEnabled: true)
+        var all: [TourScript.Command] = []
+        var card = false
+        var opening = false
+        var asked: TourStep?
+        for tick in 0..<Int(300 / dt) {
+            let now = Double(tick) * dt
+            if opening { (card, opening) = (true, false) }
+            var events = Set<SpeechEvent>()
+            if actLate, let step = asked, let event = asks[step] {
+                var probe = script
+                _ = probe.step(now: now, input: input(card: card))
+                if probe.step != step { (events, asked) = ([event], nil) }
+            }
+            let commands = script.step(now: now, input: input(events, card: card))
+            all += commands
+            for case .show(let shown) in commands { asked = shown }
+            if commands.contains(.openCard) { opening = true }
+            if commands.contains(.closeCard) { card = false }
+            if script.isFinished { return (all, now) }
+        }
+        return (all, .infinity)
+    }
+
+    /// Whatever the input, the tour is over once the time not spent away reaches the bound; `finished` comes
+    /// exactly once, last, and nothing follows it.
     func testRandomInputsAlwaysEndInTime() {
-        let bound = TourScript.limits.values.reduce(0, +) + 3 * TourScript.cheerPause
         for hertz in [30.0, 4.0] {
             for seed in 0..<200 {
-                simulate(seed: UInt64(seed), dt: 1 / hertz, bound: bound)
+                simulate(seed: UInt64(seed), dt: 1 / hertz)
             }
         }
     }
 
-    private func simulate(seed: UInt64, dt: TimeInterval, bound: TimeInterval) {
+    /// A user with the seed's own rates per second, each possibly 0: tour events, closing the card, leaving
+    /// and ending the tour (skip, guide gone, bubbles off). The card opens on the tick after `openCard`.
+    private func simulate(seed: UInt64, dt: TimeInterval) {
         var rng = SplitMix64(seed: seed)
-        let start = Double(seed)
-        var script = TourScript(start: start, bubblesEnabled: Double.random(in: 0..<1, using: &rng) < 0.8)
-        var now = start
-        var active: TimeInterval = 0
-        var wasAway = false
-        var away = false
-        var card = false
-        var finishedCount = 0
-        for tick in 0..<Int((bound * 4) / dt) {
-            if tick > 0 { now += dt }
-            if chance(&rng, perSecond: 0.05, dt: dt) { away.toggle() }
-            if chance(&rng, perSecond: 0.05, dt: dt) { card.toggle() }
+        func pick(_ rates: [Double]) -> Double { rates[Int.random(in: 0..<rates.count, using: &rng)] }
+        let eventRate = pick([0, 0, 0.02, 0.2, 1])
+        let closeRate = pick([0, 0.01, 0.1])
+        let awayRate = pick([0, 0, 0.05])
+        let endRate = pick([0, 0, 0.002])
+        var script = TourScript(start: Double(seed), bubblesEnabled: pick([0, 1, 1, 1]) == 1)
+        var (active, away, wasAway, card, opening, finishedCount) = (0.0, false, false, false, false, 0)
+        for tick in 0..<Int(Self.bound * 4 / dt) {
+            if tick > 0, chance(&rng, perSecond: awayRate, dt: dt) { away.toggle() }
+            if opening {
+                (card, opening) = (true, false)
+            } else if card, chance(&rng, perSecond: closeRate, dt: dt) {
+                card = false
+            }
             if tick > 0, !away, !wasAway { active += dt }
             wasAway = away
-            let commands = script.step(now: now, input: randomInput(&rng, dt: dt, away: away, card: card))
+            var events = Set<SpeechEvent>()
+            for event in [SpeechEvent.petted, .pickedUp, .landed, .ambient]
+            where chance(&rng, perSecond: eventRate, dt: dt) {
+                events.insert(event)
+            }
+            let ending = { (rng: inout SplitMix64) in self.chance(&rng, perSecond: endRate, dt: dt) }
+            let tickInput = input(events, guide: !ending(&rng), bubbles: !ending(&rng), away: away, card: card,
+                                  skip: ending(&rng))
+            let commands = script.step(now: Double(seed) + Double(tick) * dt, input: tickInput)
+            if commands.contains(.openCard) { opening = true }
+            if commands.contains(.closeCard) { card = false }
             if finishedCount > 0 { XCTAssertEqual(commands, [], "seed \(seed): after finished") }
             finishedCount += commands.filter { $0 == .finished }.count
             if commands.contains(.finished) {
                 XCTAssertEqual(commands.last, .finished, "seed \(seed)")
-                XCTAssertTrue(script.isFinished)
                 XCTAssertNil(script.step)
             }
-            if active >= bound {
+            if active >= Self.bound - 1e-9 {
                 XCTAssertTrue(script.isFinished, "seed \(seed) at \(1 / dt) Hz: still running at \(active) s")
                 break
             }
         }
         XCTAssertEqual(finishedCount, 1, "seed \(seed) at \(1 / dt) Hz")
-    }
-
-    private func randomInput(_ rng: inout SplitMix64, dt: TimeInterval, away: Bool, card: Bool) -> TourScript.Input {
-        var events = Set<SpeechEvent>()
-        for event in [SpeechEvent.petted, .pickedUp, .landed, .ambient]
-        where chance(&rng, perSecond: 0.05, dt: dt) {
-            events.insert(event)
-        }
-        return input(events, guide: !chance(&rng, perSecond: 0.001, dt: dt),
-                     bubbles: !chance(&rng, perSecond: 0.001, dt: dt), away: away, card: card,
-                     skip: chance(&rng, perSecond: 0.001, dt: dt))
     }
 
     /// True with the chance of something that happens `perSecond` times a second on average, per tick.

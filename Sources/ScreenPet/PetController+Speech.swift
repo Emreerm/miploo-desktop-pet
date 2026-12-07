@@ -18,9 +18,22 @@ struct ShownSpeech {
     var frame: NSRect?
 }
 
+/// A guide pet's part in the first-run tour. `line` is what its sticky bubble says (nil: no bubble); `events` are
+/// the pet's petted, picked-up and landed events since the tour last read them.
+struct TourSpeech {
+    var line: String?
+    var events: [SpeechEvent] = []
+}
+
 /// Speech bubbles: each tick turns what the pet is doing into events, asks the rules for a line, takes the
 /// shared floor and shows the line above the pet until its session ends. Nothing runs and no window exists
 /// while no bubble shows; the pet's own 30 Hz step drives the bubble.
+///
+/// While the pet guides the tour (`tour` set) it says nothing of its own: no ambient, sleep, wake, welcome or
+/// greeting line, and its touches feed the tour instead of the ordinary lines. Its one bubble is the tour's: it
+/// stays until the tour replaces or closes it, follows the pet through drags and falls, and sits outside the
+/// shared floor, so the other pets go on talking during the tour. It is closed while the user is away (the tour
+/// shows its step again on return) and while the pet is hidden or bubbles are off (which end the tour).
 extension PetController {
     /// Seconds after the first load before `--demo-speech` speaks.
     static let demoSpeechDelay: TimeInterval = 1
@@ -45,6 +58,10 @@ extension PetController {
         let events = observation.map { SpeechTriggers.events(from: lastSpeechObservation, to: $0) } ?? []
         // A hidden pet observes nothing, so coming back does not count as falling asleep or waking.
         lastSpeechObservation = isShown ? observation : nil
+        if tour != nil {
+            updateTourSpeech(events: events, isShown: isShown && isEnabled, now: now)
+            return
+        }
 
         // Ended first, so this tick's trigger (a drag's pickedUp line) can take its place.
         if let speech, !speech.session.survives(isEnabled: isEnabled, isPetShown: isShown, isDragging: isDragging)
@@ -94,7 +111,9 @@ extension PetController {
     /// no bubble showing and a free floor (these events never take the floor). `pool` replaces the event's own
     /// lines (the one line of the encounter's exchange). Returns the bubble's session, or nil when nothing was said.
     func say(_ event: SpeechEvent, pool: [String]? = nil, isFirstReturnToday: Bool = false) -> SpeechSession? {
-        guard settings.speechBubbles, pet != nil, window.isVisible, !settings.isHidden, !isDragging else { return nil }
+        guard tour == nil, settings.speechBubbles, pet != nil, window.isVisible, !settings.isHidden, !isDragging else {
+            return nil
+        }
         let now = CACurrentMediaTime()
         guard speak(event, now: now, pool: pool, isFirstReturnToday: isFirstReturnToday), let speech else {
             return nil
@@ -156,6 +175,54 @@ extension PetController {
         // `updateSpeech` shows it at the end of this tick.
         speech = ShownSpeech(session: session, text: text, window: BubbleWindow())
         return true
+    }
+
+    // MARK: - The tour
+
+    /// Makes this pet the tour's guide: an ordinary line in progress closes, and from now on the pet speaks only
+    /// for the tour.
+    func beginTour() {
+        guard tour == nil else { return }
+        endSpeech()
+        tour = TourSpeech()
+    }
+
+    /// Puts `line` in the sticky tour bubble, replacing the one showing; it pops in on the next tick.
+    func showTourLine(_ line: String) {
+        guard tour != nil else { return }
+        endSpeech()
+        tour?.line = line
+    }
+
+    /// Closes the tour bubble and gives the pet its ordinary speech back.
+    func endTour() {
+        guard tour != nil else { return }
+        tour = nil
+        endSpeech()
+    }
+
+    /// The guide's touches since the last call.
+    func takeTourEvents() -> Set<SpeechEvent> {
+        let events = Set(tour?.events ?? [])
+        tour?.events = []
+        return events
+    }
+
+    /// The tour's tick: keeps the touches and shows the sticky bubble while the pet is shown, bubbles are on and
+    /// the user is here. The bubble's session only animates the pop-in and typing; it never closes it.
+    private func updateTourSpeech(events: [SpeechEvent], isShown: Bool, now: CFTimeInterval) {
+        tour?.events += events.filter(\.isInteractive)
+        if isUserAway { tour?.line = nil }
+        guard isShown, let line = tour?.line, BubbleArt.bundled != nil else {
+            endSpeech()
+            return
+        }
+        if speech == nil {
+            let text = BubbleText(line, scale: BubbleDrawing.scale(backing: backingScale))
+            speech = ShownSpeech(session: SpeechSession(text: line, event: .ambient, start: now), text: text,
+                                 window: BubbleWindow())
+        }
+        showSpeech(now: now)
     }
 
     // MARK: - Showing

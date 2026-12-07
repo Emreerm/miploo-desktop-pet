@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let launchOptions = LaunchOptions(arguments: CommandLine.arguments)
     private var coordinator: PetCoordinator?
     private var statusMenu: StatusMenu?
+    private var tour: TourController?
     /// Tells the coordinator and the import window about pet folders added or removed outside the app.
     private let watcher = LibraryWatcher(root: PetLibrary.defaultRoot)
     /// Reads the library each time it opens, so migrations and command-line changes made since launch count.
@@ -25,10 +26,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.coordinator = coordinator
         coordinator.start()
         watcher.start()
-        statusMenu = StatusMenu(library: library) { [weak self] in self?.importWindow.show() }
+        // Opening the import window from the menu ends a running tour, as the card's Import… does.
+        let menu = StatusMenu(library: library) { [weak self] in
+            self?.tour?.skip()
+            self?.importWindow.show()
+        }
+        statusMenu = menu
+        let tour = makeTour(coordinator: coordinator, menu: menu)
         if launchOptions.opensImport {
             importWindow.show(loading: launchOptions.importURL)
+        } else if launchOptions.demoTour {
+            tour.start(fromMenu: true)
+        } else {
+            tour.startIfFirstLaunch()
         }
+    }
+
+    /// The tour, its card under the paw and its menu items. After `coordinator.start()`, whose first reload
+    /// migrates and repairs the library, so the launch decision reads the repaired index.
+    private func makeTour(coordinator: PetCoordinator, menu: StatusMenu) -> TourController {
+        let card = TourCard(anchor: { [weak menu] in menu?.buttonScreenFrame },
+                            onCopyPrompt: { [weak menu] in menu?.copyGridPrompt() })
+        let tour = TourController(library: library, coordinator: coordinator, card: card,
+                                  persists: !launchOptions.demoTour) { [weak self] in self?.importWindow.show() }
+        coordinator.tour = tour
+        menu.tourHooks = StatusMenu.TourHooks(
+            // Opening the menu steps the tour, so a guide that never appeared is given up before it is drawn.
+            isRunning: { [weak tour] in
+                tour?.pump()
+                return tour?.isRunning ?? false
+            },
+            show: { [weak tour] in tour?.start(fromMenu: true) },
+            skip: { [weak tour] in tour?.skip() }
+        )
+        self.tour = tour
+        return tour
     }
 
     /// Unsaved work in the import window is asked about first; Cancel keeps the app running.
@@ -56,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// `--demo-away <seconds>` counts the user as away from that many seconds after launch until `--demo-back <seconds>`
 /// after launch (never back without it), instead of the system's idle time; `--demo-hour <0-23>` fixes the local
 /// hour; `--demo-meet` starts the first two shown pets 300 points apart, facing each other (see `PresenceDemo`).
+/// `--demo-tour` starts the first-run tour as Show Tour does, whatever `tourSeen` says, and writes no setting.
 struct LaunchOptions {
     let opensImport: Bool
     let importURL: URL?
@@ -63,6 +96,7 @@ struct LaunchOptions {
     let demo: PetDemo
     let presenceDemo: PresenceDemo
     let demoMeet: Bool
+    let demoTour: Bool
     let importRequests: ImportLaunchRequests
 
     init(arguments: [String]) {
@@ -94,6 +128,7 @@ struct LaunchOptions {
                                     backAfter: Self.number(after: "--demo-back", in: rest),
                                     hour: Self.number(after: "--demo-hour", in: rest))
         demoMeet = rest.contains("--demo-meet")
+        demoTour = rest.contains("--demo-tour")
     }
 
     /// The argument after `flag`, unless it is another flag.

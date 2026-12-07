@@ -51,6 +51,13 @@ final class TourLinesTests: XCTestCase {
         XCTAssertEqual(line(.hello, "Bon🐶", "en-US", canDraw: drawable), "Hi there!")
     }
 
+    func testHelloFallsBackForANameWithAControlCharacter() {
+        for name in ["Bon\ncuk", "Bon\tcuk", "Bon\u{7}cuk", "Bon\u{2028}cuk"] {
+            XCTAssertEqual(line(.hello, name, "tr-TR"), "Merhaba!", name.debugDescription)
+            XCTAssertEqual(line(.hello, name, "en-US"), "Hi there!", name.debugDescription)
+        }
+    }
+
     func testHelloFallsBackForABlankName() {
         for name in ["", "   ", "\n"] {
             XCTAssertEqual(line(.hello, name, "tr-TR"), "Merhaba!")
