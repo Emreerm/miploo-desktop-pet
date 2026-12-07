@@ -1,159 +1,101 @@
 import XCTest
 @testable import ScreenPetCore
 
-/// Greetings between two pets: named when the name fits and can be drawn, never truncated.
+/// Resolving an exchange for two pets: named when the name fits and can be drawn, never truncated.
 final class SpeechGreetingTests: XCTestCase {
     private let languages = ["en-US", "tr-TR"]
+    private let drawable: (String) -> Bool = { _ in true }
 
-    private func greetings(reply: Bool, name: String?, _ language: String,
-                           canDraw: (String) -> Bool = { _ in true }) -> [String] {
-        SpeechLines.greetingLines(reply: reply, otherName: name, language: language, canDraw: canDraw)
+    private func exchanges() -> [GreetingExchange] {
+        languages.flatMap { GreetingExchange.all(language: $0) }
     }
 
-    func testEnoughGreetingsAndReplies() {
-        for language in languages {
-            for reply in [false, true] {
-                let unnamed = greetings(reply: reply, name: nil, language)
-                XCTAssertGreaterThanOrEqual(unnamed.count, 6, "reply \(reply) \(language)")
-                XCTAssertEqual(Set(unnamed).count, unnamed.count, "duplicate, reply \(reply) \(language)")
-                let named = greetings(reply: reply, name: "Bo", language)
-                XCTAssertGreaterThanOrEqual(named.count, 6, "named, reply \(reply) \(language)")
-                XCTAssertEqual(Set(named).count, named.count, "duplicate named, reply \(reply) \(language)")
+    func testNamedFormWhenTheNameFits() {
+        let hello = line("Hello!", named: "Hello, {name}!")
+        XCTAssertEqual(hello.text(addressing: "Tarçın", canDraw: drawable), "Hello, Tarçın!")
+        XCTAssertEqual(hello.text(addressing: nil, canDraw: drawable), "Hello!")
+        XCTAssertEqual(line("Hi!", named: nil).text(addressing: "Bo", canDraw: drawable), "Hi!", "no named form")
+    }
+
+    private func line(_ unnamed: String, named: String?) -> GreetingExchange.Line {
+        GreetingExchange.Line(unnamed, named: named)
+    }
+
+    func testTwentySixCharactersFitAndTwentySevenFallBack() {
+        let hello = line("Hello!", named: "Hello, {name}!")   // 8 characters around the name
+        let fits = String(repeating: "W", count: 18)
+        XCTAssertEqual(hello.text(addressing: fits, canDraw: drawable), "Hello, \(fits)!")
+        let tooLong = String(repeating: "W", count: 19)
+        XCTAssertEqual(hello.text(addressing: tooLong, canDraw: drawable), "Hello!")
+    }
+
+    func testTooLongNameIsNeverTruncated() {
+        let name = String(repeating: "Ab", count: 15)
+        for exchange in exchanges() {
+            let texts = exchange.texts(openerAddressee: name, replyAddressee: name, canDraw: drawable)
+            XCTAssertEqual(texts.opener, exchange.opener.unnamed)
+            XCTAssertEqual(texts.reply, exchange.reply.unnamed)
+            XCTAssertFalse(texts.opener.contains("Ab") || texts.reply.contains("Ab"), "no piece of the name")
+        }
+    }
+
+    func testUndrawableNameGivesTheUnnamedForms() {
+        for exchange in exchanges() {
+            var asked: Set<String> = []
+            let texts = exchange.texts(openerAddressee: "Bo", replyAddressee: "Bo") { asked.insert($0); return false }
+            XCTAssertEqual(texts.opener, exchange.opener.unnamed)
+            XCTAssertEqual(texts.reply, exchange.reply.unnamed)
+            XCTAssertTrue(asked.isSubset(of: ["Bo"]), "canDraw decides on the name")
+        }
+    }
+
+    func testBlankNamesGiveTheUnnamedForms() {
+        for exchange in exchanges() {
+            for name in [nil, "", "   ", " \n\t"] {
+                let texts = exchange.texts(openerAddressee: name, replyAddressee: name, canDraw: drawable)
+                XCTAssertEqual(texts.opener, exchange.opener.unnamed)
+                XCTAssertEqual(texts.reply, exchange.reply.unnamed)
             }
         }
     }
 
-    func testGreetingsAndRepliesDiffer() {
-        for language in languages {
-            for name in [nil, "Bo"] {
-                let hello = Set(greetings(reply: false, name: name, language))
-                let reply = Set(greetings(reply: true, name: name, language))
-                XCTAssertTrue(hello.isDisjoint(with: reply), "\(language) \(name ?? "unnamed")")
-            }
-        }
+    func testNameIsTrimmedAndKeepsItsInnerSpace() {
+        let hello = line("Hello!", named: "Hello, {name}!")
+        XCTAssertEqual(hello.text(addressing: " Tarçın\n", canDraw: drawable), "Hello, Tarçın!")
+        XCTAssertEqual(hello.text(addressing: "Pamuk Şeker", canDraw: drawable), "Hello, Pamuk Şeker!")
+        var asked: [String] = []
+        _ = hello.text(addressing: "  Pamuk Şeker ", canDraw: { asked.append($0); return true })
+        XCTAssertEqual(asked, ["Pamuk Şeker"], "canDraw sees the trimmed name")
     }
 
-    func testNamedLinesWhenTheNameFits() {
-        for language in languages {
-            for name in ["Tarçın", "Furby"] {
-                for reply in [false, true] {
-                    let lines = greetings(reply: reply, name: name, language)
-                    XCTAssertFalse(lines.isEmpty)
-                    XCTAssertTrue(lines.allSatisfy { $0.contains(name) }, "\(name) reply \(reply) \(language)")
+    /// Each side addresses its own listener: the opener names the right pet, the reply the left one.
+    func testEachSideNamesItsOwnListener() throws {
+        let exchange = try XCTUnwrap(exchanges().first { $0.opener.named != nil && $0.reply.named != nil })
+        let texts = exchange.texts(openerAddressee: "Bo", replyAddressee: "Furby", canDraw: drawable)
+        XCTAssertTrue(texts.opener.contains("Bo") && !texts.opener.contains("Furby"), texts.opener)
+        XCTAssertTrue(texts.reply.contains("Furby") && !texts.reply.contains("Bo"), texts.reply)
+    }
+
+    func testNamesOfEveryLengthStayWithinTheLimitAndWhole() {
+        for exchange in exchanges() {
+            for length in 1...30 {
+                let name = String(repeating: "W", count: length)
+                for side in [exchange.opener, exchange.reply] {
+                    let text = side.text(addressing: name, canDraw: drawable)
+                    XCTAssertLessThanOrEqual(text.count, SpeechLines.maxLength, text)
+                    XCTAssertTrue(text == side.unnamed || text.contains(name), "whole name: \(text)")
                 }
             }
         }
     }
 
-    func testTheEventsPoolIsTheUnnamedOne() {
-        for language in languages {
-            XCTAssertEqual(SpeechLines.lines(for: .greeting, language: language),
-                           greetings(reply: false, name: nil, language))
-            XCTAssertEqual(SpeechLines.lines(for: .greetingReply, language: language),
-                           greetings(reply: true, name: nil, language))
-        }
-    }
-
-    func testTwentyCharacterNameGivesOnlyUnnamedLines() {
+    func testTwentyCharacterNameGivesOnlyUnnamedForms() {
         let name = "Bartholomew Whiskers"
         XCTAssertEqual(name.count, 20)
-        for language in languages {
-            for reply in [false, true] {
-                XCTAssertEqual(greetings(reply: reply, name: name, language), greetings(reply: reply, name: nil, language))
-            }
-        }
-    }
-
-    func testThirtyCharacterNameIsNeverTruncated() {
-        let name = String(repeating: "Ab", count: 15)
-        for language in languages {
-            for reply in [false, true] {
-                let lines = greetings(reply: reply, name: name, language)
-                XCTAssertEqual(lines, greetings(reply: reply, name: nil, language))
-                XCTAssertFalse(lines.contains { $0.contains("Ab") }, "no piece of the name")
-            }
-        }
-    }
-
-    func testUndrawableNameGivesOnlyUnnamedLines() {
-        for language in languages {
-            for reply in [false, true] {
-                var asked: [String] = []
-                let lines = greetings(reply: reply, name: "Bo", language) { asked.append($0); return false }
-                XCTAssertEqual(lines, greetings(reply: reply, name: nil, language))
-                XCTAssertEqual(asked, ["Bo"], "canDraw decides on the name")
-            }
-        }
-    }
-
-    func testEmptyOrBlankNameGivesOnlyUnnamedLines() {
-        for language in languages {
-            for name in ["", "   "] {
-                XCTAssertEqual(greetings(reply: false, name: name, language), greetings(reply: false, name: nil, language))
-            }
-        }
-    }
-
-    func testNamesOfEveryLengthStayWithinTheLimit() {
-        for language in languages {
-            for reply in [false, true] {
-                let unnamed = Set(greetings(reply: reply, name: nil, language))
-                for length in 1...30 {
-                    let name = String(repeating: "W", count: length)
-                    for line in greetings(reply: reply, name: name, language) {
-                        XCTAssertLessThanOrEqual(line.count, SpeechLines.maxLength, line)
-                        XCTAssertTrue(unnamed.contains(line) || line.contains(name), "whole name: \(line)")
-                    }
-                }
-            }
-        }
-    }
-
-    /// A name that fits two or more named lines keeps just those; fewer than two, and the unnamed lines join.
-    func testNamedLinesThatFitAndTheUnnamedWhenFewerThanTwo() {
-        for language in languages {
-            for reply in [false, true] {
-                let unnamed = greetings(reply: reply, name: nil, language)
-                for length in 1...30 {
-                    let name = String(repeating: "W", count: length)
-                    let lines = greetings(reply: reply, name: name, language)
-                    let named = lines.filter { $0.contains(name) }
-                    XCTAssertTrue(lines.allSatisfy { $0.count <= SpeechLines.maxLength })
-                    if named.count >= 2 {
-                        XCTAssertEqual(lines, named, "\(length) reply \(reply) \(language)")
-                    } else {
-                        XCTAssertEqual(lines, named + unnamed, "\(length) reply \(reply) \(language)")
-                    }
-                }
-            }
-        }
-    }
-
-    func testNineteenCharacterNameFitsOneLineAndStillSpeaksTwiceInARow() throws {
-        let name = "Bartholomew Whisker"
-        XCTAssertEqual(name.count, 19)
-        for language in languages {
-            let pool = greetings(reply: false, name: name, language)
-            XCTAssertEqual(pool.filter { $0.contains(name) }.count, 1, language)
-            for seed in UInt64(0)..<100 {
-                var rules = SpeechRules(now: 0, rng: SplitMix64(seed: seed))
-                for now in [10.0, 11] {
-                    let line = rules.line(for: .greeting, now: now, language: language, hour: 12,
-                                          isFirstReturnToday: false, pool: pool)
-                    XCTAssertNotNil(line, "\(language) seed \(seed) at \(now)")
-                }
-            }
-        }
-    }
-
-    func testNameIsTrimmed() {
-        for language in languages {
-            for reply in [false, true] {
-                XCTAssertEqual(greetings(reply: reply, name: " Tarçın\n", language),
-                               greetings(reply: reply, name: "Tarçın", language))
-                XCTAssertEqual(greetings(reply: reply, name: " \n\t", language),
-                               greetings(reply: reply, name: nil, language))
-            }
+        for exchange in exchanges() {
+            let texts = exchange.texts(openerAddressee: name, replyAddressee: name, canDraw: drawable)
+            XCTAssertEqual(texts.opener, exchange.opener.unnamed, exchange.id)
+            XCTAssertEqual(texts.reply, exchange.reply.unnamed, exchange.id)
         }
     }
 }

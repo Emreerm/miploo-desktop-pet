@@ -27,8 +27,8 @@ public struct SpeechRules<RNG: RandomNumberGenerator> {
         line(for: event, now: now, from: SpeechLines.lines(for: event, language: language))
     }
 
-    /// As `line(for:now:language:)` with the time of day; greeting events take their pool from `greetingLines`.
-    /// A non-nil `pool` replaces the event's own lines (the caller passes `SpeechLines.greetingLines` for
+    /// As `line(for:now:language:)` with the time of day.
+    /// A non-nil `pool` replaces the event's own lines (an encounter passes the one line of its exchange for
     /// `greeting` and `greetingReply`); nil picks the lines for `event` at `hour`.
     public mutating func line(for event: SpeechEvent, now: TimeInterval, language: String, hour: Int,
                               isFirstReturnToday: Bool, pool: [String]?) -> String? {

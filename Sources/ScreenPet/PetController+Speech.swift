@@ -92,7 +92,7 @@ extension PetController {
 
     /// Says the welcome or a greeting now, from outside the pet's own tick: needs the pet shown, bubbles on,
     /// no bubble showing and a free floor (these events never take the floor). `pool` replaces the event's own
-    /// lines (the greeting lines naming the other pet). Returns the bubble's session, or nil when nothing was said.
+    /// lines (the one line of the encounter's exchange). Returns the bubble's session, or nil when nothing was said.
     func say(_ event: SpeechEvent, pool: [String]? = nil, isFirstReturnToday: Bool = false) -> SpeechSession? {
         guard settings.speechBubbles, pet != nil, window.isVisible, !settings.isHidden, !isDragging else { return nil }
         let now = CACurrentMediaTime()

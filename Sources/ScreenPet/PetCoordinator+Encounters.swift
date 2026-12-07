@@ -1,10 +1,16 @@
 import AppKit
 import ScreenPetCore
 
-/// The coordinator's encounter bookkeeping: the cooldowns, the one greeting in progress and the bubbles it asked for.
+/// The coordinator's encounter bookkeeping: the cooldowns, the one greeting in progress, the exchange its pets say
+/// and the bubbles it asked for.
 struct EncounterBook {
     var rules = EncounterRules()
     var session: EncounterSession?
+    /// One deck for every pet, in memory only, so each meeting says something new.
+    var deck = GreetingDeck(rng: SystemRandomNumberGenerator())
+    /// The exchange the session in progress says, drawn at its first line, so a meeting that says nothing
+    /// uses up no card.
+    var exchange: GreetingExchange?
     /// The bubble each pet said for the session in progress, so "speaking" means that bubble and no other.
     var bubbles: [String: SpeechSession] = [:]
 }
@@ -84,9 +90,13 @@ extension PetCoordinator {
         case let .begin(pet, facing):
             _ = controllers[pet]?.engine?.beginEncounter(facing: facing, maxHold: EncounterSession.engineHold)
         case let .say(pet, event, otherPet):
-            let pool = SpeechLines.greetingLines(reply: event == .greetingReply, otherName: names[otherPet],
-                                                 language: L10n.currentLanguage, canDraw: PetController.canDraw)
-            if let bubble = controllers[pet]?.say(event, pool: pool) {
+            // The reply answers the opener; after a skipped opener the right pet says the opener itself.
+            let exchange = encounters.exchange
+                ?? encounters.deck.draw(language: L10n.currentLanguage, hour: presence.current.hour)
+            encounters.exchange = exchange
+            let line = event == .greetingReply ? exchange.reply : exchange.opener
+            let text = line.text(addressing: names[otherPet], canDraw: PetController.canDraw)
+            if let bubble = controllers[pet]?.say(event, pool: [text]) {
                 encounters.bubbles[pet] = bubble
             }
         case let .end(pet, leave):
@@ -97,6 +107,7 @@ extension PetCoordinator {
                 encounters.rules.record(session.left, session.right, now: now)
             }
             encounters.session = nil
+            encounters.exchange = nil
             encounters.bubbles = [:]
         }
     }

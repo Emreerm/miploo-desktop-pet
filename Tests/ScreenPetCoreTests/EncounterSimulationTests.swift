@@ -2,7 +2,8 @@ import XCTest
 @testable import ScreenPetCore
 
 /// Two pets in a 600 pt range for two simulated hours, greeting through `EncounterRules` and `EncounterSession`
-/// as the app would: the pets still get somewhere, cooldowns hold, and no pet turns while it moves.
+/// as the app would: the pets still get somewhere, cooldowns hold, no pet turns while it moves, and every meeting
+/// says an exchange not said before.
 final class EncounterSimulationTests: XCTestCase {
     private typealias Engine = BehaviorEngine<SplitMix64>
     private static let dt = 1.0 / 30.0
@@ -29,6 +30,8 @@ final class EncounterSimulationTests: XCTestCase {
         /// Per pet: awake ticks spent in an encounter.
         var inEncounter = [0, 0]
         var greetings: [Greeting] = []
+        /// The exchange of every session in which a line was said, in order.
+        var exchangesSaid: [String] = []
         var longestSession: TimeInterval = 0
         var badTurns = 0
         /// Sessions that ended with both pets still present, and those in which both lines were said.
@@ -51,6 +54,9 @@ final class EncounterSimulationTests: XCTestCase {
         var bubbleEnds: [TimeInterval] = [-1, -1]
         var rules = EncounterRules()
         var session: EncounterSession?
+        /// One deck for both pets, as on the coordinator; the session's exchange is drawn at its first line.
+        var deck: GreetingDeck<SplitMix64>
+        var exchange: GreetingExchange?
         var sessionStart: TimeInterval = 0
         var saysThisSession = 0
         var endsThisSession = 0
@@ -75,13 +81,14 @@ final class EncounterSimulationTests: XCTestCase {
             }
         }
 
-        mutating func carryOut(_ commands: [EncounterSession.Command], now: TimeInterval,
+        mutating func carryOut(_ commands: [EncounterSession.Command], now: TimeInterval, language: String,
                                outcome: inout Outcome) {
             for command in commands {
                 switch command {
                 case let .begin(pet, facing):
                     _ = engines[index(pet)].beginEncounter(facing: facing, maxHold: EncounterSession.engineHold)
                 case let .say(pet, _, _):
+                    if exchange == nil { exchange = deck.draw(language: language, hour: 10 + Int(now / 3600)) }
                     bubbleEnds[index(pet)] = now + EncounterSimulationTests.bubbleLife
                     saysThisSession += 1
                 case let .end(pet, leave):
@@ -100,6 +107,8 @@ final class EncounterSimulationTests: XCTestCase {
                         outcome.uninterrupted += 1
                         if saysThisSession == 2 { outcome.bothSaid += 1 }
                     }
+                    if saysThisSession > 0, let exchange { outcome.exchangesSaid.append(exchange.id) }
+                    exchange = nil
                     saysThisSession = 0
                     endsThisSession = 0
                     self.session = nil
@@ -118,11 +127,12 @@ final class EncounterSimulationTests: XCTestCase {
         })
     }
 
-    private func simulate(seed: UInt64, encounters: Bool) -> Outcome {
+    /// The simulated clock starts at 10:00, so the two hours cross from morning into the day.
+    private func simulate(seed: UInt64, encounters: Bool, language: String = "tr") -> Outcome {
         var world = World(engines: [
             Engine(actions: timings(), startX: 150, rng: SplitMix64(seed: seed)),
             Engine(actions: timings(), startX: 420, rng: SplitMix64(seed: seed &+ 1000)),
-        ])
+        ], deck: GreetingDeck(rng: SplitMix64(seed: seed &+ 2000)))
         var outcome = Outcome()
         var lastSteps = [0.0, 0.0]
         for tick in 0..<Self.ticks {
@@ -156,7 +166,7 @@ final class EncounterSimulationTests: XCTestCase {
             let commands = session.step(now: now, left: world.side(0, now: now), right: world.side(1, now: now),
                                         bubblesEnabled: true)
             world.session = session
-            world.carryOut(commands, now: now, outcome: &outcome)
+            world.carryOut(commands, now: now, language: language, outcome: &outcome)
         }
         return outcome
     }
@@ -194,6 +204,18 @@ final class EncounterSimulationTests: XCTestCase {
             XCTAssertGreaterThan(outcome.leaves, 0, "seed \(seed)")
             XCTAssertEqual(outcome.wrongLeaves, 0, "left toward the partner, seed \(seed)")
             assertCooldowns(outcome.greetings, seed: seed)
+            XCTAssertGreaterThanOrEqual(outcome.exchangesSaid.count, outcome.bothSaid, "seed \(seed)")
+            XCTAssertEqual(Set(outcome.exchangesSaid).count, outcome.exchangesSaid.count,
+                           "an exchange said twice, seed \(seed): \(outcome.exchangesSaid)")
+        }
+    }
+
+    /// English too: two hours of meetings never say an exchange twice.
+    func testTwoHoursOfMeetingsNeverRepeatAnEnglishExchange() {
+        for seed in UInt64(1)...5 {
+            let said = simulate(seed: seed, encounters: true, language: "en").exchangesSaid
+            XCTAssertGreaterThanOrEqual(said.count, 5, "seed \(seed)")
+            XCTAssertEqual(Set(said).count, said.count, "seed \(seed): \(said)")
         }
     }
 

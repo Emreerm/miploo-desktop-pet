@@ -6,7 +6,7 @@ final class SpeechLinesTests: XCTestCase {
     private let languages = ["en-US", "tr-TR"]
 
     /// The bundled font's character set, read from the repo with CoreText.
-    private func fontCharacters() throws -> CharacterSet {
+    static func fontCharacters() throws -> CharacterSet {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let url = root.appendingPathComponent("Sources/ScreenPet/Resources/PixelifySans.ttf")
@@ -19,7 +19,7 @@ final class SpeechLinesTests: XCTestCase {
     }
 
     /// Every line any pool can give: the general pools, every hour's pools with and without a first return,
-    /// and the named greetings and replies with sample names.
+    /// and every exchange's opener and reply, named with sample names.
     private func everyLine(_ language: String) -> Set<String> {
         var lines = Set<String>()
         for event in SpeechEvent.allCases {
@@ -31,17 +31,17 @@ final class SpeechLinesTests: XCTestCase {
                 }
             }
         }
-        for name in ["Tarçın", "Bo", "Furby", "Pamuk Şeker"] {
-            for reply in [false, true] {
-                lines.formUnion(SpeechLines.greetingLines(reply: reply, otherName: name, language: language,
-                                                          canDraw: { _ in true }))
+        for exchange in GreetingExchange.all(language: language) {
+            for name in ["Tarçın", "Bo", "Furby", "Pamuk Şeker"] {
+                let texts = exchange.texts(openerAddressee: name, replyAddressee: name, canDraw: { _ in true })
+                lines.formUnion([texts.opener, texts.reply])
             }
         }
         return lines
     }
 
     func testEveryLineFitsOneLineAndTheFont() throws {
-        let characters = try fontCharacters()
+        let characters = try Self.fontCharacters()
         for language in languages {
             for line in everyLine(language) {
                 XCTAssertLessThanOrEqual(line.count, SpeechLines.maxLength, "\(line)")
@@ -55,19 +55,8 @@ final class SpeechLinesTests: XCTestCase {
         }
     }
 
-    func testEveryNamedGreetingTemplateIsUsedWithAShortName() {
-        for language in languages {
-            for reply in [false, true] {
-                let named = SpeechLines.greetingLines(reply: reply, otherName: "Bo", language: language,
-                                                      canDraw: { _ in true })
-                XCTAssertEqual(named.count, SpeechLines.namedGreetingCount(reply: reply, language: language),
-                               "reply \(reply) \(language)")
-            }
-        }
-    }
-
     func testFontCoversTurkishAndEllipsis() throws {
-        let characters = try fontCharacters()
+        let characters = try Self.fontCharacters()
         for scalar in "çÇğĞıİöÖşŞüÜ…".unicodeScalars {
             XCTAssertTrue(characters.contains(scalar), "U+\(String(scalar.value, radix: 16))")
         }

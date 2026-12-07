@@ -76,6 +76,7 @@ final class PetCoordinator {
         ticker.afterSteps = nil
         ticker.stop()
         encounters.session = nil
+        encounters.exchange = nil
         pendingWelcome = nil
     }
 

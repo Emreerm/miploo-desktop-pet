@@ -7,8 +7,8 @@ public enum SpeechLines {
     public static let maxLength = 26
 
     /// Every line for `event` whatever the time of day; Turkish when `language` starts with "tr", otherwise
-    /// English. Greetings are the unnamed ones. `lines(for:language:hour:isFirstReturnToday:)` adds the
-    /// time-of-day lines.
+    /// English. Greetings are the unnamed openers and replies of the exchanges said at any time.
+    /// `lines(for:language:hour:isFirstReturnToday:)` adds the time-of-day lines.
     public static func lines(for event: SpeechEvent, language: String) -> [String] {
         L10n.isTurkish(language) ? turkish(event) : english(event)
     }
@@ -38,7 +38,7 @@ public enum SpeechLines {
             return ["Welcome back!", "There you are!", "Missed you!", "You're back!",
                     "Where did you go?", "I kept your seat warm."]
         case .greeting, .greetingReply:
-            return unnamedGreetings(reply: event == .greetingReply, turkish: false)
+            return exchangeLines(reply: event == .greetingReply, language: "en")
         }
     }
 
@@ -67,7 +67,7 @@ public enum SpeechLines {
             return ["Hoş geldin!", "Neredeydin?", "Seni özledim!", "Geri döndün!",
                     "Sonunda geldin!", "Seni bekliyordum!"]
         case .greeting, .greetingReply:
-            return unnamedGreetings(reply: event == .greetingReply, turkish: true)
+            return exchangeLines(reply: event == .greetingReply, language: "tr")
         }
     }
 }

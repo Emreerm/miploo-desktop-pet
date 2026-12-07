@@ -218,8 +218,9 @@ final class SpeechRulesTests: XCTestCase {
     }
 
     func testGivenPoolIsUsedAndNotRepeated() {
-        let pool = SpeechLines.greetingLines(reply: false, otherName: "Tarçın", language: "tr",
-                                             canDraw: { _ in true })
+        let pool = GreetingExchange.all(language: "tr").map {
+            $0.opener.text(addressing: "Tarçın", canDraw: { _ in true })
+        }
         var rules = Rules(now: 0, rng: SplitMix64(seed: 8))
         var previous: String?
         for step in 0..<100 {
