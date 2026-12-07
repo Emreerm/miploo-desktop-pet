@@ -792,7 +792,7 @@ final class CLITests: XCTestCase {
     func testLibraryNewerVersionFails() throws {
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         try Data("{\"version\":2,\"pets\":[]}".utf8).write(to: library.appendingPathComponent("pets.json"))
-        let message = "the pet library was written by a newer version of Screen Pet (version 2); update Screen Pet"
+        let message = "the pet library was written by a newer version of Miploo (version 2); update Miploo"
         assertFails(try lib(["pets"]), containing: message)
         assertFails(try lib(["status"]), containing: message)
         assertFails(try lib(["add-pet", "Kedi"]), containing: message)

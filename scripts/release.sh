@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds, signs, notarizes and publishes ScreenPet.app as a GitHub release.
+# Builds, signs, notarizes and publishes Miploo.app as a GitHub release.
 #
 # Usage: SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=screenpet-notary \
 #          scripts/release.sh <version>
@@ -35,8 +35,8 @@ done
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$REPO_ROOT/dist"
-APP="$DIST/ScreenPet.app"
-ZIP="$DIST/ScreenPet.zip"
+APP="$DIST/Miploo.app"
+ZIP="$DIST/Miploo.zip"
 TAG="v$VERSION"
 
 cd "$REPO_ROOT"
@@ -80,6 +80,6 @@ rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 
 echo "==> Creating GitHub release $TAG"
-gh release create "$TAG" "$ZIP" --target "$COMMIT" --title "Screen Pet $VERSION" --generate-notes
+gh release create "$TAG" "$ZIP" --target "$COMMIT" --title "Miploo $VERSION" --generate-notes
 
 echo "==> Released $TAG"

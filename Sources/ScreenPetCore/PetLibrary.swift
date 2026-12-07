@@ -195,17 +195,18 @@ public final class PetLibrary {
     private var tombstoneURL: URL { root.appendingPathComponent("pet", isDirectory: false) }
 
     /// The first line of the tombstone; the rest names the version that wrote it.
-    public static let tombstonePrefix = "Screen Pet keeps its pets in the \"pets\" folder next to this file."
+    public static let tombstonePrefix =
+        "Miploo (formerly Screen Pet) keeps its pets in the \"pets\" folder next to this file."
 
     static var tombstoneText: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        let writer = version.map { "Screen Pet \($0)" } ?? "a development build of Screen Pet"
+        let writer = version.map { "Miploo \($0)" } ?? "a development build of Miploo"
         return [
             tombstonePrefix,
             "Written by \(writer) (pet library format \(currentVersion)) when it moved the pet that lived in a "
                 + "\"pet\" folder here, or when it created the first pet.",
-            "It stops older versions of Screen Pet from starting a separate pet in a \"pet\" folder. Keep it, and "
-                + "update every copy of Screen Pet (including the one in /Applications) instead.",
+            "It stops older versions (called Screen Pet) from starting a separate pet in a \"pet\" folder. Keep it, "
+                + "and update every copy of the app (including Screen Pet or Miploo in /Applications) instead.",
             "",
         ].joined(separator: "\n")
     }

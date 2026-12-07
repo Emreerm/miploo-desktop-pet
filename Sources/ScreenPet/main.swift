@@ -12,7 +12,7 @@ MainActor.assumeIsolated {
             .map { (pid: $0.processIdentifier, isTerminated: $0.isTerminated) }
         if SingleInstanceRule.anotherCopyIsRunning(ownPID: ProcessInfo.processInfo.processIdentifier, running: running) {
             Logger(subsystem: "com.emreerim.ScreenPet", category: "launch").notice(
-                "Another copy of Screen Pet (\(bundleIdentifier, privacy: .public)) is already running; quitting")
+                "Another copy of Miploo (\(bundleIdentifier, privacy: .public)) is already running; quitting")
             exit(0)
         }
     }

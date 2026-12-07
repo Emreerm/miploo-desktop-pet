@@ -1,10 +1,11 @@
 <p align="center">
-  <img src="assets/app-logo.png" alt="Screen Pet app icon" width="160">
+  <img src="assets/readme-banner.png" alt="Miploo for macOS: pixel desktop pets. Little pixels. Real company. Beside the text, the app icon: a pixel art ginger kitten resting its paws on a purple menu bar." width="800">
 </p>
 
-<h1 align="center">Screen Pet</h1>
+<h1 align="center">Miploo</h1>
 
 <p align="center">
+  <b>Pixel desktop pets for macOS. Little pixels. Real company.</b><br>
   Your own pet, in pixel art, walking along the bottom of your Mac's screen.<br>
   A small menu bar app for macOS 14 and later.
 </p>
@@ -27,23 +28,27 @@
 
 1. **Copy the prompt.** Open the paw icon in the menu bar and choose *Copy Prompt > All Actions (One Image)*.
 2. **Generate one image in ChatGPT.** Start a new ChatGPT chat, attach a photo of your pet and paste the prompt. ChatGPT draws a pixel art sprite sheet on a magenta background: eight rows, one per action, six frames each. Download it at full size.
-3. **Import it.** Choose *Import Sprite Sheet…* and drop the image on the window. Screen Pet finds the eight rows, removes the background, cuts every row into frames and lets you check them before saving.
+3. **Import it.** Choose *Import Sprite Sheet…* and drop the image on the window. Miploo finds the eight rows, removes the background, cuts every row into frames and lets you check them before saving.
 
 One image covers every action, so a single ChatGPT generation is enough (the free plan has a daily image limit). If one action comes out damaged, you can redo just that action with its own prompt in the same chat; see [Fixing one action](#fixing-one-action).
 
-Screen Pet is free and needs no API key or account. The app makes no network requests. Your photo only goes where you send it yourself, in your own ChatGPT chat; the app only ever sees the finished sprite sheet.
+Miploo is free and needs no API key or account. The app makes no network requests. Your photo only goes where you send it yourself, in your own ChatGPT chat; the app only ever sees the finished sprite sheet.
 
 ## First launch
 
-The first time Screen Pet opens with no pets, a sample pet called **Boncuk**, a curly poodle, lands at the bottom of the screen and gives a short tour in its speech bubbles: it asks you to pet it, lift it and drop it, then points at the paw in the menu bar, where a small card explains the three steps to make your own pet, with *Copy Prompt* and *Import…* buttons. If you do nothing, each step moves on by itself after at most 20 seconds and the card closes after two minutes; *Done* on the card or *Skip Tour* at the top of the paw menu ends the tour at once. With *Speech Bubbles* off, *Show Tour* opens only the card. The tour starts by itself only once, and only with an empty library; *Show Tour* in the paw menu runs it again with the first pet on screen.
+The first time Miploo opens with no pets, a sample pet called **Boncuk**, a curly poodle, lands at the bottom of the screen and gives a short tour in its speech bubbles: it asks you to pet it, lift it and drop it, then points at the paw in the menu bar, where a small card explains the three steps to make your own pet, with *Copy Prompt* and *Import…* buttons. If you do nothing, each step moves on by itself after at most 20 seconds and the card closes after two minutes; *Done* on the card or *Skip Tour* at the top of the paw menu ends the tour at once. With *Speech Bubbles* off, *Show Tour* opens only the card. The tour starts by itself only once, and only with an empty library; *Show Tour* in the paw menu runs it again with the first pet on screen.
 
 Boncuk is an ordinary pet: rename or delete it in the import window and hide it from the paw menu, like any other. Once deleted it does not come back.
 
 ## Install
 
-Download `ScreenPet.zip` from the [latest release](https://github.com/Emreerm/screen-pet-skill/releases/latest), unzip it and move **ScreenPet.app** to `/Applications`. Release builds are signed with a Developer ID and notarized by Apple. If no release is listed yet, [build from source](#building-from-source).
+Download `Miploo.zip` from the [latest release](https://github.com/Emreerm/screen-pet-skill/releases/latest), unzip it and move **Miploo.app** to `/Applications`. Release builds are signed with a Developer ID and notarized by Apple. If no release is listed yet, [build from source](#building-from-source).
 
-Screen Pet has no Dock icon. Everything lives in the paw menu:
+Miploo was called Screen Pet before. The command-line tool `screenpet-cli`, the pet folder `~/Library/Application Support/ScreenPet` and the repository `screen-pet-skill` keep their old names, so your existing pets and settings keep working.
+
+**Updating from Screen Pet:** quit Screen Pet (paw menu, *Quit*), move `ScreenPet.app` to the Trash (a copy moved to another folder stays registered and can still open at login), put `Miploo.app` in `/Applications` and open it; your pets and settings carry over. If you used *Launch at Login*, turn it off and on again once in Miploo's paw menu, so that the login item opens Miploo and not the old app. If the item is greyed out or Screen Pet still opens at login, remove Screen Pet under *System Settings > General > Login Items & Extensions*, then turn *Launch at Login* on in Miploo.
+
+Miploo has no Dock icon. Everything lives in the paw menu:
 
 | Menu item | What it does |
 | --- | --- |
@@ -54,7 +59,7 @@ Screen Pet has no Dock icon. Everything lives in the paw menu:
 | Language / Dil | System, Türkçe or English; the change applies at once to the menu, the import window and the next speech bubble |
 | Pets | With two or more pets (or a pet you hid), one item per pet: click a name to hide or show that pet. A check mark means the pet is not hidden on its own; while *Hide All Pets* is on, no pet is on screen, whatever the check marks show |
 | Hide Pet / Show Pet | Hides the pet without quitting. With two or more pets it reads *Hide All Pets* / *Show All Pets* |
-| Launch at Login | Starts Screen Pet when you log in |
+| Launch at Login | Starts Miploo when you log in |
 | Show Tour | Runs the [first-launch tour](#first-launch) again. While it runs, *Skip Tour* at the top of the menu ends it |
 
 The interface is in English and Turkish. It follows your system language until you pick one under *Language / Dil*; the ChatGPT prompts stay in English.
@@ -86,7 +91,7 @@ Pets follow your Mac's local clock: morning is 06:00–11:00, day 11:00–18:00,
 
 ### When you are away
 
-After five minutes without any keyboard, mouse or trackpad input, the pets finish what they are doing and fall asleep (with a stretch first, if they have one; without Sleep they sit or stand still), and they stay asleep, without moving, until you are back. The first input after that wakes them within a second; they stretch and go back to their routines, and one pet, the one closest to the mouse pointer, welcomes you back (in the morning, the first welcome of the day is a good-morning line). While you are away pets say nothing except a sleepy line as they doze off (touching a pet means you are back, so it answers), and they don't greet each other. Screen Pet only reads the system's "time since the last input", once a second while a pet is on screen; it asks for no permission and does not see what you type or where you click.
+After five minutes without any keyboard, mouse or trackpad input, the pets finish what they are doing and fall asleep (with a stretch first, if they have one; without Sleep they sit or stand still), and they stay asleep, without moving, until you are back. The first input after that wakes them within a second; they stretch and go back to their routines, and one pet, the one closest to the mouse pointer, welcomes you back (in the morning, the first welcome of the day is a good-morning line). While you are away pets say nothing except a sleepy line as they doze off (touching a pet means you are back, so it answers), and they don't greet each other. Miploo only reads the system's "time since the last input", once a second while a pet is on screen; it asks for no permission and does not see what you type or where you click.
 
 ### Greetings
 
@@ -113,15 +118,15 @@ Pets are managed at the top of the import window (*Import Sprite Sheet…*), in 
 - **Choose a pet** by clicking it. Everything below the strip, including *Save*, applies to that pet; with two or more pets the window shows *Saves to* and the pet's name next to *Save*.
 - **New Pet** adds an empty pet with the first free name "Pet 1", "Pet 2" and so on, selects it and lets you type its name. With five pets the button is turned off; delete one to add another.
 - **Rename** (the pencil) edits the selected pet's name in place: 1 to 30 characters, different from every other pet's name ignoring case. Line breaks and tabs become spaces, and invisible control characters (including text-direction marks) can't be used.
-- **Delete** (the trash can) asks first, then moves that pet's sprite sheets and frames to the Trash. You can put the folder back from the Trash; a running Screen Pet notices within a moment, and the pet returns as the next free "Pet N", which you can rename.
+- **Delete** (the trash can) asks first, then moves that pet's sprite sheets and frames to the Trash. You can put the folder back from the Trash; a running Miploo notices within a moment, and the pet returns as the next free "Pet N", which you can rename.
 
 If you have unsaved changes (a loaded image, frames you left out or put back, or a changed scale), switching pets, adding a pet, loading another image or closing the window asks before discarding them. A pet you hid from the menu stays hidden when you import into it; the strip marks it as hidden.
 
-**Updating from a version with one pet:** quit the old Screen Pet first (paw menu, *Quit*), replace the copy in `/Applications` (and any other copy you open, for example one set to open at login) with the new one, then open the new one. Your existing pet becomes "Pet 1" with all of its actions and frames. Nothing is deleted. Only one Screen Pet runs at a time: if another copy is already running, the one you open quits right away. An old copy opened after the update can no longer save a pet; its saves fail instead of starting a second pet.
+**Updating from a version with one pet:** quit the old copy first (paw menu, *Quit*), replace the copy in `/Applications` (and any other copy you open, for example one set to open at login) with the new one, then open the new one. Your existing pet becomes "Pet 1" with all of its actions and frames. Nothing is deleted. Only one copy runs at a time, old ones called Screen Pet included: if another copy is already running, the one you open quits right away. An old copy opened after the update can no longer save a pet; its saves fail instead of starting a second pet.
 
 ## Importing a sprite sheet
 
-Choose *Import Sprite Sheet…*, select the pet at the top of the window and drop the image on the window, or choose it. Screen Pet tells whether it holds every action or a single one.
+Choose *Import Sprite Sheet…*, select the pet at the top of the window and drop the image on the window, or choose it. Miploo tells whether it holds every action or a single one.
 
 <p align="center">
   <img src="assets/import-window.png" alt="The Import Sprite Sheet window with a pet strip at the top listing two pets, Rex and Mia, and New Pet; below it an eight-row sheet of a curly brown dog loaded: a tab per action, the six walk frames, and a review of all eight actions" width="560">
@@ -144,7 +149,7 @@ Importing an action again replaces it. If the old ChatGPT chat is gone, hold Opt
 The app bundle includes `screenpet-cli`, which works on the same pets as the app (`~/Library/Application Support/ScreenPet`). A running app picks up changes immediately.
 
 ```sh
-CLI=/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli
+CLI=/Applications/Miploo.app/Contents/MacOS/screenpet-cli
 
 $CLI prompt --sheet                    # print the one-image prompt (all eight actions)
 $CLI import-sheet pet.png --preview-dir previews   # import every action from one image
@@ -177,7 +182,7 @@ $CLI status --pet "Kedi'm Şans"
 
 ## Claude Code skill
 
-If you use [Claude Code](https://claude.com/claude-code), the `screen-pet` skill takes you from a photo of your pet to a running desktop pet. Ask something like "turn my cat into a desktop pet" and Claude installs Screen Pet if it is missing (after asking you), gives you the one-image ChatGPT prompt to paste next to your photo, imports the image you bring back, looks at every frame of all eight actions for missing limbs, smears or merged frames, offers to leave the bad ones out, and launches the app. If one action came out damaged, Claude gives you that action's prompt for the same ChatGPT chat and imports the redo. With several pets, Claude asks which one the image is for, or adds a new pet with a name you choose; it never deletes, renames or unhides a pet. You do the ChatGPT step yourself: the skill never uploads your photo and never asks for an API key.
+If you use [Claude Code](https://claude.com/claude-code), the `screen-pet` skill takes you from a photo of your pet to a running desktop pet. Ask something like "turn my cat into a desktop pet" and Claude installs Miploo if it is missing (after asking you), gives you the one-image ChatGPT prompt to paste next to your photo, imports the image you bring back, looks at every frame of all eight actions for missing limbs, smears or merged frames, offers to leave the bad ones out, and launches the app. If one action came out damaged, Claude gives you that action's prompt for the same ChatGPT chat and imports the redo. With several pets, Claude asks which one the image is for, or adds a new pet with a name you choose; it never deletes, renames or unhides a pet. You do the ChatGPT step yourself: the skill never uploads your photo and never asks for an API key.
 
 Install it by copying the skill folder into your Claude Code skills folder:
 
@@ -195,8 +200,8 @@ Requires macOS 14 or later and Xcode (or the Swift toolchain) with Swift 5.10 or
 ```sh
 swift build                   # debug build
 swift test                    # run the tests
-scripts/build-app.sh          # universal dist/ScreenPet.app, ad-hoc signed
-open dist/ScreenPet.app
+scripts/build-app.sh          # universal dist/Miploo.app, ad-hoc signed
+open dist/Miploo.app
 ```
 
 The sample pet is `Sources/ScreenPet/Resources/sample-pet.webp`, made from `Tests/ScreenPetCoreTests/Fixtures/sample-grid8.png` by `scripts/derive-sample-pet.sh` (needs `cwebp`); the app imports it on first launch like any one-image sheet.
@@ -220,7 +225,7 @@ For the project owner. Releases need a **Developer ID Application** certificate;
    SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=screenpet-notary scripts/release.sh 0.1.0
    ```
 
-The script signs, notarizes and staples the app, then creates the GitHub release `v0.1.0` with `ScreenPet.zip` attached. It needs an authenticated `gh` CLI.
+The script signs, notarizes and staples the app, then creates the GitHub release `v0.1.0` with `Miploo.zip` attached. It needs an authenticated `gh` CLI.
 
 ## License
 
@@ -230,4 +235,4 @@ License: TBD by the project owner.
 
 The sample pet Boncuk is the project owner's own image.
 
-The speech bubble text uses [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), Copyright 2021 The Pixelify Sans Project Authors, licensed under the SIL Open Font License 1.1 (see `Sources/ScreenPet/Resources/OFL.txt`). The font is bundled with the app and loaded for Screen Pet only; it is not installed on your Mac.
+The speech bubble text uses [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), Copyright 2021 The Pixelify Sans Project Authors, licensed under the SIL Open Font License 1.1 (see `Sources/ScreenPet/Resources/OFL.txt`). The font is bundled with the app and loaded for Miploo only; it is not installed on your Mac.

@@ -1,11 +1,11 @@
 ---
 name: screen-pet
-description: Use when the user wants to turn a photo of their pet (cat, dog, any animal) into an animated pixel art desktop pet on macOS, wants to use Screen Pet to make, import, fix or update their pet's animations or add another animal, or has a ChatGPT sprite sheet on a magenta background to import as a walking, sitting, sleeping, falling or petted pet.
+description: Use when the user wants to turn a photo of their pet (cat, dog, any animal) into an animated pixel art desktop pet on macOS, wants to use Miploo (formerly Screen Pet) to make, import, fix or update their pet's animations or add another animal, or has a ChatGPT sprite sheet on a magenta background to import as a walking, sitting, sleeping, falling or petted pet.
 ---
 
-# Screen Pet
+# Miploo
 
-Screen Pet is a macOS 14+ menu bar app that animates a pet along the bottom of the screen. Its frames come from a sprite sheet the user generates in ChatGPT: pixel art on a magenta (#FF00FF) background, one row per action. The main path is **one image with eight rows** (walk, run, idle, sit, stretch, sleep, fall, petted). A single-row sheet for one action is the fallback for repairing a damaged action. The user can keep up to five pets, all walking at once, each with its own actions. You guide the user through install, the ChatGPT step, import and a frame check.
+Miploo (called Screen Pet before) is a macOS 14+ menu bar app that animates a pet along the bottom of the screen. Its frames come from a sprite sheet the user generates in ChatGPT: pixel art on a magenta (#FF00FF) background, one row per action. The main path is **one image with eight rows** (walk, run, idle, sit, stretch, sleep, fall, petted). A single-row sheet for one action is the fallback for repairing a damaged action. The user can keep up to five pets, all walking at once, each with its own actions. You guide the user through install, the ChatGPT step, import and a frame check.
 
 **Talk to the user in their language.** Commands and prompts stay as written; the ChatGPT prompts are English on purpose.
 
@@ -16,8 +16,10 @@ Screen Pet is a macOS 14+ menu bar app that animates a pet along the bottom of t
 The CLI ships inside the app. Shell variables do not persist between your commands, so use the full path every time:
 
 ```sh
-/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli <command>
+<app>/Contents/MacOS/screenpet-cli <command>
 ```
+
+**The app path.** `<app>` means the app that step 1 found: `/Applications/Miploo.app` if it exists, otherwise `/Applications/ScreenPet.app` (the same app under its earlier name). Like `<work>`, write it out in full in every command; never put it in a shell variable. After you install or update the app in step 1, `<app>` is `/Applications/Miploo.app`.
 
 **Work folder.** Before step 1, run `mktemp -d` once and note the path it prints. Below, `<work>` means that literal path: write it out in full in every command and when you read an image. Never put it in a shell variable.
 
@@ -39,39 +41,39 @@ Only `walk` is required; the pet appears as soon as walk is imported, and every 
 
 ## 1. Install the app (only if missing)
 
-Check `ls -d /Applications/ScreenPet.app`. If it exists, run its `pets` command (step 2 needs it anyway):
+Run `ls -d /Applications/Miploo.app /Applications/ScreenPet.app`. If `Miploo.app` exists, it is `<app>`; otherwise, if `ScreenPet.app` exists (the app's earlier name), that is `<app>`. Run its `pets` command (step 2 needs it anyway):
 
 ```sh
-/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli pets
+<app>/Contents/MacOS/screenpet-cli pets
 ```
 
 - If it prints pet lines or nothing and exits 0, use this app and go to step 2.
-- If it fails with `screenpet-cli: unknown command 'pets'; usage: screenpet-cli <import|import-sheet|exclude|prompt|status|remove> [options] [--root <dir>]` (or any `unknown command 'pets'` line), the installed app is **older than this skill**: it keeps a single pet in a different place, and anything imported with it would land outside the pets this skill manages. Stop here and run **no** `import`, `import-sheet`, `exclude`, `remove` or `status` with it. Tell the user their Screen Pet is out of date and offer to update it as described under *Updating an older copy* below.
+- If it fails with `screenpet-cli: unknown command 'pets'; usage: screenpet-cli <import|import-sheet|exclude|prompt|status|remove> [options] [--root <dir>]` (or any `unknown command 'pets'` line), the installed app is **older than this skill**: it keeps a single pet in a different place, and anything imported with it would land outside the pets this skill manages. Stop here and run **no** `import`, `import-sheet`, `exclude`, `remove` or `status` with it. Tell the user their copy of the app is out of date and offer to update it as described under *Updating an older copy* below.
 
 If the user asks to update an existing copy, ask before removing it.
 
-If it is missing, tell the user exactly this before doing anything, and wait for a yes: you will download `ScreenPet.zip` (the signed, notarized release) from `https://github.com/Emreerm/screen-pet-skill/releases/latest`, check its signature with Gatekeeper, and copy `ScreenPet.app` into `/Applications`. Never use `sudo`.
+If both are missing, tell the user exactly this before doing anything, and wait for a yes: you will download `Miploo.zip` (the signed, notarized release) from `https://github.com/Emreerm/screen-pet-skill/releases/latest`, check its signature with Gatekeeper, and copy `Miploo.app` into `/Applications`. Never use `sudo`.
 
 Run it as one command, exactly as chained: each step runs only if the previous one succeeded, so a failed download or a rejected signature stops before anything reaches `/Applications`, and the last guard refuses to overwrite an existing app.
 
 ```sh
-curl -fL -o "<work>/ScreenPet.zip" https://github.com/Emreerm/screen-pet-skill/releases/latest/download/ScreenPet.zip && ditto -x -k "<work>/ScreenPet.zip" "<work>/unzipped" && spctl -a -vv "<work>/unzipped/ScreenPet.app" && [ ! -e /Applications/ScreenPet.app ] && ditto "<work>/unzipped/ScreenPet.app" /Applications/ScreenPet.app
+curl -fL -o "<work>/Miploo.zip" https://github.com/Emreerm/screen-pet-skill/releases/latest/download/Miploo.zip && ditto -x -k "<work>/Miploo.zip" "<work>/unzipped" && spctl -a -vv "<work>/unzipped/Miploo.app" && [ ! -e /Applications/Miploo.app ] && [ ! -e /Applications/ScreenPet.app ] && ditto "<work>/unzipped/Miploo.app" /Applications/Miploo.app
 ```
 
 - **Verify before copying.** `spctl` must print `accepted` and `source=Notarized Developer ID`. If it rejects the app, the chain stops: do not copy or launch it by other means; show the user the output.
 - **Download fails (curl 404 or similar):** say plainly that no release is published yet. Offer to build from source, only if the user agrees and has the Xcode command line tools with Swift 5.10+ (`xcode-select -p` succeeds; otherwise they can install them with `xcode-select --install`). Run as one command:
   ```sh
-  xcode-select -p && git clone https://github.com/Emreerm/screen-pet-skill.git "<work>/screen-pet-skill" && cd "<work>/screen-pet-skill" && bash scripts/build-app.sh && [ ! -e /Applications/ScreenPet.app ] && ditto dist/ScreenPet.app /Applications/ScreenPet.app
+  xcode-select -p && git clone https://github.com/Emreerm/screen-pet-skill.git "<work>/screen-pet-skill" && cd "<work>/screen-pet-skill" && bash scripts/build-app.sh && [ ! -e /Applications/Miploo.app ] && [ ! -e /Applications/ScreenPet.app ] && ditto dist/Miploo.app /Applications/Miploo.app
   ```
   A source build is ad-hoc signed, so `spctl` rejects it by design. Skip the `spctl` check for a source build; it applies only to the downloaded release.
 
-**Updating an older copy.** Tell the user what will happen and wait for a yes: you will download `ScreenPet.zip` from the same release page (or, if no release is published, build it from source as above, which needs their agreement and the Xcode command line tools), check the download with `spctl`, move their current `/Applications/ScreenPet.app` into `<work>` (the temporary work folder; nothing is deleted, but the system clears that folder eventually) and copy the new app into `/Applications`. Never use `sudo`. Ask the user to quit Screen Pet first (paw menu, *Quit*): a copy left running keeps the new one from starting. Then run, as one command (for a source build, replace the first three steps with the build command above without its final copy, and use `dist/ScreenPet.app` as the source):
+**Updating an older copy.** Tell the user what will happen and wait for a yes: you will download `Miploo.zip` from the same release page (or, if no release is published, build it from source as above, which needs their agreement and the Xcode command line tools), check the download with `spctl`, move their current `<app>` into `<work>` (the temporary work folder; nothing is deleted, but the system clears that folder eventually) and copy the new app into `/Applications` as `Miploo.app`. Never use `sudo`. Ask the user to quit the app first (paw menu, *Quit*): a copy left running keeps the new one from starting. Then run, as one command (for a source build, replace the first three steps with the build command above up to and including `bash scripts/build-app.sh` (without its `[ ! -e … ]` checks and final copy), follow it with `&& [ -d dist/Miploo.app ]` so nothing is moved unless the build produced `Miploo.app`, and use `dist/Miploo.app` as the source):
 
 ```sh
-curl -fL -o "<work>/ScreenPet.zip" https://github.com/Emreerm/screen-pet-skill/releases/latest/download/ScreenPet.zip && ditto -x -k "<work>/ScreenPet.zip" "<work>/unzipped" && spctl -a -vv "<work>/unzipped/ScreenPet.app" && mv /Applications/ScreenPet.app "<work>/ScreenPet-previous.app" && ditto "<work>/unzipped/ScreenPet.app" /Applications/ScreenPet.app
+curl -fL -o "<work>/Miploo.zip" https://github.com/Emreerm/screen-pet-skill/releases/latest/download/Miploo.zip && ditto -x -k "<work>/Miploo.zip" "<work>/unzipped" && spctl -a -vv "<work>/unzipped/Miploo.app" && mv "<app>" "<work>/previous.app" && [ ! -e /Applications/Miploo.app ] && ditto "<work>/unzipped/Miploo.app" /Applications/Miploo.app
 ```
 
-Then run `pets` again. The pet the old version kept becomes "Pet 1", with all of its actions; nothing is deleted. If `pets` still fails with `unknown command 'pets'`, stop and show the user the output.
+From here on `<app>` is `/Applications/Miploo.app`. If the old copy was `ScreenPet.app` and the user had turned on *Launch at Login*, tell them to turn it off and on again once in the new app's paw menu, so the login item opens the new app; if the item is greyed out or Screen Pet still opens at login, they remove Screen Pet under System Settings > General > Login Items & Extensions, then turn *Launch at Login* on in Miploo. Then run `pets` again. The pet the old version kept becomes "Pet 1", with all of its actions; nothing is deleted. If `pets` still fails with `unknown command 'pets'`, stop and show the user the output.
 
 ## 2. Choose the pet and see what it has
 
@@ -84,7 +86,7 @@ Run `pets`, then settle which pet this session works on **before importing anyth
 **Every** `import`, `import-sheet`, `exclude`, `status` and `remove` command below shows `--pet '<name>'`. Leave it out only when `pets` listed zero or one pet and the work is for that pet; otherwise always pass it. Write the name exactly as `pets` or `add-pet` printed it, fully decoded from JSON (every `\` escape: `\"`, `\\`, `\n`, `\u00e9` and so on), in single quotes, writing each `'` inside it as `'\''`. This is safe for spaces, apostrophes and any letters:
 
 ```sh
-/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli status --pet 'Kedi'\''m Şans'
+<app>/Contents/MacOS/screenpet-cli status --pet 'Kedi'\''m Şans'
 ```
 
 If a command fails with `no pet named …` or `the pet '<name>' was removed; nothing was saved` (the user may have renamed or deleted the pet in the app), run `pets` again and ask which pet to use; never take the names from the error line.
@@ -106,7 +108,7 @@ One generation covers all eight actions, which matters because the free ChatGPT 
 ## 4. Import and check every action
 
 ```sh
-/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli import-sheet "<path>" --pet '<name>' --preview-dir "<work>/previews"
+<app>/Contents/MacOS/screenpet-cli import-sheet "<path>" --pet '<name>' --preview-dir "<work>/previews"
 ```
 
 This saves every usable row at once. Errors (exit 1, nothing saved):
@@ -131,12 +133,12 @@ The previews are wide and short, so small damage is easy to miss. When a frame l
 Report per action and frame number (for example "sit, frame 4: the front leg is faded"), propose which frames to leave out, and apply only after the user agrees, one command per action:
 
 ```sh
-/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli exclude --pet '<name>' --action <action> --frames 4 --preview "<work>/previews/<action>.png"
+<app>/Contents/MacOS/screenpet-cli exclude --pet '<name>' --action <action> --frames 4 --preview "<work>/previews/<action>.png"
 ```
 
 `--frames` replaces the previous list, so always pass the complete set. Keep at least 2 frames in each action. If more frames of an action are bad than good, or the whole row is damaged, repair that action in step 5 instead. If everything looks clean, say so and exclude nothing. Finish with `status --pet '<name>'` and summarize what each action has.
 
-If the user prefers to check frames visually: `open -a ScreenPet --args --open-import "<path>"` opens the app's import window with the image loaded, one tab per action, where they click frames to leave them out and save. With several pets, they first click the pet in the strip at the top; the footer names the pet it saves to. Launch arguments only reach an app that is not running yet, so quit Screen Pet from the paw menu first if it is open.
+If the user prefers to check frames visually: `open "<app>" --args --open-import "<path>"` opens the app's import window with the image loaded, one tab per action, where they click frames to leave them out and save. With several pets, they first click the pet in the strip at the top; the footer names the pet it saves to. Launch arguments only reach an app that is not running yet, so quit the app from the paw menu first if it is open.
 
 ## 5. Repair one action (fallback)
 
@@ -145,7 +147,7 @@ If walk itself is badly damaged or was skipped, ask the user to regenerate the w
 For any other action that was skipped or came out damaged, run `prompt <action> --follow-up` and print it verbatim in a code block. The user pastes it into the **same** ChatGPT chat, which keeps the character consistent, and downloads the single-row image. If that chat is gone, use `prompt <action>` (the full prompt) with the photo in a new chat. Then:
 
 ```sh
-/Applications/ScreenPet.app/Contents/MacOS/screenpet-cli import "<path>" --pet '<name>' --action <action> --preview "<work>/preview.png"
+<app>/Contents/MacOS/screenpet-cli import "<path>" --pet '<name>' --action <action> --preview "<work>/preview.png"
 ```
 
 If `import` says `'<path>' has <n> rows; use import-sheet for a sheet with all actions`, the repair image holds a caption or a stray band besides the row: ask the user to regenerate it. Never answer that error with `import-sheet --rows`.
@@ -154,4 +156,4 @@ Single-row sheets have 8 frames for walk, run and stretch and 6 for the others (
 
 ## 6. Launch
 
-Run `open -a ScreenPet`. The paw icon appears in the menu bar and the pet walks along the bottom of the screen. If the app was already running, it has already picked up the changes; every pet that has a walk and is not hidden walks at the same time. Tell the user what the pet now does: it strolls, looks around, sits, naps (stretching before and after) and sprints, depending on which actions exist; dragged up and released, it falls back down; moving the mouse onto it and holding it still there (without clicking) pets it, except while it sleeps.
+Run `open "<app>"`. The paw icon appears in the menu bar and the pet walks along the bottom of the screen. If the app was already running, it has already picked up the changes; every pet that has a walk and is not hidden walks at the same time. Tell the user what the pet now does: it strolls, looks around, sits, naps (stretching before and after) and sprints, depending on which actions exist; dragged up and released, it falls back down; moving the mouse onto it and holding it still there (without clicking) pets it, except while it sleeps.

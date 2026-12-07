@@ -94,8 +94,8 @@ enum LibraryCall {
         case .trashFailed:
             return "the pet could not be moved to the Trash"
         case .unsupportedVersion(let version):
-            return "the pet library was written by a newer version of Screen Pet (version \(version)); "
-                + "update Screen Pet"
+            return "the pet library was written by a newer version of Miploo (version \(version)); "
+                + "update Miploo"
         }
     }
 

@@ -47,7 +47,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         self.library = library
         self.onImport = onImport
         super.init()
-        statusItem.button?.image = Self.symbol("pawprint.fill", label: "Screen Pet")
+        statusItem.button?.image = Self.symbol("pawprint.fill", label: "Miploo")
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
@@ -298,11 +298,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func showCopiedFeedback() {
         feedbackGeneration += 1
         let generation = feedbackGeneration
-        statusItem.button?.image = Self.symbol("checkmark", label: "Screen Pet")
+        statusItem.button?.image = Self.symbol("checkmark", label: "Miploo")
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.copiedFeedbackDuration)
             guard let self, self.feedbackGeneration == generation else { return }
-            self.statusItem.button?.image = Self.symbol("pawprint.fill", label: "Screen Pet")
+            self.statusItem.button?.image = Self.symbol("pawprint.fill", label: "Miploo")
         }
     }
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds dist/ScreenPet.app (universal arm64 + x86_64) from the Swift package.
+# Builds dist/Miploo.app (universal arm64 + x86_64) from the Swift package.
 #
 # Environment:
-#   OUT_DIR        Folder that receives ScreenPet.app (default: dist/ in the repository).
+#   OUT_DIR        Folder that receives Miploo.app (default: dist/ in the repository).
 #   VERSION        Bundle version (default 0.1.0).
 #   SIGN_IDENTITY  Code signing identity, e.g. "Developer ID Application: …".
 #                  When set, binaries and bundle are signed with the hardened
@@ -32,7 +32,7 @@ ICON_SOURCE="$REPO_ROOT/assets/app-logo.png"
 PLIST_TEMPLATE="$REPO_ROOT/scripts/Info.plist"
 DIST="${OUT_DIR:-$REPO_ROOT/dist}"
 RESOURCES_SOURCE="$REPO_ROOT/Sources/ScreenPet/Resources"
-APP="$DIST/ScreenPet.app"
+APP="$DIST/Miploo.app"
 CONTENTS="$APP/Contents"
 # Helper first: signing the main executable seals the bundle, which needs the helper signed.
 BINARIES=("screenpet-cli" "ScreenPet")
@@ -104,3 +104,7 @@ fi
 codesign --verify --deep --strict "$APP" || die "signature verification failed"
 
 echo "==> Done: $APP (version $VERSION)"
+# The app was called ScreenPet.app before; this script never deletes a copy it did not just build.
+if [[ -e "$DIST/ScreenPet.app" ]]; then
+    echo "    Note: $DIST/ScreenPet.app is an older build under the previous name; open $APP instead."
+fi
