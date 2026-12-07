@@ -24,7 +24,8 @@ public struct EncounterCandidate: Equatable, Sendable {
     }
 }
 
-/// Which two pets greet: the closest free pair with less than `maxGap` points between their visible areas,
+/// Which two pets greet: the closest free pair whose visible areas do not overlap and are less than `maxGap`
+/// points apart,
 /// neither pet greeted in the last `petCooldown` seconds and the pair not in the last `pairCooldown`.
 public struct EncounterRules: Sendable {
     public static let maxGap: Double = 24
@@ -56,7 +57,8 @@ public struct EncounterRules: Sendable {
         for (index, a) in free.enumerated() {
             for b in free[(index + 1)...] where a.id != b.id {
                 let gap = max(a.opaqueMinX, b.opaqueMinX) - min(a.opaqueMaxX, b.opaqueMaxX)
-                guard gap < Self.maxGap, !isCooling(Pair(a.id, b.id), now: now) else { continue }
+                // Overlapping pets would greet standing on top of each other; they may greet once apart.
+                guard gap >= 0, gap < Self.maxGap, !isCooling(Pair(a.id, b.id), now: now) else { continue }
                 if let best, best.gap <= gap { continue }
                 best = Self.leftFirst(a, b, gap: gap)
             }

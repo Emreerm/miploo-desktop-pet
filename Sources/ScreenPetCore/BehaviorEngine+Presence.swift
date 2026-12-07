@@ -17,7 +17,7 @@ public extension BehaviorEngine {
     }
 
     /// Away: after the current step (and any reaction) the pet goes to sleep and stays asleep.
-    /// Back: it wakes (stretch if imported), pauses 1–2 s, resumes routines.
+    /// Back: it wakes (stretch if imported), pauses 1–2 s, resumes routines; a pet that slept starts the nap cooldown.
     mutating func setUserAway(_ away: Bool) {
         guard away != presence.isUserAway else { return }
         presence.isUserAway = away
@@ -49,7 +49,7 @@ extension BehaviorEngine {
         return true
     }
 
-    /// A nap already in its sleep step becomes the away rest: it stays asleep, and no cooldown starts.
+    /// A nap already in its sleep step becomes the away rest: it stays asleep; the cooldown starts when it wakes.
     private mutating func keepNapAsleep() {
         guard snapshot.mode == .routine, !isPausing, snapshot.routine == .nap, snapshot.action == .sleep else { return }
         napSleepStarted = false
@@ -70,6 +70,8 @@ extension BehaviorEngine {
             plan = [plan[stepIndex], pause]
             return
         }
+        // Coming back from the away sleep starts the nap cooldown, as waking from a nap does.
+        napSleepStarted = true
         finishRoutine()
         isPausing = true
         plan = (actions[.stretch] != nil ? [RoutineStep(.stretch, .playthrough)] : []) + [pause]

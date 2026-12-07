@@ -62,11 +62,11 @@ Kullanıcı "2 ve 3 ile başlayalım" dedi; ayrıntılar aşağıdaki gibi karar
 - Uzakta olunca her pet, o an oynadığı adım bitince uykuya geçer: esneme (varsa), sonra kullanıcı dönene kadar uyku. Uyku görseli yoksa oturma, o da yoksa bekleme pozunda kalır. Sürüklenen, düşen ya da sevilen pet önce onu bitirir.
 - Dönünce: uyuyan pet esneyerek (varsa) uyanır, 1–2 sn bekler, rutinlerine döner. Yalnızca bir pet karşılama cümlesi söyler ("Hoş geldin!"; sabah diliminde ve o gün ilk dönüşse "Günaydın!" türü). Karşılama her dönüşte bir kez, olasılık 1,0.
 - Uzaktayken pet konuşmaz (uykuya dalma cümlesi hariç) ve selamlaşmaz.
-- Uzakta uyku, kestirme bekleme süresini başlatmaz.
+- Uzakta uykudan uyanış, kestirme bekleme süresini başlatır (pet karşıladıktan hemen sonra yeniden kestirmez).
 
 ### Karşılaşma
 
-- Koşul: iki pet de rutin modunda, ayakta ya da yürüyor/koşuyor (uyumuyor, oturmuyor, esnemiyor), sürüklenmiyor; kullanıcı uzakta değil; görünen alanlarının yatay aralığı 24 noktadan az; ikisi de son 60 sn içinde selamlaşmamış; aynı çift son 180 sn içinde selamlaşmamış. Aynı adımda birden fazla çift uygunsa en yakın çift seçilir; aynı anda tek selamlaşma olur.
+- Koşul: iki pet de rutin modunda, ayakta ya da yürüyor/koşuyor (uyumuyor, oturmuyor, esnemiyor), sürüklenmiyor; kullanıcı uzakta değil; görünen alanları üst üste binmiyor ve yatay aralıkları 24 noktadan az; ikisi de son 60 sn içinde selamlaşmamış; aynı çift son 180 sn içinde selamlaşmamış. Aynı adımda birden fazla çift uygunsa en yakın çift seçilir; aynı anda tek selamlaşma olur.
 - Olan: ikisi de durur (hareket eden, fren yaparak; yön hareket halindeyken değişmez), durduktan sonra birbirine döner. Solda olan önce selam verir; balonu bitince diğeri karşılık verir. Sonra ikisi de 1–2 sn bekleyip yeni rutin seçer; ilk hareket adımlarında birbirlerinden uzaklaşan yöne giderler.
 - Cümleler: selam ve karşılık için her dilde en az 6'şar cümle. Mümkünse karşıdaki petin adı geçer ("Selam Tarçın!"); ad cümleyi 26 karakterin üstüne çıkarıyorsa ya da fontta olmayan karakter içeriyorsa adsız cümle kullanılır.
 - Konuşma Balonları kapalıysa ya da başka bir pet o an konuşuyorsa selamlaşma yine olur ama o balon atlanır; toplam duruş 8 sn'yi geçmez.

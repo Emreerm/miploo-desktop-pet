@@ -347,7 +347,7 @@ final class BehaviorPresenceTests: XCTestCase {
     }
 
     /// Review Focus 5: the away sleep never starts the nap cooldown.
-    func testAwaySleepNeverStartsTheNapCooldown() {
+    func testWakingFromAwaySleepStartsTheNapCooldown() {
         var e = engine()
         e.begin(.nap)
         XCTAssertEqual(e.snapshot.action, .stretch)
@@ -360,9 +360,37 @@ final class BehaviorPresenceTests: XCTestCase {
         XCTAssertEqual(e.snapshot.routine, .nap)
         run(&e, seconds: 200)
         e.setUserAway(false)
+        XCTAssertEqual(e.timeSinceNap, 0, "coming back starts the cooldown, as waking from a nap does")
         run(&e, seconds: 10, until: { !$0.isPausing })
         XCTAssertFalse(e.isPausing)
-        XCTAssertEqual(e.timeSinceNap, .infinity)
+        XCTAssertLessThan(e.timeSinceNap, 10)
+    }
+
+    /// Over many seeds, a pet that woke for the user's return never picks a nap within the cooldown.
+    func testNoNapWithinTheCooldownAfterComingBack() {
+        var napsAfterCooldown = 0
+        for seed in 0..<200 as Range<UInt64> {
+            var e = engine(seed: seed)
+            e.setUserAway(true)
+            run(&e, seconds: 120, until: { $0.snapshot.isAwaySleeping })
+            XCTAssertTrue(e.snapshot.isAwaySleeping, "seed \(seed) never fell asleep")
+            run(&e, seconds: 30)
+            e.setUserAway(false)
+            var napped = false
+            run(&e, seconds: BehaviorEngine<SplitMix64>.napCooldown - 1, check: { _, after in
+                if after.routine == .nap { napped = true }
+            })
+            XCTAssertFalse(napped, "seed \(seed) napped within the cooldown after coming back")
+            // Only whether naps come back is checked here. The ticks skip `run`'s movement checks, which flag the
+            // pre-existing edge-brake jolt (a sprint braking into the edge hands over to its slow-down walk; present
+            // since change #40 and reproduced identically before this plan) on a few seeds over 600 s.
+            for _ in 0..<Int(600 / Self.dt) where !napped {
+                e.tick(dt: Self.dt, minX: 0, maxX: 1000)
+                napped = e.snapshot.routine == .nap
+            }
+            if napped { napsAfterCooldown += 1 }
+        }
+        XCTAssertGreaterThan(napsAfterCooldown, 0, "naps return once the cooldown is over")
     }
 
     /// Away during a nap's stretch into sleep: that stretch is the only one, then the away sleep.
@@ -397,8 +425,8 @@ final class BehaviorPresenceTests: XCTestCase {
         XCTAssertTrue(e.snapshot.isAwaySleeping)
     }
 
-    /// A nap already asleep becomes the away sleep; its end does not start the cooldown either.
-    func testNapAsleepStaysAsleepWithoutCooldown() {
+    /// A nap already asleep becomes the away sleep; waking on return starts the cooldown.
+    func testNapAsleepStaysAsleepAndWakingStartsTheCooldown() {
         var e = engine()
         e.begin(.nap)
         e.tick(dt: 1.5, minX: 0, maxX: 1000)
@@ -414,7 +442,7 @@ final class BehaviorPresenceTests: XCTestCase {
         e.setUserAway(false)
         let seen = run(&e, seconds: 10, until: { !$0.isPausing })
         XCTAssertEqual(Array(seen.prefix(2)), [.stretch, .idle])
-        XCTAssertEqual(e.timeSinceNap, .infinity)
+        XCTAssertLessThan(e.timeSinceNap, 10)
     }
 
     /// Back before the pet got to sleep: nothing visible happens.

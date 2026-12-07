@@ -58,6 +58,9 @@ final class PetController {
     var speech: ShownSpeech?
     /// When `--demo-speech` speaks.
     var demoSpeechAt: CFTimeInterval?
+    /// The local hour and whether the user is away, as the coordinator last set them; every new engine gets them.
+    private(set) var hour = 12
+    private(set) var isUserAway = false
 
     init(store: PetStore, ticker: PetTicker, speechFloor: SpeechFloor, demo: PetDemo = PetDemo(),
          startX: Double? = nil, label: String = "pet") {
@@ -110,6 +113,8 @@ final class PetController {
             let x = previousX ?? startX ?? currentVisibleFrame().map { Double($0.midX) } ?? 0
             engine = BehaviorEngine(actions: loaded.timings, startX: x.isFinite ? x : 0,
                                     rng: SystemRandomNumberGenerator())
+            engine?.setDayPart(DayPart(hour: hour))
+            engine?.setUserAway(isUserAway)
             lastTickTime = nil
             startTicking()
             update(dt: 0)
@@ -140,6 +145,18 @@ final class PetController {
         endSpeech()
         window.orderOut(nil)
         window.close()
+    }
+
+    /// Pushes the hour's day part and the user's presence into the engine, each only when it changed.
+    func setPresence(hour: Int, isUserAway: Bool) {
+        if DayPart(hour: hour) != DayPart(hour: self.hour) {
+            engine?.setDayPart(DayPart(hour: hour))
+        }
+        if isUserAway != self.isUserAway {
+            engine?.setUserAway(isUserAway)
+        }
+        self.hour = hour
+        self.isUserAway = isUserAway
     }
 
     // MARK: - Ticking

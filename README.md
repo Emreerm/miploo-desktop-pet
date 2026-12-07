@@ -69,9 +69,21 @@ Your pet can have eight actions, in this row order on the one-image sheet. **Onl
 
 ## What your pet does
 
-- **Routines.** Instead of picking one random action after another, the pet plays short routines: a stroll (walk, then a pause), looking around, a rest (sitting down, then standing up), a nap (stretch, sleep, stretch again) and a sprint (run, slow to a walk, then a pause). A routine is only chosen when its main action is imported (a nap needs Sleep, a sprint needs Run), so a pet with only Walk just strolls, pausing on its first walk frame. When there is a choice, the same routine doesn't play twice in a row, and after a nap the next one waits at least two minutes.
+- **Routines.** Instead of picking one random action after another, the pet plays short routines: a stroll (walk, then a pause), looking around, a rest (sitting down, then standing up), a nap (stretch, sleep, stretch again) and a sprint (run, slow to a walk, then a pause). A routine is only chosen when its main action is imported (a nap needs Sleep, a sprint needs Run), so a pet with only Walk just strolls, pausing on its first walk frame. When there is a choice, the same routine doesn't play twice in a row, and after a nap (or after waking up when you come back) the next one waits at least two minutes, one minute at night.
 - **Falling.** Drag the pet up and let go: it falls back down to the bottom of the screen. Without a Fall animation it falls in its Idle (or Walk) pose.
 - **Petting.** Rest the mouse on the pet for a moment, without clicking, and it stops to be petted until shortly after you move away. Passing over it does not count, and neither does the pet walking under a mouse you left still; a sleeping pet is not woken. You can still click and drag it while it is being petted. Without a Petted animation it stops in its Sit (or Idle) animation instead.
+
+### Time of day
+
+Pets follow your Mac's local clock: morning is 06:00–11:00, day 11:00–18:00, evening 18:00–23:00 and night 23:00–06:00. At night they nap more often (with a shorter wait between naps) and sleep longer. Speech bubbles follow the clock too: "Good morning" only in the morning, lunch lines only between 12:00 and 14:00, "Good night" only in the evening and at night.
+
+### When you are away
+
+After five minutes without any keyboard, mouse or trackpad input, the pets finish what they are doing and fall asleep (with a stretch first, if they have one; without Sleep they sit or stand still), and they stay asleep, without moving, until you are back. The first input after that wakes them within a second; they stretch and go back to their routines, and one pet, the one closest to the mouse pointer, welcomes you back (in the morning, the first welcome of the day is a good-morning line). While you are away pets say nothing except a sleepy line as they doze off (touching a pet means you are back, so it answers), and they don't greet each other. Screen Pet only reads the system's "time since the last input", once a second while a pet is on screen; it asks for no permission and does not see what you type or where you click.
+
+### Greetings
+
+When two pets come close while both are standing or walking, they stop (a moving pet slows to a stop first), turn to face each other and say hello: the pet on the left greets, using the other pet's name when it fits in the bubble, and the other answers. Then both go on with their routines, heading away from each other. A pet greets at most once a minute and the same two pets at most once every three minutes, so they don't stand around chatting; a greeting takes at most eight seconds. Dragging or petting either pet, or hiding it, ends the greeting at once. With *Speech Bubbles* off they still stop and face each other, without the bubbles.
 
 ## Speech bubbles
 
@@ -81,11 +93,11 @@ Now and then a pet says a short line in its own voice, in a pixel speech bubble 
 - often when it falls asleep or wakes up,
 - and, while it stands or sits, once every few minutes on its own.
 
-Bubbles stay rare: a pet waits at least 20 seconds between lines, never says the same line twice in a row, and only one pet talks at a time. Petting, picking up and landing are the exception: the pet always answers your touch, even seconds after its last line, replacing its own bubble at once and taking the word from any other pet that is talking. The text types itself out, stays a few seconds (never more than five) and the bubble closes. Bubbles never catch clicks, so you can click whatever is under them. A hidden pet doesn't talk, and a bubble closes when its pet is hidden or removed. Turn bubbles off with *Speech Bubbles* in the paw menu; with them off no bubble window is made and nothing is drawn, and each pet only checks the switch as it moves.
+Bubbles stay rare: a pet waits at least 20 seconds between lines, never says the same line twice in a row, and only one pet talks at a time. Petting, picking up and landing are the exception: the pet always answers your touch, even seconds after its last line, replacing its own bubble at once and taking the word from any other pet that is talking. The welcome when you come back and the greetings between pets also skip the 20-second wait, but they never cut into another bubble: they wait up to two seconds for it to close, and are left out after that. The text types itself out, stays a few seconds (never more than five) and the bubble closes. Bubbles never catch clicks, so you can click whatever is under them. A hidden pet doesn't talk, and a bubble closes when its pet is hidden or removed. Turn bubbles off with *Speech Bubbles* in the paw menu; with them off no bubble window is made and nothing is drawn, and each pet only checks the switch as it moves.
 
 ## Several pets
 
-You can keep up to five pets, for example your dog and your cat, and they all walk along the bottom of the screen at the same time. Each pet has its own actions and plays its own routines; they start spread out across the screen and don't interact, so they may walk past or over each other. *Pet Size* applies to all of them.
+You can keep up to five pets, for example your dog and your cat, and they all walk along the bottom of the screen at the same time. Each pet has its own actions and plays its own routines; they start spread out across the screen, may walk past or over each other, and say hello when they meet (see [Greetings](#greetings)). *Pet Size* applies to all of them.
 
 Pets are managed at the top of the import window (*Import Sprite Sheet…*), in a strip with one entry per pet: its first walk frame and its name.
 

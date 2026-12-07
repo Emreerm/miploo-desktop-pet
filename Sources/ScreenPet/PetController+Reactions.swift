@@ -119,4 +119,14 @@ extension PetController {
             demoSpeechAt = CACurrentMediaTime() + Self.demoSpeechDelay
         }
     }
+
+    /// `--demo-meet`: the pet stands facing `facing`, pauses 1–2 s, and its first move heads that way. An
+    /// encounter hold begun and ended at once is the engine's own way to set where a pet goes next.
+    func startDemoMeet(facing: Facing) {
+        guard var engine, engine.beginEncounter(facing: facing, maxHold: 0) else { return }
+        engine.endEncounter(leave: facing)
+        self.engine = engine
+        lastTickTime = nil
+        update(dt: 0)
+    }
 }

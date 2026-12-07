@@ -20,7 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Settings.shared.applyLanguage()
         AppResources.registerFonts()
-        let coordinator = PetCoordinator(library: library, demo: launchOptions.demo)
+        let coordinator = PetCoordinator(library: library, demo: launchOptions.demo,
+                                         presenceDemo: launchOptions.presenceDemo, demoMeet: launchOptions.demoMeet)
         self.coordinator = coordinator
         coordinator.start()
         watcher.start()
@@ -52,11 +53,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// `--import-confirm-discard` shows the unsaved-changes question when there is unsaved work (neither button acts).
 /// `--demo-drop <points>`, `--demo-hover <seconds>` and `--demo-speech <text>` trigger a reaction once at launch on the
 /// default pet (see `PetDemo`).
+/// `--demo-away <seconds>` counts the user as away from that many seconds after launch until `--demo-back <seconds>`
+/// after launch (never back without it), instead of the system's idle time; `--demo-hour <0-23>` fixes the local
+/// hour; `--demo-meet` starts the first two shown pets 300 points apart, facing each other (see `PresenceDemo`).
 struct LaunchOptions {
     let opensImport: Bool
     let importURL: URL?
     let appearance: NSAppearance?
     let demo: PetDemo
+    let presenceDemo: PresenceDemo
+    let demoMeet: Bool
     let importRequests: ImportLaunchRequests
 
     init(arguments: [String]) {
@@ -84,6 +90,10 @@ struct LaunchOptions {
         demo = PetDemo(dropHeight: Self.number(after: "--demo-drop", in: rest),
                        hoverSeconds: Self.number(after: "--demo-hover", in: rest),
                        speechText: Self.value(after: "--demo-speech", in: rest))
+        presenceDemo = PresenceDemo(awayAfter: Self.number(after: "--demo-away", in: rest),
+                                    backAfter: Self.number(after: "--demo-back", in: rest),
+                                    hour: Self.number(after: "--demo-hour", in: rest))
+        demoMeet = rest.contains("--demo-meet")
     }
 
     /// The argument after `flag`, unless it is another flag.

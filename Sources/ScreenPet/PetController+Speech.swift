@@ -72,34 +72,67 @@ extension PetController {
     // MARK: - Starting
 
     /// Tries the demo line, then this tick's events, then an ambient line; stops at the first that speaks.
+    /// While the user is away only the falling-asleep line and the owner's own touch (petting, lifting, landing:
+    /// the user is back, though presence may lag up to a second) are said; a pet in an encounter makes no ambient
+    /// remark.
     private func startSpeech(events: [SpeechEvent], observation: SpeechObservation, demoDue: Bool,
                              now: CFTimeInterval) {
         if demoDue, let text = demo.speechText, startDemoSpeech(text, now: now) { return }
+        if isUserAway {
+            let allowed = events.filter { $0.isInteractive || $0 == .fellAsleep }
+            for event in allowed where speak(event, now: now) { return }
+            return
+        }
         var candidates = events
-        if speechRules.ambientDue(now: now, observation: observation) { candidates.append(.ambient) }
+        if engine?.snapshot.encounter == nil, speechRules.ambientDue(now: now, observation: observation) {
+            candidates.append(.ambient)
+        }
         for event in candidates where speak(event, now: now) { return }
+    }
+
+    /// Says the welcome or a greeting now, from outside the pet's own tick: needs the pet shown, bubbles on,
+    /// no bubble showing and a free floor (these events never take the floor). `pool` replaces the event's own
+    /// lines (the greeting lines naming the other pet). Returns the bubble's session, or nil when nothing was said.
+    func say(_ event: SpeechEvent, pool: [String]? = nil, isFirstReturnToday: Bool = false) -> SpeechSession? {
+        guard settings.speechBubbles, pet != nil, window.isVisible, !settings.isHidden, !isDragging else { return nil }
+        let now = CACurrentMediaTime()
+        guard speak(event, now: now, pool: pool, isFirstReturnToday: isFirstReturnToday), let speech else {
+            return nil
+        }
+        showSpeech(now: now)
+        return speech.session
     }
 
     /// An interactive event replaces this pet's bubble and takes the floor from any other pet.
     /// Any other event needs no bubble showing and a free floor, and takes the floor before asking the rules,
     /// so a pet that cannot speak now loses nothing. A returned line counts as spoken.
-    private func speak(_ event: SpeechEvent, now: CFTimeInterval) -> Bool {
+    private func speak(_ event: SpeechEvent, now: CFTimeInterval, pool: [String]? = nil,
+                       isFirstReturnToday: Bool = false) -> Bool {
+        let line = { [self] in
+            speechRules.line(for: event, now: now, language: L10n.currentLanguage, hour: hour,
+                             isFirstReturnToday: isFirstReturnToday, pool: pool)
+        }
         if event.isInteractive {
-            guard let line = speechRules.line(for: event, now: now, language: L10n.currentLanguage) else {
-                return false
-            }
+            guard let line = line() else { return false }
             endSpeech()
             speechFloor.arbiter.take(label, until: now + SpeechSession.maximumLife)
             return begin(SpeechSession(text: line, event: event, start: now), now: now)
         }
         guard speech == nil,
               speechFloor.arbiter.claim(label, now: now, until: now + SpeechSession.maximumLife) else { return false }
-        guard let line = speechRules.line(for: event, now: now, language: L10n.currentLanguage) else {
+        guard let line = line() else {
             speechFloor.arbiter.release(label)
             return false
         }
         return begin(SpeechSession(text: line, event: event, start: now), now: now)
     }
+
+    /// Whether the bundled pixel font (or its fallback) has a glyph for every character of `text`.
+    static func canDraw(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy(drawableCharacters.contains)
+    }
+
+    private static let drawableCharacters = CTFontCopyCharacterSet(PixelFont.shared.unitFont) as CharacterSet
 
     /// `--demo-speech`: skips probability and gap, keeps the length limit, the floor and the settings.
     /// Called only while no bubble shows.

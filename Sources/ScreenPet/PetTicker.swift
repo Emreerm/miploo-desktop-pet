@@ -10,6 +10,8 @@ final class PetTicker {
     private var timer: Timer?
     /// Each ticking pet's step, keyed by its controller.
     private var steps: [ObjectIdentifier: () -> Void] = [:]
+    /// Runs once per tick after every pet stepped (encounters, presence); never on its own without a ticking pet.
+    var afterSteps: (() -> Void)?
 
     /// Adds a pet's step; the timer starts with the first one. `step` must not hold the controller strongly.
     func add(_ owner: AnyObject, step: @escaping () -> Void) {
@@ -43,5 +45,6 @@ final class PetTicker {
         for step in Array(steps.values) {
             step()
         }
+        afterSteps?()
     }
 }

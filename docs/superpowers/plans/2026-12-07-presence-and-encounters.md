@@ -29,7 +29,7 @@
 2. Midnight and day-part edges — Test: hours 5, 6, 10, 11, 17, 18, 22, 23, 0 map to the right part; a line pool for a part never contains another part's lines; "Günaydın"/"Morning" lines appear only in the morning pool.
 3. Pets that never get anywhere — Test: a 2-hour simulation of two pets in a 600 pt range with encounters enabled: each pet still moves at least 30% of the awake time, no pair greets twice within 180 s, no pet greets twice within 60 s, and `facing` never changes on a tick after the pet moved.
 4. An encounter interrupted — Test: `place`, `drop` or petting during the brake, the hold or the reply ends it cleanly for both sides (the partner resumes within one tick; no stale hold).
-5. Away during a reaction and back during the stretch — Test: away while falling or petted waits for the reaction to end; back while still stretching into sleep, or one tick after falling asleep, wakes cleanly; away sleep never starts the nap cooldown; a pet with only `walk` imported stands (held first frame) while away and never moves its `x`.
+5. Away during a reaction and back during the stretch — Test: away while falling or petted waits for the reaction to end; back while still stretching into sleep, or one tick after falling asleep, wakes cleanly; coming back from away sleep starts the nap cooldown (changed after Task 3: pets napped right after welcoming); a pet with only `walk` imported stands (held first frame) while away and never moves its `x`.
 
 ---
 
@@ -141,7 +141,7 @@ public struct EncounterRules: Sendable {
 }
 ```
 
-- [ ] **Step 1:** `EncounterRulesTests` (gap exactly 24 → no; 23.9 → yes; overlapping pets → yes; cooldowns per pet and per pair, order-independent; closest pair wins among three; away → nil; `keep(only:)`). Run: FAIL. Implement. Run: PASS.
+- [ ] **Step 1:** `EncounterRulesTests` (gap exactly 24 → no; 23.9 → yes; overlapping pets → no (changed after Task 3: overlapping pets looked turned away); cooldowns per pet and per pair, order-independent; closest pair wins among three; away → nil; `keep(only:)`). Run: FAIL. Implement. Run: PASS.
 - [ ] **Step 2:** `SpeechDayPartTests` (Review Focus 2 pools; counts: at least 4 part-specific ambient lines per part per language, at least 2 lunch lines; morning-only greetings; general woke lines contain no morning greeting) and `SpeechGreetingTests` (at least 6 greetings and 6 replies per language; a named line appears when it fits and the name is drawable; a 20-character name or an undrawable name yields only unnamed lines; every produced line within 26 characters). Extend `SpeechLinesTests` so the font and length checks cover every pool at every hour and the named variants with a sample name. Run: FAIL.
 - [ ] **Step 3:** Write the lines and implement. Voice as in the existing pools: the pet's own, warm, short, a little cheeky, natural Turkish. Run: PASS.
 - [ ] **Step 4:** `SpeechRulesTests`: the three new events always speak, ignore the gap, start the gap for others, do not repeat a line consecutively; the old `line(for:now:language:)` keeps working (it forwards with the current hour unknown → general pools). Run the full suite: PASS, zero warnings.

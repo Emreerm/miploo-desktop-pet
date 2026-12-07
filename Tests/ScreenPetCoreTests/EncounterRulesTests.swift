@@ -28,10 +28,23 @@ final class EncounterRulesTests: XCTestCase {
         XCTAssertEqual(names(pair), ["a", "b"])
     }
 
-    func testOverlappingPetsMeetLeftFirst() {
+    func testOverlapByOnePointDoesNotMeet() {
         let rules = EncounterRules()
-        let pair = rules.pair(among: [pet("b", 50, 130), pet("a", 0, 80)], now: 0, isUserAway: false)
-        XCTAssertEqual(names(pair), ["a", "b"], "the pet on the left comes first, whatever the order given")
+        XCTAssertNil(rules.pair(among: [pet("a", 0, 80), pet("b", 79, 159)], now: 0, isUserAway: false))
+        XCTAssertNil(rules.pair(among: [pet("b", 50, 130), pet("a", 0, 80)], now: 0, isUserAway: false))
+    }
+
+    func testTouchingPetsMeetLeftFirst() {
+        let rules = EncounterRules()
+        let pair = rules.pair(among: [pet("b", 80, 160), pet("a", 0, 80)], now: 0, isUserAway: false)
+        XCTAssertEqual(names(pair), ["a", "b"], "gap 0 meets; the pet on the left comes first, whatever the order given")
+    }
+
+    func testNearerOverlappingPairDoesNotBlockAFartherValidPair() {
+        let rules = EncounterRules()
+        // a–b overlap by 30 (nearest, but skipped), b–c gap 10, a–c gap 60.
+        let pets = [pet("a", 0, 80), pet("b", 50, 130), pet("c", 140, 220)]
+        XCTAssertEqual(names(rules.pair(among: pets, now: 0, isUserAway: false)), ["b", "c"])
     }
 
     func testIneligiblePetNeverMeets() {
