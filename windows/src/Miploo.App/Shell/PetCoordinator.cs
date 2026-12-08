@@ -10,9 +10,9 @@ namespace Miploo.App.Shell;
 /// user's presence and the time of day when <see cref="PresenceWiring"/> is given.</summary>
 /// <remarks>
 /// <para>Shown pets are the library's pets not marked hidden in <c>pets.json</c>, at most
-/// <see cref="PetLibrary.MaximumPets"/>, in library order. They are read once (<see cref="LoadShown"/>, off the UI
-/// thread) and started once (<see cref="Start"/>, on the UI thread): changes to the library made while the app runs
-/// are seen at the next launch.</para>
+/// <see cref="PetLibrary.MaximumPets"/>, in library order. They are read (<see cref="LoadShown"/>, off the UI thread)
+/// and started once (<see cref="Start"/>, on the UI thread); after that every change to the library is applied while
+/// the app runs (<see cref="Reload"/>, Swift <c>reload</c>): see PetCoordinator.Library.cs.</para>
 /// <para>Nothing a pet does stops the app or the other pets: a pet that fails to load or to start is logged and left
 /// out. An exception from a pet's tick, input handling or screen change is logged (through an
 /// <see cref="ErrorThrottle"/>: the first of each message at once, then at most once a minute with a count) and the
@@ -176,37 +176,10 @@ public sealed partial class PetCoordinator
     /// loaded.</exception>
     public IReadOnlyList<LoadedPet> LoadShown()
     {
-        var records = _library.Pets();
-        // Swift `names` (:126): every pet, shown or not, the first of a repeated id kept.
-        var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var record in records)
-        {
-            names.TryAdd(record.Id, record.Name);
-        }
-        Volatile.Write(ref _names, names);
-        // Keep: a reload (or the import window) must call Encounters.Rules.Keep(ids of the pets that still exist) on
-        // the UI thread, as the Mac does on every reload (PetCoordinator.swift:127). Today pets load once per start.
-        var shown = records.Where(record => record.IsShown(allHidden: false)).Take(PetLibrary.MaximumPets);
-        var pets = new List<LoadedPet>();
-        foreach (var record in shown)
-        {
-            try
-            {
-                var pet = PetLoader.Load(_library.Store(record.Id), (action, error) =>
-                    Write($"pet {record.Id}: could not read {(action is { } a ? a.RawValue : "pet.json")} ({error.GetType().Name})"));
-                if (pet is null)
-                {
-                    Write($"pet {record.Id}: not shown, it has no usable walk");
-                    continue;
-                }
-                pets.Add(pet);
-            }
-            catch (Exception error)
-            {
-                Write($"pet {record.Id}: not shown, loading failed ({error.GetType().Name}: {error.Message})");
-            }
-        }
-        return pets;
+        // The reload's read with nothing known: every shown pet loaded, each fingerprint taken before its load.
+        var read = ReadLibrary([], throwIfUnreadable: true);
+        Volatile.Write(ref _launchRead, read);
+        return read.Shown.Select(id => read.Loaded.GetValueOrDefault(id)).OfType<LoadedPet>().ToArray();
     }
 
     /// <summary>Starts a controller and a window for each of <paramref name="pets"/> (from <see cref="LoadShown"/>),
@@ -220,6 +193,11 @@ public sealed partial class PetCoordinator
             throw new InvalidOperationException("The coordinator was already started.");
         }
         _started = true;
+        // What the reloads compare against (LoadShown's read; nothing known when the library could not be read).
+        if (Volatile.Read(ref _launchRead) is { Records: not null } read)
+        {
+            _known = Known(read);
+        }
         _screens.Changed += OnScreensChanged;
         _pending = pets;
         _space = _screens.Primary;
@@ -284,7 +262,12 @@ public sealed partial class PetCoordinator
         }
     }
 
-    private void StartPet(LoadedPet pet, ScreenSpace space, double startX, Facing? meet = null)
+    /// <param name="rules">The speech rules of the pet this one replaces (a reload in place); new ones otherwise.
+    /// </param>
+    /// <param name="launch">At launch: <c>--demo-speech</c> is scheduled (Swift gives the demo to the first listing
+    /// only, PetCoordinator.swift:106-109).</param>
+    private void StartPet(LoadedPet pet, ScreenSpace space, double startX, Facing? meet = null,
+                          SpeechRules? rules = null, bool launch = true)
     {
         Entry? entry = null;
         try
@@ -303,9 +286,9 @@ public sealed partial class PetCoordinator
             if (_speech is { } wiring)
             {
                 var now = PetNow(_platform.Clock.Seconds);
-                entry.Speech = new PetSpeech(controller, _floor, new SpeechRules(now, _random()), wiring.Resources,
-                    line => Write($"pet {pet.Id}: {line}"));
-                if (wiring.DemoSpeech is { } demo)
+                entry.Speech = new PetSpeech(controller, _floor, rules ?? new SpeechRules(now, _random()),
+                    wiring.Resources, line => Write($"pet {pet.Id}: {line}"));
+                if (launch && wiring.DemoSpeech is { } demo)
                 {
                     entry.Speech.ScheduleDemo(demo, now + PetSpeech.DemoSpeechDelay);
                 }

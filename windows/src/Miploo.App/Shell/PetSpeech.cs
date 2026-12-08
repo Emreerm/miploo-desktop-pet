@@ -62,6 +62,10 @@ public sealed class PetSpeech
         _log = log;
     }
 
+    /// <summary>This pet's rules, kept by a pet reloaded in place (Swift keeps <c>speechRules</c> on the controller
+    /// across <c>reload</c>, PetController.swift:100-128).</summary>
+    internal SpeechRules Rules => _rules;
+
     /// <summary>The primary screen's scale the bubble is laid out for (physical pixels per DIP).</summary>
     public double Scale => _controller.Space.Scale;
 

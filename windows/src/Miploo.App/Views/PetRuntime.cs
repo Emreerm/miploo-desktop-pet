@@ -33,6 +33,7 @@ internal sealed class PetRuntime
     private SettingsStore? _settings;
     private TrayView? _trayView;
     private TrayWiring? _trayWiring;
+    private LibraryWatcher? _libraryWatcher;
     private bool _stopped;
 
     private PetRuntime(LaunchContext context, IClassicDesktopStyleApplicationLifetime desktop)
@@ -77,6 +78,7 @@ internal sealed class PetRuntime
             return;
         }
         _stopped = true;
+        _libraryWatcher?.Dispose();
         _coordinator.Stop();
         _trayWiring?.Dispose();
         // A menu choice made just before quitting is written before the process ends (review p4-2 I-3).
@@ -180,6 +182,20 @@ internal sealed class PetRuntime
         {
             Write($"pets: could not start ({error.GetType().Name}: {error.Message})");
         }
+        try
+        {
+            // Every change to the library from now on (Explorer, the Recycle Bin, the menu's own writes) is read off
+            // the UI thread and applied on it (Task 3).
+            _coordinator.FollowLibrary(new DispatcherUiThread(), work => Task.Run(work));
+            _libraryWatcher = new LibraryWatcher(_context.DataRoot, LibraryWatcher.DefaultSettle,
+                _coordinator.RequestReload, line => Write($"{line}"));
+            // A change made while the pets loaded, before the watch began (only fingerprints are read for it).
+            _coordinator.RequestReload();
+        }
+        catch (Exception error)
+        {
+            Write($"library: not watched ({error.GetType().Name}: {error.Message}); changes are seen at the next launch");
+        }
         if (_context.Options.DumpFrame is { } path)
         {
             DispatcherTimer.RunOnce(() => DumpFrame(path), DumpDelay);
@@ -234,7 +250,7 @@ internal sealed class PetRuntime
             throw new InvalidOperationException("Removing pets is not available in this version.");
     }
 
-    /// <summary>Nothing watches the library yet: changes are seen at the next launch.</summary>
+    /// <summary>No signal of its own: the library watcher sees every write, the app's own included.</summary>
     private sealed class NoChangeSignal : IChangeSignal
     {
         public void Post()
