@@ -5,18 +5,20 @@ using Miploo.Core;
 namespace Miploo.App.Views;
 
 /// <summary>The running app's tray menu: the commands, the menu built from the real state, and what rebuilds it
-/// (a settings change, a library change seen by its own <see cref="LibraryWatcher"/>, a start-entry or pet toggle).
+/// (a settings change, a library reload applied by the coordinator, through <see cref="Refresh"/>, a start-entry or pet toggle).
 /// Created on the UI thread once the settings store is open; disposed when the app stops.</summary>
 internal sealed class TrayWiring : IDisposable
 {
     private readonly SettingsStore _settings;
     private readonly TrayCommands _commands;
     private readonly TrayMenuRefresh _refresh;
-    private readonly LibraryWatcher? _watcher;
+    private readonly TrayView _view;
+    private readonly TrayPopup _popup;
 
     private TrayWiring(LaunchContext context, PetLibrary library, SettingsStore settings, TrayView view, Action quit)
     {
         _settings = settings;
+        _view = view;
         var ui = new DispatcherUiThread();
         var platform = context.Platform;
         void Warn(string line) => context.Log.Write(line);
@@ -25,10 +27,12 @@ internal sealed class TrayWiring : IDisposable
             ThreadPoolWork.Instance, ui, new TrayHooks(quit), Warn);
         var source = new TrayMenuSource(library, settings, platform.StartWithWindows, platform.PreferredUiLanguages,
             tourRunning: () => false, TrayMenuFeatures.None, Warn);
+        _popup = new TrayPopup(platform.Pointer, platform.Clock);
         var dump = context.Options.DumpMenu;
         _refresh = new TrayMenuRefresh(source.Build, items =>
         {
             view.Show(items, _commands.Run);
+            _popup.Show(items, _commands.Run);
             if (dump)
             {
                 dump = false;
@@ -37,14 +41,9 @@ internal sealed class TrayWiring : IDisposable
         }, ThreadPoolWork.Instance, ui, Warn);
         _settings.Changed += _refresh.Request;
         _commands.Changed += _refresh.Request;
-        try
-        {
-            _watcher = new LibraryWatcher(context.DataRoot, LibraryWatcher.DefaultSettle, _refresh.Request, Warn);
-        }
-        catch (Exception error) when (error is ArgumentException || FileErrors.IsFileSystem(error))
-        {
-            Warn($"menu: the library is not watched ({error.GetType().Name}: {error.Message}); the menu follows the settings only");
-        }
+        // No event tells the app that Task Manager or the registry changed the start entry, and no opening event is
+        // raised for the menu: a click on the icon reads the state again (review p4-4 I-1).
+        _view.Clicked += OnClicked;
         _refresh.Request();
     }
 
@@ -68,7 +67,20 @@ internal sealed class TrayWiring : IDisposable
     {
         _settings.Changed -= _refresh.Request;
         _commands.Changed -= _refresh.Request;
-        _watcher?.Dispose();
+        _view.Clicked -= OnClicked;
+        _popup.Dispose();
+    }
+
+    /// <summary>A left click: the menu state is read again, and the popup opens with the menu as last built (a
+    /// rebuild that differs updates it while open) or closes.</summary>
+    private void OnClicked(object? sender, EventArgs e)
+    {
+        _refresh.Request();
+        // On macOS a click on the status item already opens the native menu.
+        if (!OperatingSystem.IsMacOS())
+        {
+            _popup.Click();
+        }
     }
 
     /// <summary><c>--dump-menu</c>: the menu as first built, one log line per item.</summary>

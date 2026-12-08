@@ -37,6 +37,14 @@ internal sealed class TrayView
     /// <summary>The menu the tray icon shows.</summary>
     public NativeMenu Menu => _tray.Menu!;
 
+    /// <summary>A click on the icon (a left click on Windows; the right click raises nothing there), on the UI
+    /// thread.</summary>
+    public event EventHandler? Clicked
+    {
+        add => _tray.Clicked += value;
+        remove => _tray.Clicked -= value;
+    }
+
     /// <summary>Replaces the menu's items with <paramref name="items"/>; choosing one calls <paramref name="run"/>
     /// with its command. Call on the UI thread.</summary>
     public void Show(IReadOnlyList<TrayMenuItem> items, Action<TrayCommand> run)
@@ -88,7 +96,7 @@ internal sealed class TrayView
 
     /// <summary>A menu item's action. Its <see cref="CanExecute"/> is the item's enabled state, because a native
     /// menu item takes its enabled state from its command once it has one.</summary>
-    private sealed class ItemCommand(Action run, bool enabled) : System.Windows.Input.ICommand
+    internal sealed class ItemCommand(Action run, bool enabled) : System.Windows.Input.ICommand
     {
         public event EventHandler? CanExecuteChanged
         {

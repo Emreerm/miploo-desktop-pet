@@ -374,7 +374,7 @@ public sealed class StartWithWindowsTests
         Assert.Equal(expected, StartWithWindows.ExecutableFor(processPath, tempPath));
     }
 
-    private sealed class FakeRunKey : IRunKey
+    internal sealed class FakeRunKey : IRunKey
     {
         public Dictionary<string, string> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
 

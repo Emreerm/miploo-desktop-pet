@@ -95,9 +95,9 @@ public sealed class TrayCommandsTests : IDisposable
         _pets.Dispose();
     }
 
-    private TrayCommands Make(TrayHooks? hooks = null, PetLibrary? library = null)
+    private TrayCommands Make(TrayHooks? hooks = null, PetLibrary? library = null, IStartWithWindows? start = null)
     {
-        var commands = new TrayCommands(_settings, library ?? _pets.Library, _start, _clipboard, () => _copied++, _work,
+        var commands = new TrayCommands(_settings, library ?? _pets.Library, start ?? _start, _clipboard, () => _copied++, _work,
             _ui, hooks ?? new TrayHooks(() => _hooks.Add("quit")), _warnings.Add);
         commands.Changed += () => _changed++;
         return commands;
@@ -294,18 +294,47 @@ public sealed class TrayCommandsTests : IDisposable
 
     // Start with Windows
 
+    /// <summary>The command sets what the menu showed, whatever the live state is now (review p4-4 I-1).</summary>
     [Theory]
     [InlineData(StartState.Off, true)]
+    [InlineData(StartState.Off, false)]
+    [InlineData(StartState.On, true)]
     [InlineData(StartState.On, false)]
     [InlineData(StartState.Unavailable, true)]
-    public void StartWithWindowsTurnsOnUnlessOn(StartState state, bool expected)
+    public void StartWithWindowsSetsWhatTheMenuShowed(StartState live, bool on)
     {
-        _start.State = state;
+        _start.State = live;
 
-        Make().Run(TrayCommand.ToggleStartWithWindows.Instance);
+        Make().Run(new TrayCommand.SetStartWithWindows(on));
 
-        Assert.Equal([expected], _start.Sets);
+        Assert.Equal([on], _start.Sets);
         Assert.Equal(1, _changed);
+    }
+
+    /// <summary>The menu was built while the entry was on; then the user disabled Miploo in Task Manager (the menu
+    /// does not hear it). Unchecking the stale check turns the entry off: the Run value is removed, and the user's
+    /// StartupApproved value is neither deleted nor followed by a new Run value.</summary>
+    [Fact]
+    public void UncheckingAStaleCheckTurnsOffAndKeepsTheTaskManagerChoice()
+    {
+        const string exe = @"C:\Users\Ada\Apps\Miploo\Miploo.exe";
+        var key = new StartWithWindowsTests.FakeRunKey();
+        key.Values["Miploo"] = $"\"{exe}\"";
+        var start = new StartWithWindows(key, exe, _warnings.Add);
+        var menu = TrayMenu.Build(TrayMenuTests.State(start: start.State), AppLanguage.English);
+        var item = Assert.Single(menu, entry => entry.Command is TrayCommand.SetStartWithWindows);
+        Assert.Equal(true, item.Checked);
+        byte[] disabled = [0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        key.Approvals["Miploo"] = disabled;
+        var writes = key.Writes;
+
+        Make(start: start).Run(item.Command!);
+
+        Assert.Equal(0, key.ApprovalDeletes);
+        Assert.Equal(disabled, key.Approvals["Miploo"]);
+        Assert.Equal(writes, key.Writes);
+        Assert.False(key.Values.ContainsKey("Miploo"));
+        Assert.Equal(StartState.Off, start.State);
     }
 
     // Quit and the part 5 hooks

@@ -40,10 +40,11 @@ public abstract record TrayCommand
         public static ToggleHidden Instance { get; } = new();
     }
 
-    public sealed record ToggleStartWithWindows : TrayCommand
-    {
-        public static ToggleStartWithWindows Instance { get; } = new();
-    }
+    /// <summary>Start with Windows: turns the entry <paramref name="On"/> or off as the menu showed it (unchecked:
+    /// on; checked: off), decided when the menu was built like <see cref="TogglePet"/>. The live state may have
+    /// changed meanwhile without the menu knowing (Task Manager, the registry), and unchecking a stale check must turn
+    /// the entry off, never write it again and clear the user's Task Manager choice (review p4-4 I-1).</summary>
+    public sealed record SetStartWithWindows(bool On) : TrayCommand;
 
     public sealed record ShowTour : TrayCommand
     {
@@ -245,7 +246,7 @@ public static class TrayMenu
         }
         // StatusMenu.swift:97-98, 202-208.
         items.Add(TrayMenuItem.Separator);
-        items.Add(TrayMenuItem.Item(Text(L10n.Key.LaunchAtLogin), TrayCommand.ToggleStartWithWindows.Instance,
+        items.Add(TrayMenuItem.Item(Text(L10n.Key.LaunchAtLogin), new TrayCommand.SetStartWithWindows(state.StartWithWindows != StartState.On),
             enabled: state.StartWithWindows != StartState.Unavailable, isChecked: state.StartWithWindows == StartState.On));
         // StatusMenu.swift:99-104: always listed; while a tour runs, Skip Tour at the top ends it instead.
         items.Add(TrayMenuItem.Item(L10n.String(L10n.TourKey.ShowTour, code), TrayCommand.ShowTour.Instance,

@@ -100,8 +100,8 @@ public sealed class TrayCommands
             case TrayCommand.ToggleHidden:
                 _settings.IsHidden = !_settings.IsHidden;
                 break;
-            case TrayCommand.ToggleStartWithWindows:
-                _start.Set(_start.State != StartState.On);
+            case TrayCommand.SetStartWithWindows { On: var on }:
+                _start.Set(on);
                 Changed?.Invoke();
                 break;
             case TrayCommand.ShowTour:

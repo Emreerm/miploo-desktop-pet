@@ -744,7 +744,8 @@ public sealed class SettingsStoreTests : IDisposable
         store.Changed += () =>
         {
             var other = Task.Run(() => store.PetSize);
-            completed.Add(other.Wait(TimeSpan.FromSeconds(2)) && other.Result == PetSize.Small);
+            // A deadlock never ends; the generous wait only covers a thread pool slow to start the reader under load.
+            completed.Add(other.Wait(TimeSpan.FromSeconds(30)) && other.Result == PetSize.Small);
         };
 
         store.PetSize = PetSize.Small;

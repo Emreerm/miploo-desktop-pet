@@ -12,7 +12,7 @@ public sealed class TrayMenuTests
     private static readonly PetRecord Ada = new("a1", "Ada", Hidden: false);
     private static readonly PetRecord Rex = new("b2", "Rex", Hidden: false);
 
-    private static TrayMenuState State(
+    internal static TrayMenuState State(
         IReadOnlyList<PetRecord>? pets = null,
         IReadOnlySet<PetAction>? actions = null,
         PetSize size = PetSize.Medium,
@@ -100,7 +100,7 @@ public sealed class TrayMenuTests
         LanguageMenu(t, AppLanguage.System),
         Item(t.HidePet, TrayCommand.ToggleHidden.Instance),
         Separator,
-        Item(t.Start, TrayCommand.ToggleStartWithWindows.Instance, isChecked: false),
+        Item(t.Start, new TrayCommand.SetStartWithWindows(true), isChecked: false),
         Item(t.ShowTour, TrayCommand.ShowTour.Instance, enabled: false),
         Separator,
         Item(t.Quit, TrayCommand.Quit.Instance),
@@ -241,14 +241,15 @@ public sealed class TrayMenuTests
     }
 
     [Theory]
-    [InlineData(StartState.On, true, true)]
-    [InlineData(StartState.Off, false, true)]
-    [InlineData(StartState.Unavailable, false, false)]
-    public void StartWithWindowsShowsItsStateAndIsDisabledWhenUnavailable(StartState state, bool isChecked, bool enabled)
+    [InlineData(StartState.On, true, true, false)]
+    [InlineData(StartState.Off, false, true, true)]
+    [InlineData(StartState.Unavailable, false, false, true)]
+    public void StartWithWindowsShowsItsStateAndCarriesTheOppositeOfIt(StartState state, bool isChecked, bool enabled,
+                                                                        bool turnsOn)
     {
         var menu = TrayMenu.Build(State(start: state), AppLanguage.English);
 
-        Assert.Contains(Item("Start with Windows", TrayCommand.ToggleStartWithWindows.Instance, enabled, isChecked), menu);
+        Assert.Contains(Item("Start with Windows", new TrayCommand.SetStartWithWindows(turnsOn), enabled, isChecked), menu);
     }
 
     /// <summary>StatusMenu.swift:112-145: checks from the default pet's imported actions, an explicit full-prompt
