@@ -31,6 +31,7 @@ public sealed class BubblePlacementTests
     [InlineData(3.0, 6)]
     [InlineData(0.5, 1)]
     [InlineData(0.1, 1)]
+    [InlineData(100.0, 64)]
     [InlineData(double.NaN, 1)]
     [InlineData(double.PositiveInfinity, 1)]
     public void PixelsPerBubblePixelIsTwoPointsRoundedToWholePixels(double scale, int expected)
@@ -119,5 +120,5 @@ public sealed class BubblePlacementTests
     }
 
     private static double Tip(BubblePlacement.Result placement, int perPixel) =>
-        placement.Position.X + (placement.TailX + 3) * perPixel;
+        placement.Position.X + (placement.TailX + TailWidth / 2) * perPixel;
 }

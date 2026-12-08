@@ -96,7 +96,8 @@ public sealed class AppSettings
     /// <c>Settings.speechBubbles</c>, Settings.swift:60-67: true when the key is absent). A value that is not a
     /// boolean, or a file that cannot be read, reads as on. Read from memory (the file is read once at
     /// <see cref="Load(string, Action{string}?)"/>), so pets may read it on every tick as the Mac does with its
-    /// cache.</summary>
+    /// cache. Deliberate difference: the Mac's <c>bool(forKey:)</c> reads a number 0 or the string "NO" as off; here only
+    /// the JSON boolean <c>false</c> is off (Windows writes only booleans).</summary>
     public bool SpeechBubbles =>
         !(_values[SpeechBubblesKey] is JsonValue value && value.TryGetValue<bool>(out var result)) || result;
 

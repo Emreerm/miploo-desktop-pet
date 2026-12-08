@@ -20,13 +20,20 @@ public readonly record struct BubbleImageKey(string Text, int Width, int TailX, 
 {
     /// <summary>The bitmap, one image pixel per physical pixel: <c>Width × PixelsPerBubblePixel</c> by
     /// <c>art height × PixelsPerBubblePixel</c>, the size of <see cref="BubbleFrame.WindowPixelSize"/>. Draw it one to
-    /// one, never stretched (Swift <c>BubbleDrawing.image</c>).</summary>
-    public RgbaImage Render(BubbleRaster raster)
+    /// one, never stretched (Swift <c>BubbleDrawing.image</c>). Pass the speech's own <paramref name="layout"/> (see
+    /// <see cref="PetSpeech.Render"/>) so a reveal step does not rasterize every glyph again; a layout for another
+    /// text or scale is ignored and the line is laid out here.</summary>
+    public RgbaImage Render(BubbleRaster raster, BubbleText? layout = null)
     {
         ArgumentNullException.ThrowIfNull(raster);
-        return PopIn
-            ? raster.RenderPopIn(Width, TailX, PixelsPerBubblePixel)
-            : raster.Render(raster.Layout(Text, PixelsPerBubblePixel), TailX, Visible);
+        if (PopIn)
+        {
+            return raster.RenderPopIn(Width, TailX, PixelsPerBubblePixel);
+        }
+        var text = layout is not null && layout.Scale == PixelsPerBubblePixel && layout.Text == Text
+            ? layout
+            : raster.Layout(Text, PixelsPerBubblePixel);
+        return raster.Render(text, TailX, Visible);
     }
 }
 
@@ -62,7 +69,8 @@ public static class BubblePlacement
     /// zero to a whole number, at least 1. 100 % → 2, 125 % → 3, 150 % → 3, 175 % → 4, 200 % → 4. Whole, so every
     /// bubble pixel is a square of whole physical pixels and the text is rasterized at that scale directly, never
     /// stretched; the nearest whole number keeps the bubble within half a physical pixel per bubble pixel of the
-    /// Mac's size, ties (125 %) going to the larger, more legible size.</summary>
+    /// Mac's size, ties (125 %) going to the larger, more legible size. Capped at 64 (a display scale of 32, far past
+    /// any real one) so an absurd scale cannot ask for a huge bitmap.</summary>
     public static int PixelsPerBubblePixel(double scale)
     {
         var exact = BubbleRaster.PointsPerPixel * scale;
@@ -87,9 +95,11 @@ public static class BubblePlacement
         var pixelSize = new ScreenPixelSize(Math.Max(width, 1) * perPixel, Math.Max(height, 1) * perPixel);
         var head = BubbleLayout.HeadArea(space.ToPixelSpace(poseRect), facing);
         var placement = BubbleLayout.Place(head, new SizeD(pixelSize.Width, pixelSize.Height),
-            tailWidth: tailWidth * perPixel, bodyInset: capInset * perPixel, gap: Gap * space.Scale,
+            tailWidth: tailWidth * perPixel, bodyInset: capInset * perPixel, gap: Math.Ceiling(Gap * space.Scale),
             screen: space.WorkAreaPixelSpace);
         // Swift: Int((placement.tailX / points).rounded()).
+        // The gap is whole pixels rounded up (review M-1): pixel space has y <= 0 on the primary monitor, where
+        // BubbleLayout's half-away rounding of a .5 gap would round down; the Mac, in positive points, rounds it up.
         // A pose rect that is not finite cannot happen from a laid-out pet; the art clamps the tail anyway.
         var tailX = double.IsFinite(placement.TailX)
             ? (int)Math.Round(placement.TailX / perPixel, MidpointRounding.AwayFromZero)

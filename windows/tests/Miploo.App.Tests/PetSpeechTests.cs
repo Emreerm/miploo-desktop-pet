@@ -222,7 +222,7 @@ public sealed class PetSpeechTests : IDisposable
     // Bubbles off, hidden, unavailable
 
     [Fact]
-    public void WithBubblesOffNothingIsShownAndTurningThemOnSaysAtMostOneLine()
+    public void WithBubblesOffNothingIsShownAndTurningThemOnStartsNoBurst()
     {
         var loads = 0;
         using var bubbles = new BubbleResources(() =>
@@ -243,11 +243,35 @@ public sealed class PetSpeechTests : IDisposable
 
         driver.Leave();
         driver.Context = driver.Context with { BubblesOn = true };
-        var afterOn = driver.Run(19);
+        var onAt = driver.Now;
+        var afterOn = new List<(double Time, SpeechSession Session)>();
+        var seen = driver.Speech.Session;
+        for (var tick = 0; tick < 250 * 30; tick++)
+        {
+            driver.Tick();
+            if (driver.Speech.Session is { } session && session != seen)
+            {
+                afterOn.Add((driver.Now, session));
+            }
+            seen = driver.Speech.Session;
+        }
 
-        // The ambient timer ran out long ago; it fires once and is re-armed, no burst of lines.
-        Assert.True(afterOn.Count <= 1, $"{afterOn.Count} lines after bubbles came back on");
-        Assert.DoesNotContain(afterOn, session => session.Event == SpeechEvent.Petted);
+        // The ambient timer ran out long ago: one line soon after (once the petted pet is back to idle or sit), then
+        // the timers are re-armed: no two lines within the per-pet gap, no two ambient lines within the ambient
+        // range's lower bound; no burst.
+        Assert.NotEmpty(afterOn);
+        Assert.InRange(afterOn[0].Time - onAt, 0, 2);
+        Assert.DoesNotContain(afterOn, entry => entry.Session.Event == SpeechEvent.Petted);
+        for (var index = 1; index < afterOn.Count; index++)
+        {
+            Assert.True(afterOn[index].Time - afterOn[index - 1].Time >= SpeechRules.MinimumGap - 0.001,
+                $"lines {index - 1} and {index} came {afterOn[index].Time - afterOn[index - 1].Time:0.00} s apart");
+        }
+        var ambient = afterOn.Where(entry => entry.Session.Event == SpeechEvent.Ambient).Select(entry => entry.Time).ToList();
+        for (var index = 1; index < ambient.Count; index++)
+        {
+            Assert.True(ambient[index] - ambient[index - 1] >= SpeechRules.AmbientRange.Lower - 0.001);
+        }
     }
 
     [Fact]
@@ -542,5 +566,92 @@ public sealed class PetSpeechTests : IDisposable
         var second = driver.Tick();
 
         Assert.Equal(first, second);
+    }
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.75)]
+    public void RenderingWithTheSpeechsLayoutEqualsAFreshRenderAtEveryStage(double scale)
+    {
+        var driver = Driver(scale: scale);
+        driver.Stand();
+        var session = driver.Speech.Say(SpeechEvent.Greeting, driver.Now, driver.Context, pool: ["a/b 1/2 //"])!.Value;
+        var raster = _bubbles.Raster!;
+        var keys = new HashSet<BubbleImageKey> { driver.Speech.Frame!.Value.Image };
+        driver.Run(session.End - driver.Now - 0.1, frame => keys.Add(frame!.Value.Image));
+
+        Assert.Contains(keys, key => key.PopIn);
+        Assert.Contains(keys, key => !key.PopIn && key.Visible > 0);
+        foreach (var key in keys)
+        {
+            var image = driver.Speech.Render(key)!;
+            Assert.Null(BubbleFixtures.Difference(key.Render(raster), image));
+            Assert.Equal(key.Width * key.PixelsPerBubblePixel, image.Width);
+            // The pop-in and the text share width and tail.
+            Assert.Equal(keys.First().TailX, key.TailX);
+        }
+    }
+    // Review I-1: combining marks and names
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    public void ALineWithACombiningMarkIsSpokenOrRefusedAsTheFontSays(double scale)
+    {
+        const string text = "Rene\u0301e";
+        Assert.Equal(6, text.Length);
+        var driver = Driver(scale: scale);
+        driver.Stand();
+        var raster = _bubbles.Raster!;
+
+        var session = driver.Speech.Say(SpeechEvent.Greeting, driver.Now, driver.Context, pool: [text]);
+
+        if (!raster.CanDraw(text))
+        {
+            Assert.Null(session);
+            Assert.Null(driver.Speech.Frame);
+            Assert.True(driver.Floor.Arbiter.Claim("pet-2", driver.Now, driver.Now + 1));
+            return;
+        }
+        Assert.NotNull(session);
+        driver.Run(session.Value.End - driver.Now - 0.3);
+        var frame = Assert.IsType<BubbleFrame>(driver.Speech.Frame);
+        Assert.Equal(5, new StringInfo(text).LengthInTextElements);
+        Assert.Equal(5, frame.Image.Visible);
+        Assert.Equal(raster.SizeFor(text, frame.Image.PixelsPerBubblePixel).Width, frame.Image.Width);
+        var image = driver.Speech.Render(frame.Image)!;
+        Assert.Equal(frame.WindowPixelSize.Width, image.Width);
+    }
+
+    [Theory]
+    [InlineData("Bo🐶")]
+    [InlineData("Bo\u0301")]
+    [InlineData("Bó")]
+    public void ANameGoesThroughTheGreetingWithTheFontsPredicateAndTheLineIsSpoken(string name)
+    {
+        var driver = Driver();
+        driver.Stand();
+        var raster = _bubbles.Raster!;
+        var exchange = GreetingExchange.All("en").First(candidate => candidate.Opener.Named is not null);
+
+        var text = exchange.Opener.Text(name, raster.CanDraw);
+
+        if (raster.CanDraw(name))
+        {
+            Assert.Equal(exchange.Opener.Named!.Replace(GreetingExchange.NamePlaceholder, name, StringComparison.Ordinal), text);
+        }
+        else
+        {
+            Assert.Equal(exchange.Opener.Unnamed, text);
+        }
+        var session = driver.Speech.Say(SpeechEvent.Greeting, driver.Now, driver.Context, pool: [text]);
+        Assert.Equal(text, session?.Text);
+        Assert.NotNull(driver.Speech.Frame);
+    }
+
+    [Fact]
+    public void TheEmojiNameIsNotDrawable()
+    {
+        Assert.False(_bubbles.Raster!.CanDraw("Bo🐶"));
     }
 }

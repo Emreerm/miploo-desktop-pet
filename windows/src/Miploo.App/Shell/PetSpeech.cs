@@ -139,6 +139,12 @@ public sealed class PetSpeech
         Frame = null;
     }
 
+    /// <summary>The bitmap for <paramref name="key"/> (normally <see cref="Frame"/>'s), drawn with this speech's one
+    /// text layout (review rule: one <see cref="BubbleText"/> per speech, <c>Render(layout, tailX, visible)</c> per
+    /// reveal step). Null when the bubble resources are unavailable.</summary>
+    public RgbaImage? Render(BubbleImageKey key) =>
+        _bubbles.Raster is { } raster ? key.Render(raster, _speech?.Text) : null;
+
     // Starting
 
     /// <summary>Swift <c>startSpeech</c> (:95-108): this tick's events, then an ambient line; stops at the first that
@@ -184,6 +190,11 @@ public sealed class PetSpeech
         if (speechEvent.IsInteractive)
         {
             if (Line() is not { } interactive)
+            {
+                return false;
+            }
+            // Windows guard first (review M-2): an unshowable line must not close this bubble or take the floor.
+            if (_bubbles.Raster is not { } raster || !IsShowable(raster, interactive))
             {
                 return false;
             }

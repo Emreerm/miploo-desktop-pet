@@ -51,5 +51,13 @@ public sealed class BubbleResources : IDisposable
         }
     }
 
-    public void Dispose() => _raster?.Dispose();
+    /// <summary>Disposes the raster; from then on <see cref="Raster"/> is null ("no bubbles"), so a late tick never
+    /// draws with a disposed font. Dispose only after every pet's speech has ended.</summary>
+    public void Dispose()
+    {
+        var raster = _raster;
+        _raster = null;
+        _tried = true;
+        raster?.Dispose();
+    }
 }
