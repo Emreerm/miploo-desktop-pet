@@ -6,3 +6,9 @@ xcuserdata/
 .env
 dist/
 /Minecraft.ttf
+
+# Local tooling and video work files
+.agents/
+.claude/
+skills-lock.json
+brag-output/

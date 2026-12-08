@@ -1,1 +1,0 @@
-Your desktop just got a pet. Miploo turns one ChatGPT image of your pet into a pixel-art companion that walks, naps and talks on your Mac. Free, no account, no API key: github.com/Emreerm/screen-pet-skill

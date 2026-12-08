@@ -1,3 +1,0 @@
-Miploo (formerly Screen Pet) keeps its pets in the "pets" folder next to this file.
-Written by a development build of Miploo (pet library format 1) when it moved the pet that lived in a "pet" folder here, or when it created the first pet.
-It stops older versions (called Screen Pet) from starting a separate pet in a "pet" folder. Keep it, and update every copy of the app (including Screen Pet or Miploo in /Applications) instead.
