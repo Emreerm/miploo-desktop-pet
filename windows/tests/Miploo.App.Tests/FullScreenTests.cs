@@ -71,11 +71,9 @@ public sealed class FullScreenTests : IDisposable
         TickUntil(() => !Coordinator.Presence!.Current.IsAway);
     }
 
-    private string Log => File.Exists(Path.Combine(_logRoot.Path, AppLog.FileName))
-        ? File.ReadAllText(Path.Combine(_logRoot.Path, AppLog.FileName))
-        : "";
+    private string Log => CoordinatorProbe.Log(_logRoot.Path);
 
-    private int LogCount(string text) => Log.Split('\n').Count(line => line.Contains(text, StringComparison.Ordinal));
+    private int LogCount(string text) => CoordinatorProbe.Count(Log, text);
 
     private PetController Pet(string id) => Coordinator.Controllers.Single(controller => controller.Pet.Id == id);
 
@@ -162,13 +160,7 @@ public sealed class FullScreenTests : IDisposable
         TickUntil(() => !Coordinator.PetsHidden, what: "The pets did not come back.");
     }
 
-    /// <summary>Nobody holds the floor (a probe at time 0 gets it: any claim ends after 0).</summary>
-    private bool FloorIsFree()
-    {
-        var free = Coordinator.Floor.Arbiter.Claim("probe", 0, 0);
-        Coordinator.Floor.Arbiter.Release("probe");
-        return free;
-    }
+    private bool FloorIsFree() => CoordinatorProbe.FloorIsFree(Coordinator);
 
     private (BehaviorSnapshot Snapshot, PetFrame Frame)[] States() =>
         Coordinator.Controllers.Select(controller => (controller.Snapshot, controller.Frame)).ToArray();
@@ -974,134 +966,5 @@ public sealed class FullScreenTests : IDisposable
         Cover(FullScreenCover.NotificationState);
         Run(5);
         Assert.Equal(2, Watch.Describes);
-    }
-
-    private sealed class FakePlatform : IPlatform
-    {
-        public IWindowStyler Windows { get; } = new FakeStyler();
-        public MovablePointer Pointer { get; } = new();
-        IPointer IPlatform.Pointer => Pointer;
-        public ManualClock Clock { get; } = new() { Seconds = 100 };
-        IMonotonicClock IPlatform.Clock => Clock;
-        public FakeIdleTime Idle { get; } = new();
-        IIdleTime IPlatform.IdleTime => Idle;
-        public FakeFullScreenWatch Watch { get; } = new();
-        IFullScreenWatch IPlatform.FullScreen => Watch;
-        public bool Locked { get; set; }
-        bool IPlatform.SessionLocked => Locked;
-        public ISingleInstance SingleInstance => throw new NotSupportedException();
-        public IReadOnlyList<string> PreferredUiLanguages() => [];
-        public string DescribeGraphics() => "";
-    }
-
-    private sealed class FakeStyler : IWindowStyler
-    {
-        public void MakeOverlay(Window window, OverlayKind kind)
-        {
-        }
-
-        public void SetClickThrough(Window window, bool passThrough)
-        {
-        }
-
-        public void SetHitArea(Window window, PixelRect? area)
-        {
-        }
-    }
-
-    private sealed class MovablePointer : IPointer
-    {
-        public ScreenPixelPoint? Position { get; set; } = new ScreenPixelPoint(-10_000, -10_000);
-        public bool AnyButtonDown { get; set; }
-    }
-
-    private sealed class FakeScreens : IScreenSource
-    {
-        public ScreenSpace? Primary { get; set; }
-
-        public event EventHandler? Changed;
-
-        /// <summary>Sets the primary screen and raises <see cref="Changed"/>.</summary>
-        public void Change(ScreenSpace? primary)
-        {
-            Primary = primary;
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    private sealed class FakePetWindows : IPetWindowFactory
-    {
-        public List<FakePetWindow> Created { get; } = [];
-
-        public IPetWindow Create(PetController controller, Action<Exception> onFailure)
-        {
-            var window = new FakePetWindow(controller);
-            Created.Add(window);
-            return window;
-        }
-    }
-
-    private sealed class FakePetWindow(PetController controller) : IPetWindow
-    {
-        public PetController Controller { get; } = controller;
-        public bool Visible { get; private set; }
-        public bool Closed { get; private set; }
-        public int Shows { get; private set; }
-        public int Hides { get; private set; }
-        public int Applies { get; private set; }
-        /// <summary>The frame applied by the last <see cref="ShowPet"/>.</summary>
-        public PetFrame? ShownFrame { get; private set; }
-        public PointerType? HeldPointer => null;
-
-        public void DropStalePress()
-        {
-        }
-
-        public void ShowPet()
-        {
-            ShownFrame = Controller.Frame;
-            Visible = true;
-            Shows++;
-        }
-
-        public void HidePet()
-        {
-            Visible = false;
-            Hides++;
-        }
-
-        public void Apply(PetFrame frame) => Applies++;
-
-        public void ClosePet()
-        {
-            Closed = true;
-            Visible = false;
-        }
-    }
-
-    private sealed class FakeBubbleWindows : IBubbleWindowFactory
-    {
-        public List<FakeBubbleWindow> Created { get; } = [];
-
-        public IBubbleWindow Create(PetSpeech speech, Action<Exception> onFailure)
-        {
-            var window = new FakeBubbleWindow();
-            Created.Add(window);
-            return window;
-        }
-    }
-
-    private sealed class FakeBubbleWindow : IBubbleWindow
-    {
-        public bool Visible { get; private set; }
-        public bool Closed { get; private set; }
-
-        public void Apply(BubbleFrame? frame) => Visible = frame is not null;
-
-        public void CloseBubble()
-        {
-            Closed = true;
-            Visible = false;
-        }
     }
 }

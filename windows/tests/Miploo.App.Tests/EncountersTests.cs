@@ -78,9 +78,7 @@ public sealed class EncountersTests : IDisposable
         _logRoot.Dispose();
     }
 
-    private string Log => File.Exists(Path.Combine(_logRoot.Path, AppLog.FileName))
-        ? File.ReadAllText(Path.Combine(_logRoot.Path, AppLog.FileName))
-        : "";
+    private string Log => CoordinatorProbe.Log(_logRoot.Path);
 
     /// <summary>Pets named <paramref name="names"/>, in library order; with <paramref name="meet"/> the first two start
     /// 300 points apart facing each other (<c>--demo-meet</c>).</summary>
@@ -772,115 +770,5 @@ public sealed class EncountersTests : IDisposable
         // Shown and on the floor: they pair (the coordinator's own cooldowns are not this instance's).
         probe.Step(Now, View(pets, _screens.Primary!));
         Assert.NotNull(probe.Session);
-    }
-
-    private sealed class FakePlatform : IPlatform
-    {
-        public IWindowStyler Windows { get; } = new FakeStyler();
-        public MovablePointer Pointer { get; } = new();
-        IPointer IPlatform.Pointer => Pointer;
-        public ManualClock Clock { get; } = new() { Seconds = 100 };
-        IMonotonicClock IPlatform.Clock => Clock;
-        public FakeIdleTime Idle { get; } = new();
-        IIdleTime IPlatform.IdleTime => Idle;
-        public ISingleInstance SingleInstance => throw new NotSupportedException();
-        public IReadOnlyList<string> PreferredUiLanguages() => [];
-        public string DescribeGraphics() => "";
-    }
-
-    private sealed class FakeStyler : IWindowStyler
-    {
-        public void MakeOverlay(Window window, OverlayKind kind)
-        {
-        }
-
-        public void SetClickThrough(Window window, bool passThrough)
-        {
-        }
-
-        public void SetHitArea(Window window, PixelRect? area)
-        {
-        }
-    }
-
-    private sealed class MovablePointer : IPointer
-    {
-        public PixelPoint? Position { get; set; } = new PixelPoint(-10_000, -10_000);
-        public bool AnyButtonDown { get; set; }
-    }
-
-    private sealed class FakeScreens : IScreenSource
-    {
-        public ScreenSpace? Primary { get; set; }
-
-        public event EventHandler? Changed
-        {
-            add { }
-            remove { }
-        }
-    }
-
-    private sealed class FakePetWindows : IPetWindowFactory
-    {
-        public List<FakePetWindow> Created { get; } = [];
-
-        public IPetWindow Create(PetController controller, Action<Exception> onFailure)
-        {
-            var window = new FakePetWindow(controller);
-            Created.Add(window);
-            return window;
-        }
-    }
-
-    private sealed class FakePetWindow(PetController controller) : IPetWindow
-    {
-        public PetController Controller { get; } = controller;
-        public bool ThrowOnApply { get; set; }
-        public PointerType? HeldPointer => null;
-
-        public void DropStalePress()
-        {
-        }
-
-        public void ShowPet() => Apply(Controller.Frame);
-
-        public void HidePet()
-        {
-        }
-
-        public void Apply(PetFrame frame)
-        {
-            if (ThrowOnApply)
-            {
-                throw new InvalidOperationException("window gone");
-            }
-        }
-
-        public void ClosePet()
-        {
-        }
-    }
-
-    private sealed class FakeBubbleWindows : IBubbleWindowFactory
-    {
-        public List<FakeBubbleWindow> Created { get; } = [];
-
-        public IBubbleWindow Create(PetSpeech speech, Action<Exception> onFailure)
-        {
-            var window = new FakeBubbleWindow();
-            Created.Add(window);
-            return window;
-        }
-    }
-
-    private sealed class FakeBubbleWindow : IBubbleWindow
-    {
-        public void Apply(BubbleFrame? frame)
-        {
-        }
-
-        public void CloseBubble()
-        {
-        }
     }
 }

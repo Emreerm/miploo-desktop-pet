@@ -16,7 +16,7 @@ public sealed class PetCoordinatorTests : IDisposable
     private readonly TestLibrary _library = new("miploo-coordinator");
     private readonly FakePlatform _platform = new();
     private readonly ManualTickSource _ticks = new();
-    private readonly FakeWindows _windows = new();
+    private readonly FakePetWindows _windows = new();
     private readonly FakeScreens _screens = new() { Primary = Space };
     private readonly string _logRoot = Path.Combine(Path.GetTempPath(), $"miploo-coordinator-log-{Guid.NewGuid():N}");
     private readonly AppLog _log = new();
@@ -24,6 +24,9 @@ public sealed class PetCoordinatorTests : IDisposable
     public PetCoordinatorTests()
     {
         _log.Start(_logRoot);
+        // This suite's own start: the clock at 0 and the pointer at the virtual screen's origin.
+        _platform.Clock.Seconds = 0;
+        _platform.Pointer.Position = new PixelPoint(0, 0);
     }
 
     public void Dispose()
@@ -38,7 +41,7 @@ public sealed class PetCoordinatorTests : IDisposable
         }
     }
 
-    private string Log => File.Exists(Path.Combine(_logRoot, AppLog.FileName)) ? File.ReadAllText(Path.Combine(_logRoot, AppLog.FileName)) : "";
+    private string Log => CoordinatorProbe.Log(_logRoot);
 
     private PetCoordinator Coordinator(PetSize size = PetSize.Medium) =>
         new(_library.Library, _platform, size, _ticks, _windows, _screens, _log, () => new SplitMix64(3));
@@ -260,7 +263,7 @@ public sealed class PetCoordinatorTests : IDisposable
         Assert.Equal(expected, PetCoordinator.ButtonDownForTick(held, polled));
 
     /// <summary>Starts a drag on the only pet, as the window would for a press of <paramref name="type"/>.</summary>
-    private (PetController Controller, FakeWindow Window) StartDrag(PointerType type)
+    private (PetController Controller, FakePetWindow Window) StartDrag(PointerType type)
     {
         AddPet("Ada");
         var coordinator = Coordinator();
@@ -397,97 +400,5 @@ public sealed class PetCoordinatorTests : IDisposable
         coordinator.Start(coordinator.LoadShown());
         Assert.Empty(coordinator.Controllers);
         Assert.False(_ticks.IsRunning);
-    }
-
-    private sealed class FakePlatform : IPlatform
-    {
-        public FakeStyler Styler { get; } = new();
-        public IWindowStyler Windows => Styler;
-        public FakePointer Pointer { get; } = new();
-        IPointer IPlatform.Pointer => Pointer;
-        public ManualClock Clock { get; } = new();
-        IMonotonicClock IPlatform.Clock => Clock;
-        public ISingleInstance SingleInstance => throw new NotSupportedException();
-        public IReadOnlyList<string> PreferredUiLanguages() => [];
-        public string DescribeGraphics() => "";
-    }
-
-    private sealed class FakeStyler : IWindowStyler
-    {
-        public void MakeOverlay(Window window, OverlayKind kind)
-        {
-        }
-
-        public void SetClickThrough(Window window, bool passThrough)
-        {
-        }
-
-        public void SetHitArea(Window window, PixelRect? area)
-        {
-        }
-    }
-
-    private sealed class FakePointer : IPointer
-    {
-        public PixelPoint? Position { get; set; } = new PixelPoint(0, 0);
-        public bool AnyButtonDown { get; set; }
-    }
-
-    private sealed class FakeScreens : IScreenSource
-    {
-        public ScreenSpace? Primary { get; set; }
-
-        public event EventHandler? Changed;
-
-        public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    private sealed class FakeWindows : IPetWindowFactory
-    {
-        public List<FakeWindow> Created { get; } = [];
-
-        public IPetWindow Create(PetController controller, Action<Exception> onFailure)
-        {
-            var window = new FakeWindow(controller, onFailure);
-            Created.Add(window);
-            return window;
-        }
-    }
-
-    private sealed class FakeWindow(PetController controller, Action<Exception> onFailure) : IPetWindow
-    {
-        public PetController Controller { get; } = controller;
-        public Action<Exception> OnFailure { get; } = onFailure;
-        public List<PetFrame> Applied { get; } = [];
-        public bool Shown { get; private set; }
-        public bool Closed { get; private set; }
-        public bool ThrowOnApply { get; set; }
-        public PointerType? HeldPointer { get; set; }
-        public int StaleDrops { get; private set; }
-
-        public void DropStalePress()
-        {
-            StaleDrops++;
-            HeldPointer = null;
-        }
-
-        public void ShowPet()
-        {
-            Apply(Controller.Frame);
-            Shown = true;
-        }
-
-        public void HidePet() => Shown = false;
-
-        public void Apply(PetFrame frame)
-        {
-            if (ThrowOnApply)
-            {
-                throw new InvalidOperationException("window gone");
-            }
-            Applied.Add(frame);
-        }
-
-        public void ClosePet() => Closed = true;
     }
 }

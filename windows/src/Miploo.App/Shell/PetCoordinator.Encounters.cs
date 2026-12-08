@@ -1,0 +1,45 @@
+using Avalonia.Input;
+using Miploo.App.Platform;
+using Miploo.Core;
+
+namespace Miploo.App.Shell;
+
+// Encounters between pets, stepped after every pet stepped.
+public sealed partial class PetCoordinator
+{
+    /// <summary>Encounters between pets; null without <see cref="EncounterWiring"/>.</summary>
+    public Encounters? Encounters => _encounters;
+
+    /// <summary>Swift <c>stepEncounters(now:)</c> with this tick's presence (monotonic <paramref name="now"/>). Never
+    /// throws.</summary>
+    private void StepEncounters(double monotonicNow)
+    {
+        if (_encounters is null || _encounterWiring is null)
+        {
+            return;
+        }
+        var pets = _entries
+            .Select(entry => new EncounterPet(entry.Id, entry.Controller, entry.Speech, IsShown(entry)))
+            .ToArray();
+        var now = PetNow(monotonicNow);
+        try
+        {
+            var speech = _speech;
+            var view = new EncounterView(pets, _space, _presence?.Current.IsAway ?? false,
+                BubblesOn: speech?.BubblesOn() ?? false,
+                Language: Language(monotonicNow),
+                Hour: _presence?.Current.Hour ?? 12,
+                CanDraw: speech is null ? _ => false : speech.Resources.CanDraw,
+                Names: _names,
+                SpeechFloor: _floor,
+                Say: (id, speechEvent, pool) => Say(id, speechEvent, pool));
+            _encounters.Step(now, view);
+        }
+        catch (Exception error)
+        {
+            var what = $"{error.GetType().Name}: {error.Message}";
+            _errors.Report($"encounters|{what}", FormattableString.Invariant($"encounters: greeting abandoned after an error ({what})"));
+            _encounters.Abandon(pets, now);
+        }
+    }
+}

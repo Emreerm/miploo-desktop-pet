@@ -46,9 +46,7 @@ public sealed class PresenceTests : IDisposable
 
     private double Now => _platform.Clock.Seconds;
 
-    private string Log => File.Exists(Path.Combine(_logRoot.Path, AppLog.FileName))
-        ? File.ReadAllText(Path.Combine(_logRoot.Path, AppLog.FileName))
-        : "";
+    private string Log => CoordinatorProbe.Log(_logRoot.Path);
 
     private IEnumerable<(string Pet, SpeechSession Session, double At)> Welcomes =>
         _said.Where(line => line.Session.Event == SpeechEvent.WelcomedBack);
@@ -579,99 +577,5 @@ public sealed class PresenceTests : IDisposable
         Assert.False(Coordinator.Presence.Current.IsAway);
         Run(EncounterSession.FloorWait + 3);
         Assert.True(IsMorningWelcome(Assert.Single(Welcomes).Session.Text));
-    }
-
-    private sealed class FakePlatform : IPlatform
-    {
-        public IWindowStyler Windows { get; } = new FakeStyler();
-        public MovablePointer Pointer { get; } = new();
-        IPointer IPlatform.Pointer => Pointer;
-        public ManualClock Clock { get; } = new() { Seconds = 100 };
-        IMonotonicClock IPlatform.Clock => Clock;
-        public FakeIdleTime Idle { get; } = new();
-        IIdleTime IPlatform.IdleTime => Idle;
-        public bool Locked { get; set; }
-        bool IPlatform.SessionLocked => Locked;
-        public ISingleInstance SingleInstance => throw new NotSupportedException();
-        public IReadOnlyList<string> PreferredUiLanguages() => [];
-        public string DescribeGraphics() => "";
-    }
-
-    private sealed class FakeStyler : IWindowStyler
-    {
-        public void MakeOverlay(Window window, OverlayKind kind)
-        {
-        }
-
-        public void SetClickThrough(Window window, bool passThrough)
-        {
-        }
-
-        public void SetHitArea(Window window, PixelRect? area)
-        {
-        }
-    }
-
-    private sealed class MovablePointer : IPointer
-    {
-        public PixelPoint? Position { get; set; } = new PixelPoint(-10_000, -10_000);
-        public bool AnyButtonDown { get; set; }
-    }
-
-    private sealed class FakeScreens : IScreenSource
-    {
-        public ScreenSpace? Primary { get; set; }
-
-        public event EventHandler? Changed
-        {
-            add { }
-            remove { }
-        }
-    }
-
-    private sealed class FakePetWindows : IPetWindowFactory
-    {
-        public IPetWindow Create(PetController controller, Action<Exception> onFailure) => new FakePetWindow();
-    }
-
-    private sealed class FakePetWindow : IPetWindow
-    {
-        public PointerType? HeldPointer => null;
-
-        public void DropStalePress()
-        {
-        }
-
-        public void ShowPet()
-        {
-        }
-
-        public void HidePet()
-        {
-        }
-
-        public void Apply(PetFrame frame)
-        {
-        }
-
-        public void ClosePet()
-        {
-        }
-    }
-
-    private sealed class FakeBubbleWindows : IBubbleWindowFactory
-    {
-        public IBubbleWindow Create(PetSpeech speech, Action<Exception> onFailure) => new FakeBubbleWindow();
-    }
-
-    private sealed class FakeBubbleWindow : IBubbleWindow
-    {
-        public void Apply(BubbleFrame? frame)
-        {
-        }
-
-        public void CloseBubble()
-        {
-        }
     }
 }
