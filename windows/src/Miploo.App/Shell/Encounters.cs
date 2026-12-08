@@ -124,12 +124,16 @@ public sealed class Encounters
 
     /// <summary>After an exception inside <see cref="Step"/> (a Windows addition; the Swift cannot throw there): ends
     /// both pets' holds, each leaving away from the other as <see cref="EncounterSession"/> would, and forgets the
-    /// session, so no pet is left standing. Never throws.</summary>
-    public void Abandon(IReadOnlyList<EncounterPet> pets)
+    /// session, so no pet is left standing. The pair's cooldown is recorded at <paramref name="now"/> as if they had
+    /// greeted: the Mac records only a greeting (:112-113) because its session cannot fail, and without the record an
+    /// error that repeats mid-session would pair the same two pets again a second or two later, every time. Never
+    /// throws.</summary>
+    public void Abandon(IReadOnlyList<EncounterPet> pets, double now)
     {
         ArgumentNullException.ThrowIfNull(pets);
         if (Session is { } session)
         {
+            Rules.Record(session.Left, session.Right, now);
             foreach (var (id, leave) in new[] { (session.Left, Facing.Left), (session.Right, Facing.Right) })
             {
                 try

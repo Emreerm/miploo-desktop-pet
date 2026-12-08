@@ -193,6 +193,8 @@ public sealed class PetCoordinator
             names.TryAdd(record.Id, record.Name);
         }
         Volatile.Write(ref _names, names);
+        // Keep: a reload (or the import window) must call Encounters.Rules.Keep(ids of the pets that still exist) on
+        // the UI thread, as the Mac does on every reload (PetCoordinator.swift:127). Today pets load once per start.
         var shown = records.Where(record => record.IsShown(allHidden: false)).Take(PetLibrary.MaximumPets);
         var pets = new List<LoadedPet>();
         foreach (var record in shown)
@@ -380,7 +382,7 @@ public sealed class PetCoordinator
         {
             var what = $"{error.GetType().Name}: {error.Message}";
             _errors.Report($"encounters|{what}", FormattableString.Invariant($"encounters: greeting abandoned after an error ({what})"));
-            _encounters.Abandon(pets);
+            _encounters.Abandon(pets, tick.Now);
         }
     }
 

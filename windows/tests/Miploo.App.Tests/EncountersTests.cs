@@ -25,6 +25,8 @@ public sealed class EncountersTests : IDisposable
     private readonly AppLog _log = new();
     /// <summary>Every session seen, with the time it was first seen.</summary>
     private readonly List<(EncounterSession Session, double Start)> _sessions = [];
+    /// <summary>The time of the tick on which each session was over (its Finished ran in that tick).</summary>
+    private readonly Dictionary<EncounterSession, double> _ends = new(ReferenceEqualityComparer.Instance);
     /// <summary>Every line a pet showed while a session ran: pet id, text, session.</summary>
     private readonly List<(string Pet, string Text, EncounterSession Session)> _lines = [];
     private readonly List<(EncounterSession Session, GreetingExchange Exchange)> _exchanges = [];
@@ -97,6 +99,11 @@ public sealed class EncountersTests : IDisposable
     {
         _platform.Clock.Seconds += 1.0 / 30;
         _ticks.Fire();
+        if (_sessions.Count > 0 && !_ends.ContainsKey(_sessions[^1].Session)
+            && !ReferenceEquals(Coordinator.Encounters?.Session, _sessions[^1].Session))
+        {
+            _ends[_sessions[^1].Session] = Now;
+        }
         if (Coordinator.Encounters?.Session is not { } session)
         {
             return;
@@ -251,20 +258,24 @@ public sealed class EncountersTests : IDisposable
         {
             for (var later = index + 1; later < _sessions.Count; later++)
             {
-                var (a, aStart) = _sessions[index];
+                var a = _sessions[index].Session;
                 var (b, bStart) = _sessions[later];
+                // Only a session that greeted records a cooldown, and it does so when it is over (Swift :112-113).
+                if (!_lines.Any(line => ReferenceEquals(line.Session, a)) || !_ends.TryGetValue(a, out var aEnd))
+                {
+                    continue;
+                }
                 var pairA = new[] { a.Left, a.Right }.Order(StringComparer.Ordinal).ToArray();
                 var pairB = new[] { b.Left, b.Right }.Order(StringComparer.Ordinal).ToArray();
-                // A session ends at most MaxHold after its start; the cooldowns run from its end.
                 if (pairA.SequenceEqual(pairB))
                 {
-                    Assert.True(bStart - aStart >= EncounterRules.PairCooldown,
-                        $"The pair met again after {bStart - aStart:F1} s.");
+                    Assert.True(bStart - aEnd >= EncounterRules.PairCooldown,
+                        $"The pair met again {bStart - aEnd:F1} s after its greeting ended.");
                 }
                 if (pairA.Intersect(pairB).Any())
                 {
-                    Assert.True(bStart - aStart >= EncounterRules.PetCooldown,
-                        $"A pet met again after {bStart - aStart:F1} s.");
+                    Assert.True(bStart - aEnd >= EncounterRules.PetCooldown,
+                        $"A pet met again {bStart - aEnd:F1} s after its greeting ended.");
                 }
             }
         }
@@ -493,6 +504,122 @@ public sealed class EncountersTests : IDisposable
         Assert.Null(Pet(session.Right).Snapshot.Encounter);
         Assert.Equal(2, Coordinator.Controllers.Count);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(Log, "greeting abandoned after an error"));
+    }
+
+    /// <summary>An abandoned session records the pair's cooldown, so an error cannot make the same two pets meet
+    /// again and again (a Windows-only path: the Mac session cannot fail).</summary>
+    [Fact]
+    public void AnAbandonedPairDoesNotMeetAgainBeforeItsCooldown()
+    {
+        Start(["Boncuk", "Pamuk"]);
+        var session = RunUntilMeeting();
+        RunUntilFacing(session);
+        AwayThrows = true;
+        Tick();
+        AwayThrows = false;
+        var abandoned = Now;
+
+        Run(EncounterRules.PetCooldown - 1);
+
+        Assert.Single(_sessions);
+        Assert.True(Now - abandoned < EncounterRules.PetCooldown);
+    }
+
+    /// <summary>Phases after the first line (m-1): the right pet failing while it holds the reply, and either pet
+    /// failing in the quiet hold (bubbles off) or while the pair settles. The session ends, the other pet is released
+    /// within <see cref="EncounterSession.SettleLimit"/>, the floor is free and no bubble of the failed pet stays.</summary>
+    [Theory]
+    [InlineData("settling")]
+    [InlineData("reply")]
+    [InlineData("quiet hold")]
+    public void APetFailingInALaterPhaseReleasesTheOther(string phase)
+    {
+        BubblesOn = phase != "quiet hold";
+        Start(["Boncuk", "Pamuk"]);
+        var session = RunUntilMeeting();
+        var failing = phase == "settling" ? session.Left : session.Right;
+        if (phase == "reply")
+        {
+            for (var tick = 0; !_lines.Any(line => line.Pet == session.Right) && tick < 300; tick++)
+            {
+                Tick();
+            }
+            Assert.True(Coordinator.Floor.Arbiter.Holds(session.Right, Now), "The right pet is not saying its reply.");
+        }
+        else if (phase == "quiet hold")
+        {
+            RunUntilFacing(session);
+            Assert.Same(session, Encounters.Session);
+        }
+        var other = Pet(failing == session.Left ? session.Right : session.Left);
+
+        _windows.Created.Single(window => window.Controller.Pet.Id == failing).ThrowOnApply = true;
+        for (var tick = 0; Coordinator.Controllers.Any(controller => controller.Pet.Id == failing); tick++)
+        {
+            Assert.True(tick < 300, "The failing pet was never removed.");
+            Tick();
+        }
+
+        Assert.Null(Encounters.Session);
+        Assert.True(FloorIsFree());
+        Assert.DoesNotContain(Coordinator.Speeches, speech => speech.Label == failing);
+        Run(EncounterSession.SettleLimit);
+        Assert.Null(other.Snapshot.Encounter);
+        Assert.Contains("hidden after an error", Log);
+    }
+
+    /// <summary>Swift :58: a pet the user is pressing or dragging is no candidate for a new pair, and is one again once
+    /// let go. A fresh <see cref="Encounters"/> each step, so no cooldown is involved.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APressedOrDraggedPetJoinsNoNewPairUntilLetGo(bool drag)
+    {
+        Start(["Boncuk", "Pamuk"]);
+        RunUntilMeeting();
+        RunUntilOver();
+        var pets = Coordinator.Controllers
+            .Select(controller => new EncounterPet(controller.Pet.Id, controller, null, IsShown: true)).ToArray();
+        EncounterView View() => new(pets, _screens.Primary!, false, false, "en", 15, _ => true,
+            new Dictionary<string, string>(), new SpeechFloor(), (_, _, _) => null);
+        bool Pairs()
+        {
+            var probe = new Encounters(new SplitMix64(1));
+            probe.Step(Now, View());
+            var paired = probe.Session is not null;
+            // The session's first step began both engines' holds: end them, so the next probe sees free pets.
+            probe.Abandon(pets, Now);
+            return paired;
+        }
+        Assert.True(Pairs(), "The two pets should pair when nobody holds them.");
+
+        var held = Coordinator.Controllers[0];
+        var grab = _screens.Primary!.ToPixels(new PointD(held.HitRect.MidX, held.HitRect.MidY));
+        _platform.Pointer.Position = grab;
+        _platform.Pointer.AnyButtonDown = true;
+        held.PointerPressed(grab);
+        if (drag)
+        {
+            held.PointerMoved(new ScreenPixelPoint(grab.X + 40, grab.Y));
+            held.PointerMoved(grab);
+            Assert.True(held.IsDragging);
+        }
+        else
+        {
+            Assert.True(held.IsPressed);
+        }
+        Assert.True(held.Engine.CanEncounter || drag, "A press alone leaves the engine free to greet.");
+        Assert.False(Pairs(), drag ? "A dragged pet joined a new pair." : "A pressed pet joined a new pair.");
+
+        _platform.Pointer.AnyButtonDown = false;
+        held.PointerReleased(grab);
+        // A dropped pet lands where it was let go (on the floor here) and is placed at once.
+        for (var tick = 0; !held.Engine.CanEncounter && tick < 90; tick++)
+        {
+            Tick();
+        }
+        Assert.False(held.IsPressed || held.IsDragging);
+        Assert.True(Pairs(), "The pet should pair again once let go.");
     }
 
     [Fact]
