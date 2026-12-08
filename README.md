@@ -180,25 +180,11 @@ $CLI status --pet "Kedi'm Şans"
 
 `--library <dir>` uses another pet library instead of `~/Library/Application Support/ScreenPet`, and `--root <dir>` uses a single pet folder with no library; `--root` cannot be combined with `--pet` or `--library`.
 
-## Claude Code skill
-
-If you use [Claude Code](https://claude.com/claude-code), the `screen-pet` skill takes you from a photo of your pet to a running desktop pet. Ask something like "turn my cat into a desktop pet" and Claude installs Miploo if it is missing (after asking you), gives you the one-image ChatGPT prompt to paste next to your photo, imports the image you bring back, looks at every frame of all eight actions for missing limbs, smears or merged frames, offers to leave the bad ones out, and launches the app. If one action came out damaged, Claude gives you that action's prompt for the same ChatGPT chat and imports the redo. With several pets, Claude asks which one the image is for, or adds a new pet with a name you choose; it never deletes, renames or unhides a pet. You do the ChatGPT step yourself: the skill never uploads your photo and never asks for an API key.
-
-Install it by copying the skill folder into your Claude Code skills folder:
-
-```sh
-git clone https://github.com/Emreerm/screen-pet-skill.git
-mkdir -p ~/.claude/skills && cp -R screen-pet-skill/skill/screen-pet ~/.claude/skills/
-```
-
-Or download the repository and copy the `skill/screen-pet` folder to `~/.claude/skills/` by hand. Start a new Claude Code session to pick it up.
-
 ## Mac App Store edition
 
 A Mac App Store edition of Miploo is built from the same code. The app itself is meant to work the same way (first-launch tour, *Copy Prompt*, the import window, every pet behavior, both languages, *Launch at Login*), with these differences:
 
 - **No command-line tool.** The bundle has no `screenpet-cli`, so the [Command line](#command-line) section does not apply.
-- **No Claude Code skill.** The [skill](#claude-code-skill) needs the command-line tool; with the store edition you make pets in the app (*Copy Prompt*, then *Import Sprite Sheet…*).
 - **Pets live in the app's container.** The store edition runs in the App Sandbox, so its pets and settings are in `~/Library/Containers/com.emreerim.ScreenPet` instead of `~/Library/Application Support/ScreenPet`. The two editions do not see each other's pets.
 
 **Install only one edition.** Both editions have the same bundle identifier and only one copy runs at a time; with both installed, *Launch at Login* and Finder may open the wrong one, and your pets seem to vanish when the other edition opens. To switch, quit the one you have (paw menu, *Quit*), turn off *Launch at Login* in it first if you use it, and move it to the Trash before installing the other.
