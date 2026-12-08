@@ -21,15 +21,20 @@ internal sealed class ImportBodyView : DockPanel
     private readonly ActionPickerView _picker;
     private readonly StackPanel _steps = new() { Margin = new Thickness(24, 18, 24, 18) };
     private readonly ScrollViewer _scroller;
+    private readonly PreviewClock _clock;
     private object? _shape;
 
-    public ImportBodyView(IImportWindowActions actions, ImportModel model)
+    public ImportBodyView(IImportWindowActions actions, ImportModel model, PreviewClock clock)
     {
         _actions = actions;
         _model = model;
+        _clock = clock;
         LastChildFill = true;
         _picker = new ActionPickerView(actions);
         Sheet = new SheetSectionView(actions.ChooseFile);
+        Frames = new FramesSectionView(model);
+        Size = new SizeSectionView(model, clock);
+        Footer = new FooterView(actions);
         _scroller = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -37,7 +42,9 @@ internal sealed class ImportBodyView : DockPanel
             Content = _steps,
         };
         SetDock(_top, Dock.Top);
+        SetDock(Footer, Dock.Bottom);
         Children.Add(_top);
+        Children.Add(Footer);
         Children.Add(_scroller);
     }
 
@@ -46,6 +53,19 @@ internal sealed class ImportBodyView : DockPanel
     public SheetSectionView Sheet { get; }
 
     internal ActionPickerView Picker => _picker;
+
+    /// <summary>Step 2 for a single-row sheet.</summary>
+    internal FramesSectionView Frames { get; }
+
+    /// <summary>Step 3 for a single-row sheet.</summary>
+    internal SizeSectionView Size { get; }
+
+    internal FooterView Footer { get; }
+
+    /// <summary>Grid step 2 and 3, as last built (null without a grid).</summary>
+    internal GridFramesSectionView? GridFrames { get; private set; }
+
+    internal GridReviewSectionView? GridReview { get; private set; }
 
     internal OneImageBannerView? Banner { get; private set; }
 
@@ -58,12 +78,12 @@ internal sealed class ImportBodyView : DockPanel
     /// <summary>Frames to show in steps 2 and 3.</summary>
     internal static bool HasFrames(ImportModel model) => model.Frames.Count > 0 && !model.IsProcessing;
 
-    public void Update(string language, ImportPalette palette)
+    public void Update(PetLibraryModel pets, string language, ImportPalette palette)
     {
         var model = _model;
         var offers = OffersOneImage(model);
         var grid = model.IsProcessing ? null : model.Grid;
-        var shape = (language, palette, offers, HasFrames(model), grid is not null, grid is null ? (PetAction?)null : model.SelectedAction);
+        var shape = (language, palette, offers, HasFrames(model), grid is not null);
         if (!shape.Equals(_shape))
         {
             _shape = shape;
@@ -71,6 +91,30 @@ internal sealed class ImportBodyView : DockPanel
         }
         _picker.Update(model, language, palette);
         Sheet.Update(model, language, palette);
+        if (grid is not null)
+        {
+            GridSteps(grid, language, palette);
+        }
+        else if (HasFrames(model))
+        {
+            Frames.Update(language, palette);
+            Size.Update(language, palette);
+        }
+        Footer.Update(pets, model, language, palette);
+    }
+
+    /// <summary>The grid's steps show the selected row and every row's marks, so they are built again on each change
+    /// (no control in them keeps state while used).</summary>
+    private void GridSteps(GridImportState grid, string language, ImportPalette palette)
+    {
+        var model = _model;
+        GridFrames = new GridFramesSectionView(model, grid, language, palette);
+        GridReview = new GridReviewSectionView(model, grid, _clock, _actions.SelectAction, language, palette);
+        var caption = GridFramesSectionView.Caption(model.SelectedAction, grid, language, palette);
+        _steps.Children[1] = new StepSection(2, L10n.String(L10n.Key.ImportStepFrames, language), palette, GridFrames,
+            trailing: caption);
+        _steps.Children[2] = new StepSection(3, L10n.String(L10n.Key.ImportStepReview, language), palette, GridReview,
+            isLast: true);
     }
 
     private void Layout(string language, ImportPalette palette, bool offers, GridImportState? grid)
@@ -89,16 +133,22 @@ internal sealed class ImportBodyView : DockPanel
         _top.Children.Add(Ui.Divider(palette));
 
         Detach(Sheet);
+        Detach(Frames);
+        Detach(Size);
+        GridFrames = null;
+        GridReview = null;
         _steps.Children.Clear();
         _steps.Children.Add(new StepSection(1, L10n.String(L10n.Key.ImportStepSheet, language), palette, Sheet));
         var hasFrames = HasFrames(_model);
         if (grid is null)
         {
-            _steps.Children.Add(new StepSection(2, L10n.String(L10n.Key.ImportStepFrames, language), palette, null, hasFrames));
-            _steps.Children.Add(new StepSection(3, L10n.String(L10n.Key.ImportStepSize, language), palette, null, hasFrames, isLast: true));
+            _steps.Children.Add(new StepSection(2, L10n.String(L10n.Key.ImportStepFrames, language), palette, Frames, hasFrames));
+            _steps.Children.Add(new StepSection(3, L10n.String(L10n.Key.ImportStepSize, language), palette, Size, hasFrames,
+                isLast: true));
         }
         else
         {
+            // Filled by GridSteps on every update.
             _steps.Children.Add(new StepSection(2, L10n.String(L10n.Key.ImportStepFrames, language), palette, null));
             _steps.Children.Add(new StepSection(3, L10n.String(L10n.Key.ImportStepReview, language), palette, null, isLast: true));
         }

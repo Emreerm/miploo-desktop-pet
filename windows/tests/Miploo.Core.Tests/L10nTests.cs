@@ -17,11 +17,12 @@ public sealed partial class L10nTests
         }
     }
 
-    /// <summary>Windows only: the Swift table has 126 keys; the port keeps every one of them.</summary>
+    /// <summary>Windows only: the Swift table has 126 keys; the port keeps every one of them and adds one, the name of
+    /// the open dialog's file filter (the Mac panel shows no filter name).</summary>
     [Fact]
     public void KeyCountMatchesTheSwiftTable()
     {
-        Assert.Equal(126, AllKeys.Length);
+        Assert.Equal(127, AllKeys.Length);
         Assert.Equal(AllKeys.Length, AllKeys.Distinct().Count());
     }
 
@@ -289,6 +290,19 @@ public sealed partial class L10nTests
                     Assert.False(text.Contains(term, StringComparison.Ordinal), $"{key} in {language}: {text}");
                 }
             }
+        }
+    }
+
+    /// <summary>Windows only: the open dialog's filter is named in words, without the patterns (Windows lists them
+    /// itself after the name).</summary>
+    [Fact]
+    public void ImageFileFilterHasAPlainName()
+    {
+        Assert.Equal("Images", L10n.String(L10n.Key.ImportFileFilterName, "en-US"));
+        Assert.Equal("Görseller", L10n.String(L10n.Key.ImportFileFilterName, "tr-TR"));
+        foreach (var language in new[] { "en-US", "tr-TR" })
+        {
+            Assert.DoesNotContain("*", L10n.String(L10n.Key.ImportFileFilterName, language), StringComparison.Ordinal);
         }
     }
 

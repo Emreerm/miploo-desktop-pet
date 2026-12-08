@@ -183,6 +183,29 @@ public sealed class ImportWindowController : IImportWindowActions
         return QuitReply.Later;
     }
 
+    /// <summary>The tray's Quit (Swift <c>applicationShouldTerminate</c>): quits at once with no window or nothing
+    /// unsaved; otherwise asks in the window and quits only on Discard. An invalid open name, or a question already
+    /// up, keeps the app running.</summary>
+    public static void Quit(ImportWindowController? import, Action shutdown)
+    {
+        ArgumentNullException.ThrowIfNull(shutdown);
+        if (import is null)
+        {
+            shutdown();
+            return;
+        }
+        if (import.RequestQuit(proceed =>
+            {
+                if (proceed)
+                {
+                    shutdown();
+                }
+            }) == QuitReply.Now)
+        {
+            shutdown();
+        }
+    }
+
     // MARK: - Actions
 
     public void Select(string id)

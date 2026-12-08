@@ -140,6 +140,10 @@ public static partial class L10n
         DiscardScaleDetail,
         DiscardConfirm,
         DiscardCancel,
+
+        // Windows only
+        /// <summary>The name of the open dialog's image filter; Windows lists the patterns after it.</summary>
+        ImportFileFilterName,
     }
 
     /// <summary>The language every string is built in unless a <c>language</c> argument says otherwise: the
@@ -312,6 +316,7 @@ public static partial class L10n
         Key.DiscardScaleDetail => "The scale you set for “{0}” hasn’t been saved. It will be lost.",
         Key.DiscardConfirm => "Discard Changes",
         Key.DiscardCancel => "Cancel",
+        Key.ImportFileFilterName => "Images",
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown localization key."),
     };
 
@@ -443,6 +448,7 @@ public static partial class L10n
         Key.DiscardScaleDetail => "“{0}” için ayarladığınız ölçek kaydedilmedi. Atılacak.",
         Key.DiscardConfirm => "Değişiklikleri At",
         Key.DiscardCancel => "Vazgeç",
+        Key.ImportFileFilterName => "Görseller",
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown localization key."),
     };
 }

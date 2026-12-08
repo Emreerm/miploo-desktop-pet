@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -25,6 +26,7 @@ public sealed class ImportWindowTests : IDisposable
     private readonly ImportHarness _harness = new();
     private readonly List<string> _warnings = [];
     private string _language = "en";
+    private readonly ScriptedPreviewTimer _timer = new();
 
     public void Dispose() => _harness.Dispose();
 
@@ -91,7 +93,8 @@ public sealed class ImportWindowTests : IDisposable
     {
         ImportWindow? window = null;
         var controller = _harness.Controller(actions =>
-            window = new ImportWindow(actions, picker ?? new FakePicker(), () => _language, _warnings.Add));
+            window = new ImportWindow(actions, picker ?? new FakePicker(), () => _language, _warnings.Add,
+                clock: new PreviewClock(_timer, () => 0)));
         controller.Open();
         if (read)
         {
@@ -178,6 +181,47 @@ public sealed class ImportWindowTests : IDisposable
             Assert.InRange(window.Height, ImportWindowFit.MinimumHeight, ImportWindowFit.IdealHeight);
             Assert.True(window.IsVisible);
             Assert.Equal(ImportStyle.PetStripHeight, window.Strip.Height);
+            window.Close();
+        });
+    }
+
+    /// <summary>The open dialog's filter is named from the core's text in the window's language; the patterns are the
+    /// image types the import reads.</summary>
+    [Fact]
+    public void TheFileFilterIsNamedInTheWindowsLanguage()
+    {
+        foreach (var (language, name) in new[] { ("en-US", "Images"), ("tr-TR", "Görseller") })
+        {
+            var options = StorageImageFilePicker.Options(language);
+
+            Assert.Equal(L10n.String(L10n.Key.ImportPanelMessage, language), options.Title);
+            Assert.False(options.AllowMultiple);
+            var filter = Assert.Single(options.FileTypeFilter!);
+            Assert.Equal(name, filter.Name);
+            Assert.Equal(["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"], filter.Patterns);
+        }
+    }
+
+    /// <summary>A work area narrower than 720 DIPs (1366 px at 200 %): the window takes the 683 it has, the strip and
+    /// steps keep the Mac's 720 and scroll sideways.</summary>
+    [Fact]
+    public void ANarrowWindowScrollsTheContentSideways()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (_, window) = Open();
+
+            Assert.Equal(ImportWindowFit.LayoutWidth, window.Sideways.Extent.Width);
+            Assert.Equal(ScrollBarVisibility.Disabled, window.Sideways.VerticalScrollBarVisibility);
+
+            window.Width = 683;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(683, window.Sideways.Viewport.Width);
+            Assert.Equal(ImportWindowFit.LayoutWidth, window.Sideways.Extent.Width);
+            Assert.Equal(ImportWindowFit.LayoutWidth, window.Strip.Bounds.Width);
+            Assert.Equal(ScrollBarVisibility.Auto, window.Sideways.HorizontalScrollBarVisibility);
             window.Close();
         });
     }
@@ -880,6 +924,111 @@ public sealed class ImportWindowTests : IDisposable
                 ImportWindow.DroppedPath(Files(Item(window, files.Path("b.png")), Item(window, files.Path("a.png")))));
             // A folder is handed on as it is; reading it fails in the import with its own message (as on the Mac).
             Assert.Equal(folder, ImportWindow.DroppedPath(Files(folderItem))?.TrimEnd(Path.DirectorySeparatorChar));
+        });
+    }
+
+    // MARK: - Steps 2 and 3, the footer (Task 4)
+
+    [Fact]
+    public void ALoadedSheetFillsStepsTwoAndThreeAndSaveSavesIt()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+            var body = window.Body!;
+            Assert.False(body.Footer.SaveButton.IsEnabled);
+            Assert.False(window.Clock.IsRunning);
+
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+
+            var steps = body.Steps.ToList();
+            Assert.Same(body.Frames, steps[1].GetLogicalDescendants().OfType<FramesSectionView>().Single());
+            Assert.Same(body.Size, steps[2].GetLogicalDescendants().OfType<SizeSectionView>().Single());
+            Assert.Equal(controller.Model!.Frames.Count, body.Frames.Strip!.Tiles.Children.Count);
+            Assert.True(window.Clock.IsRunning);
+            Assert.True(body.Footer.SaveButton.IsEnabled);
+
+            Click(body.Footer.SaveButton);
+            Run();
+
+            Assert.Equal([(L10n.String(L10n.Key.ImportSaved, "en"), ImportStatusSymbol.Success)], body.Footer.Lines);
+            Assert.Contains(PetAction.Walk, controller.Model.ImportedActions);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void ATileClickInTheWindowLeavesTheFrameOutAndAnotherPetThenAsks()
+    {
+        HeadlessApp.Run(() =>
+        {
+            _harness.Library.AddPet("Pamuk");
+            _harness.Library.AddPet("Zeytin");
+            var (controller, window) = Open();
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+            Click(window.Body!.Footer.SaveButton);
+            Run();
+
+            Click((Button)window.Body.Frames.Strip!.Tiles.Children[0]);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal([0], controller.Model!.Excluded);
+            Assert.Equal(L10n.Format(L10n.Key.ImportKeptCount, "en", controller.Model.Frames.Count - 1, controller.Model.Frames.Count),
+                window.Body.Frames.Strip!.Kept.Text);
+
+            Click(window.Strip.Chips.Last());
+            Assert.Equal(L10n.Format(L10n.Key.DiscardMarksDetail, "en", "Pamuk"), window.Question!.DetailText.Text);
+            Click(window.Question.CancelButton);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void AGridShowsTheSelectedRowAndAReviewTileSelectsAnother()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+            controller.FileChosen(ImportFiles.Grid);
+            Run();
+            var grid = controller.Model!.Grid!;
+
+            var body = window.Body!;
+            Assert.Equal(L10n.String(L10n.Key.ImportStepReview, "en"), body.Steps.Last().Title);
+            Assert.Equal(grid.Frames(controller.Model.SelectedAction).Count, body.GridFrames!.Strip!.Tiles.Children.Count);
+            var tiles = body.GridReview!.Tiles.Children.OfType<ReviewTile>().ToList();
+            Assert.Equal(grid.Rows.Count, tiles.Count);
+
+            Click(tiles[2]);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(grid.Rows[2].Action, controller.Model.SelectedAction);
+            Assert.Null(window.Question);
+            Assert.Contains(L10n.Format(L10n.Key.ImportGridRowPosition, "en", 3, grid.Rows.Count),
+                body.Steps.ElementAt(1).GetLogicalDescendants().OfType<TextBlock>().Select(block => block.Text));
+            Assert.True(body.GridReview!.Tiles.Children.OfType<ReviewTile>().ElementAt(2).IsSelectedRow);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void MinimisingOrClosingTheWindowStopsThePreviews()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+            Assert.True(window.Clock.IsRunning);
+
+            window.WindowState = WindowState.Minimized;
+            Assert.False(window.Clock.IsRunning);
+            window.WindowState = WindowState.Normal;
+            Assert.True(window.Clock.IsRunning);
+
+            window.Close();
+            Assert.False(window.Clock.IsRunning);
         });
     }
 

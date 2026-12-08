@@ -83,6 +83,40 @@ public sealed class WindowFitTests
         Assert.Equal(704, ImportWindowFit.ContentSize(new PixelRect(0, 0, 1366, 720), 1.0, -10).Height);
     }
 
+    [Theory]
+    // 1366 × 768 at 200 %: 683 DIPs wide, so the window is 683 wide and the steps scroll sideways.
+    [InlineData(1366, 2.0, 683)]
+    // 1366 at 175 %: 780.57 DIPs, the ideal fits.
+    [InlineData(1366, 1.75, 720)]
+    // Exactly 720 DIPs wide fits.
+    [InlineData(1440, 2.0, 720)]
+    // 1280 at 200 %: 640.
+    [InlineData(1280, 2.0, 640)]
+    // 1366 at 250 %: 546.4, rounded down.
+    [InlineData(1366, 2.5, 546)]
+    public void ANarrowWorkAreaClampsTheWidth(int workAreaPixels, double scaling, double expected)
+    {
+        var size = ImportWindowFit.ContentSize(new PixelRect(0, 0, workAreaPixels, 2000), scaling, titleBarHeight: 32);
+
+        Assert.Equal(expected, size.Width);
+    }
+
+    [Fact]
+    public void NoKnownWorkAreaKeepsTheIdealWidth()
+    {
+        Assert.Equal(720, ImportWindowFit.ContentSize(null, 1.0, 32).Width);
+        Assert.Equal(720, ImportWindowFit.ContentSize(new PixelRect(0, 0, 0, 900), 1.0, 32).Width);
+        Assert.Equal(720, ImportWindowFit.ContentSize(new PixelRect(0, 0, -3, 900), 1.0, 32).Width);
+    }
+
+    [Fact]
+    public void TheStepsAreLaidOutAtTheIdealWidthWhateverTheWindowWidth()
+    {
+        Assert.Equal(720, ImportWindowFit.LayoutWidth);
+        Assert.True(ImportWindowFit.ScrollsSideways(new ImportWindowSize(683, 600)));
+        Assert.False(ImportWindowFit.ScrollsSideways(new ImportWindowSize(720, 600)));
+    }
+
     [Fact]
     public void TheFrameIsCentredInTheWorkArea()
     {

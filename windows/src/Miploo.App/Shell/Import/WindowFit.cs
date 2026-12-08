@@ -9,7 +9,8 @@ public readonly record struct ImportWindowSize(double Width, double Height);
 /// <c>ImportWindowController.fittedContentSize</c> and <c>window.center()</c>): the Mac's ideal size when it fits in
 /// the work area (the display without the taskbar, wherever it is docked) below the title bar with
 /// <see cref="WindowFit.ScreenMargin"/> to spare, shorter when it does not (the steps then scroll), never shorter than
-/// <see cref="MinimumHeight"/>; centred in the work area with its title bar inside it.</summary>
+/// <see cref="MinimumHeight"/>; as wide as the Mac's when the work area allows, else the work area's width (the
+/// content then scrolls sideways); centred in the work area with its title bar inside it.</summary>
 /// <remarks>Work areas and frames are in physical pixels, sizes in DIPs (pixels divided by the display's scale), as
 /// Avalonia reports them on Windows.</remarks>
 public static class ImportWindowFit
@@ -38,8 +39,16 @@ public static class ImportWindowFit
     {
         double? visible = workArea is { Width: > 0, Height: > 0 } area ? area.Height / Scale(scaling) : null;
         var height = WindowFit.ContentHeight(IdealHeight, MinimumHeight, visible, titleBarHeight);
-        return new ImportWindowSize(IdealWidth, Math.Floor(height));
+        var width = workArea is { Width: > 0, Height: > 0 } wide ? Math.Min(IdealWidth, wide.Width / Scale(scaling)) : IdealWidth;
+        return new ImportWindowSize(Math.Floor(width), Math.Floor(height));
     }
+
+    /// <summary>The width the strip and the steps are laid out at, whatever the window's width: a narrower window
+    /// (1366 px at 200 % gives 683 DIPs) scrolls them sideways.</summary>
+    public const double LayoutWidth = IdealWidth;
+
+    /// <summary>Whether a window of this size shows only part of the layout's width.</summary>
+    public static bool ScrollsSideways(ImportWindowSize size) => size.Width < LayoutWidth;
 
     /// <summary>The window's outer size in physical pixels: the client size plus the title bar, at the scale.</summary>
     public static (int Width, int Height) FramePixels(ImportWindowSize size, double titleBarHeight, double scaling)

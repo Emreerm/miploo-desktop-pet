@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -29,17 +30,19 @@ internal sealed class StorageImageFilePicker : IImageFilePicker
 
     public static StorageImageFilePicker Instance { get; } = new();
 
+    /// <summary>The dialog's options in the window's language: the Mac panel's message as the title, one file, and one
+    /// filter named in words (the patterns are not part of the name; Windows lists them after it).</summary>
+    public static FilePickerOpenOptions Options(string language) => new()
+    {
+        Title = L10n.String(L10n.Key.ImportPanelMessage, language),
+        AllowMultiple = false,
+        FileTypeFilter = [new FilePickerFileType(L10n.String(L10n.Key.ImportFileFilterName, language)) { Patterns = [.. Patterns] }],
+    };
+
     public async Task<string?> Pick(TopLevel owner, string language)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        // No text of the app's names the type: the patterns themselves are the filter's name.
-        var images = new FilePickerFileType(string.Join("; ", Patterns)) { Patterns = [.. Patterns] };
-        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = L10n.String(L10n.Key.ImportPanelMessage, language),
-            AllowMultiple = false,
-            FileTypeFilter = [images],
-        }).ConfigureAwait(true);
+        var files = await owner.StorageProvider.OpenFilePickerAsync(Options(language)).ConfigureAwait(true);
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 }
@@ -65,6 +68,7 @@ internal sealed class ImportWindow : Window, IImportWindowView
     private PetLibraryModel? _pets;
     private ImportModel? _model;
     private ImportBodyView? _body;
+    private readonly PreviewClock _clock;
     private string? _shownLanguage;
     private bool _picking;
     private bool _targeted;
@@ -74,8 +78,9 @@ internal sealed class ImportWindow : Window, IImportWindowView
     /// <param name="language">The language texts are drawn in (<see cref="L10n.CurrentLanguage"/> in the app).</param>
     /// <param name="warn">Gets a line for a failure (the file dialog refused to open).</param>
     /// <param name="pointer">Chooses the display the window opens on; the primary display without it.</param>
+    /// <param name="clock">Drives the previews (tests script it); the window's own dispatcher timer without it.</param>
     public ImportWindow(IImportWindowActions actions, IImageFilePicker picker, Func<string> language, Action<string> warn,
-                        IPointer? pointer = null)
+                        IPointer? pointer = null, PreviewClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(picker);
@@ -86,6 +91,7 @@ internal sealed class ImportWindow : Window, IImportWindowView
         _language = language;
         _warn = warn;
         _pointer = pointer;
+        _clock = clock ?? PreviewClock.Real();
         CanResize = false;
         CanMaximize = false;
         ShowInTaskbar = true;
@@ -120,7 +126,15 @@ internal sealed class ImportWindow : Window, IImportWindowView
                 },
             },
         };
-        Content = new Panel { Children = { root, _highlight } };
+        // The strip and steps keep the Mac's width; a window narrowed to its work area scrolls them sideways.
+        root.Width = ImportWindowFit.LayoutWidth;
+        Sideways = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = root,
+        };
+        Content = new Panel { Children = { Sideways, _highlight } };
 
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragEnterEvent, OnDragOver);
@@ -131,14 +145,22 @@ internal sealed class ImportWindow : Window, IImportWindowView
         Opened += (_, _) => FitToFrame();
         Closing += (_, e) =>
         {
-            // The close button (and Alt+F4) asks; the controller's own Close and the app shutting down do not.
-            if (!e.IsProgrammatic && !_actions.CloseRequested())
+            if (AsksOnClose(e.CloseReason, e.IsProgrammatic) && !_actions.CloseRequested())
             {
                 e.Cancel = true;
             }
         };
+        // Minimised or hidden, the previews stop.
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
+            {
+                _clock.IsPaused = WindowState == WindowState.Minimized || !IsVisible;
+            }
+        };
         Closed += (_, _) =>
         {
+            _clock.IsPaused = true;
             Unbind();
             ClosedView?.Invoke();
         };
@@ -157,6 +179,9 @@ internal sealed class ImportWindow : Window, IImportWindowView
 
     internal PetStripView Strip { get; }
 
+    /// <summary>Scrolls the strip and steps sideways when the window is narrower than they are.</summary>
+    internal ScrollViewer Sideways { get; }
+
     /// <summary>The selected pet's import (null with no pet selected).</summary>
     internal ImportBodyView? Body => _body;
 
@@ -165,6 +190,9 @@ internal sealed class ImportWindow : Window, IImportWindowView
 
     /// <summary>The text shown with no pet selected (null while a pet is).</summary>
     internal TextBlock? UnavailableText { get; private set; }
+
+    /// <summary>The previews' clock (tests).</summary>
+    internal PreviewClock Clock => _clock;
 
     /// <summary>The question on screen (tests).</summary>
     internal ConfirmDialog? Question { get; private set; }
@@ -218,7 +246,7 @@ internal sealed class ImportWindow : Window, IImportWindowView
             if (model is not null)
             {
                 model.Changed += Refresh;
-                _body = new ImportBodyView(_actions, model);
+                _body = new ImportBodyView(_actions, model, _clock);
             }
         }
         Refresh();
@@ -249,7 +277,7 @@ internal sealed class ImportWindow : Window, IImportWindowView
                 _bodyHost.Children.Clear();
                 _bodyHost.Children.Add(body);
             }
-            body.Update(language, palette);
+            body.Update(pets, language, palette);
         }
         else
         {
@@ -278,6 +306,11 @@ internal sealed class ImportWindow : Window, IImportWindowView
     }
 
     void IImportWindowView.Close() => Close();
+
+    /// <summary>The close button and Alt+F4 ask about unsaved work. The controller's own Close, the app quitting (it has
+    /// asked already) and Windows ending the session do not: a question must never hold up a shutdown.</summary>
+    internal static bool AsksOnClose(WindowCloseReason reason, bool isProgrammatic) =>
+        !isProgrammatic && reason is WindowCloseReason.WindowClosing or WindowCloseReason.Undefined;
 
     /// <summary>The library was unreadable when the window opened, or an outside change left it with no pets (the
     /// window then waits for New Pet rather than creating one itself).</summary>
