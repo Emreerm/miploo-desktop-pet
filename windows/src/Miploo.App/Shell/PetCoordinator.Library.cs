@@ -116,6 +116,9 @@ public sealed partial class PetCoordinator
             _errors.Report($"library|{error.GetType().Name}",
                 FormattableString.Invariant($"library: reload failed ({error.GetType().Name}: {error.Message})"));
         }
+        // Swift reload's `defer { tour?.pump() }` (:94): a guide hidden or removed ends the tour even with no pet left
+        // ticking.
+        StepTour();
         RaiseLibraryChanged();
         if (_reloadAgain)
         {

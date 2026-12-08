@@ -5,9 +5,10 @@ using Miploo.Core;
 namespace Miploo.App.Shell;
 
 /// <summary>Runs one <see cref="PetController"/> and one window per shown pet, all stepped by one shared
-/// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>, without the tour), each pet's speech and bubble window when
+/// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>), each pet's speech and bubble window when
 /// <see cref="SpeechWiring"/> is given, encounters between pets when <see cref="EncounterWiring"/> is given, and the
-/// user's presence and the time of day when <see cref="PresenceWiring"/> is given.</summary>
+/// user's presence and the time of day when <see cref="PresenceWiring"/> is given, and the first-run tour when
+/// <see cref="Tour"/> is set (PetCoordinator.Tour.cs).</summary>
 /// <remarks>
 /// <para>Shown pets are the library's pets not marked hidden in <c>pets.json</c>, at most
 /// <see cref="PetLibrary.MaximumPets"/>, in library order. They are read (<see cref="LoadShown"/>, off the UI thread)
@@ -294,6 +295,7 @@ public sealed partial class PetCoordinator
                     entry.Speech.ScheduleDemo(demo, now + PetSpeech.DemoSpeechDelay);
                 }
             }
+            ResumeGuide(entry);
             var current = entry;
             entry.Window = _windows.Create(controller, error => Failed(current, error));
             _entries.Add(entry);
@@ -352,7 +354,7 @@ public sealed partial class PetCoordinator
     }
 
     /// <summary>Swift <c>afterTick</c> (PetCoordinator.swift:157-164), once per tick after every pet stepped: the
-    /// full-screen check (Windows), presence, then the pending welcome, then the encounters (the tour joins here later).
+    /// full-screen check (Windows), presence, then the pending welcome, then the encounters, then the tour (:164).
     /// Never throws.</summary>
     private void AfterTick(PetTick tick)
     {
@@ -364,6 +366,7 @@ public sealed partial class PetCoordinator
         SamplePresence(tick.Now, force: false);
         SayPendingWelcome(tick.Now);
         StepEncounters(tick.Now);
+        StepTour();
     }
 
     /// <summary>The button state a tick hands the controller. For a touch or pen press the window holds captured, the

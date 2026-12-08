@@ -86,7 +86,10 @@ public sealed partial class PetCoordinator
     private string? Welcomer()
     {
         // p3 final review M2: a pet whose speech was turned off after an error cannot say it (Windows only).
-        var candidates = _entries.Where(entry => IsShown(entry) && entry.Speech is not null).ToArray();
+        // Swift :187: the tour's guide never welcomes.
+        var guide = TourGuide;
+        var candidates = _entries.Where(entry => IsShown(entry) && entry.Speech is not null && entry.Id != guide)
+            .ToArray();
         if (candidates.Length == 0)
         {
             return null;

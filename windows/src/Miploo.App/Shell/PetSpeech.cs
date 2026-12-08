@@ -24,7 +24,12 @@ public readonly record struct SpeechContext(bool IsShown, bool BubblesOn, bool U
 /// characters or not drawable by the pixel font is not shown (the floor is released; the rules already counted it as
 /// spoken, as for the Mac's missing art). The line pools never contain such a line; this guards text from outside
 /// (encounter pools).</para>
-/// <para>Not in this class yet: the first-run tour (a later plan; it branches off where <see cref="Tick"/> says).</para>
+/// <para>The first-run tour (Swift <c>TourSpeech</c>, :21-36 and :180-231): while the pet guides it
+/// (<see cref="BeginTour"/>) it says nothing of its own (no ambient, sleep, wake, welcome or greeting line) and its
+/// touches are kept for the tour (<see cref="TakeTourEvents"/>). Its one bubble is the tour's sticky line: it stays
+/// until the tour replaces or closes it, follows the pet, and sits outside the shared floor, so the other pets go on
+/// talking. It closes while the user is away (the tour shows its step again on return) and while the pet is not shown
+/// or bubbles are off.</para>
 /// <para>Not thread-safe: UI thread only.</para>
 /// </remarks>
 public sealed class PetSpeech
@@ -38,6 +43,7 @@ public sealed class PetSpeech
     private Shown? _speech;
     private string? _demoText;
     private double? _demoAt;
+    private TourBubble? _tour;
 
     /// <summary>Seconds after the pet starts before <c>--demo-speech</c> speaks (Swift <c>demoSpeechDelay</c>,
     /// :39).</summary>
@@ -115,7 +121,12 @@ public sealed class PetSpeech
         var events = SpeechTriggers.Events(_lastObservation, observation);
         // :59-60 A hidden pet observes nothing, so coming back does not count as falling asleep or waking.
         _lastObservation = isShown ? observation : null;
-        // :61-64 The tour's sticky bubble branches off here (later plan).
+        // :61-64
+        if (_tour is { } tour)
+        {
+            Frame = TickTour(tour, events, isShown && context.BubblesOn, context.UserAway, now);
+            return Frame;
+        }
 
         // :66-70 Ended first, so this tick's trigger (a drag's pickedUp line) can take its place.
         if (_speech is { } speech
@@ -148,8 +159,8 @@ public sealed class PetSpeech
     public SpeechSession? Say(SpeechEvent speechEvent, double now, SpeechContext context,
                               IReadOnlyList<string>? pool = null, bool isFirstReturnToday = false)
     {
-        // :114 (the tour check joins here later)
-        if (!context.BubblesOn || !context.IsShown || _controller.IsDragging)
+        // :114
+        if (_tour is not null || !context.BubblesOn || !context.IsShown || _controller.IsDragging)
         {
             return null;
         }
@@ -173,6 +184,83 @@ public sealed class PetSpeech
         _floor.Arbiter.Release(Label);
         _speech = null;
         Frame = null;
+    }
+
+    // The tour (:180-231)
+
+    /// <summary>The pet guides the first-run tour.</summary>
+    public bool IsGuiding => _tour is not null;
+
+    /// <summary>The tour's sticky line, or null when none is asked for.</summary>
+    public string? TourLine => _tour?.Line;
+
+    /// <summary>Makes this pet the tour's guide (Swift <c>beginTour</c>): a line in progress closes, and from now on
+    /// the pet speaks only for the tour.</summary>
+    public void BeginTour()
+    {
+        if (_tour is not null)
+        {
+            return;
+        }
+        End();
+        _tour = new TourBubble();
+    }
+
+    /// <summary>Puts <paramref name="line"/> in the sticky tour bubble, replacing the one showing; it pops in on the
+    /// next tick (Swift <c>showTourLine</c>).</summary>
+    public void ShowTourLine(string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (_tour is not { } tour)
+        {
+            return;
+        }
+        End();
+        tour.Line = line;
+    }
+
+    /// <summary>Closes the tour bubble and gives the pet its ordinary speech back (Swift <c>endTour</c>).</summary>
+    public void EndTour()
+    {
+        if (_tour is null)
+        {
+            return;
+        }
+        _tour = null;
+        End();
+    }
+
+    /// <summary>The guide's petted, picked-up and landed events since the last call (Swift <c>takeTourEvents</c>).
+    /// </summary>
+    public IReadOnlySet<SpeechEvent> TakeTourEvents()
+    {
+        if (_tour is not { } tour)
+        {
+            return new HashSet<SpeechEvent>();
+        }
+        var events = tour.Events.ToHashSet();
+        tour.Events.Clear();
+        return events;
+    }
+
+    /// <summary>Swift <c>updateTourSpeech</c> (:213-231): keeps the touches and shows the sticky line while the pet is
+    /// shown, bubbles are on and the user is here. The session only animates the pop-in and the typing; it never
+    /// closes the bubble.</summary>
+    private BubbleFrame? TickTour(TourBubble tour, IReadOnlyList<SpeechEvent> events, bool isShown, bool userAway,
+                                  double now)
+    {
+        tour.Events.AddRange(events.Where(speechEvent => speechEvent.IsInteractive));
+        if (userAway)
+        {
+            tour.Line = null;
+        }
+        if (!isShown || tour.Line is not { } line || _bubbles.Raster is not { } raster || !IsShowable(raster, line))
+        {
+            End();
+            return null;
+        }
+        _speech ??= new Shown(new SpeechSession(line, SpeechEvent.Ambient, now), raster.Layout(line, PixelsPerBubblePixel));
+        return Show(now);
     }
 
     /// <summary>The bitmap for <paramref name="key"/> (normally <see cref="Frame"/>'s), drawn with this speech's one
@@ -332,4 +420,11 @@ public sealed class PetSpeech
     /// <summary>A line on screen: its session and its text laid out at the scale it is drawn at (Swift
     /// <c>ShownSpeech</c> without the window).</summary>
     private sealed record Shown(SpeechSession Session, BubbleText Text);
+
+    /// <summary>Swift <c>TourSpeech</c>: the sticky line (null: no bubble) and the touches not read yet.</summary>
+    private sealed class TourBubble
+    {
+        public string? Line { get; set; }
+        public List<SpeechEvent> Events { get; } = [];
+    }
 }

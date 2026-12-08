@@ -19,7 +19,10 @@ public sealed partial class PetCoordinator
             return;
         }
         var pets = _entries
-            .Select(entry => new EncounterPet(entry.Id, entry.Controller, entry.Speech, IsShown(entry)))
+            // The tour's guide is never a candidate, and one that became the guide mid-greeting leaves it
+            // (PetCoordinator+Encounters.swift:51-53, 82-84), as a pet that is not shown does.
+            .Select(entry => new EncounterPet(entry.Id, entry.Controller, entry.Speech,
+                IsShown(entry) && entry.Id != TourGuide))
             .ToArray();
         var now = PetNow(monotonicNow);
         try
