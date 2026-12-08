@@ -29,6 +29,19 @@
     <EmbeddedResource Include="../../../Sources/ScreenPet/Resources/sample-pet.webp"
                       Link="Resources/sample-pet.webp"
                       LogicalName="Miploo.SamplePet.webp" />
+    <!-- The speech bubble sprite and pixel font, linked from the Mac app's resources and embedded under fixed names
+         (Bubbles/BubbleRaster.cs). -->
+    <EmbeddedResource Include="../../../Sources/ScreenPet/Resources/bubble.png"
+                      Link="Resources/bubble.png"
+                      LogicalName="Miploo.Bubble.png" />
+    <EmbeddedResource Include="../../../Sources/ScreenPet/Resources/PixelifySans.ttf"
+                      Link="Resources/PixelifySans.ttf"
+                      LogicalName="Miploo.PixelifySans.ttf" />
+    <!-- The font's licence (SIL OFL 1.1) ships next to Miploo.dll, which carries the font. -->
+    <Content Include="../../../Sources/ScreenPet/Resources/OFL.txt"
+             Link="OFL.txt"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- SkiaSharp and HarfBuzzSharp ship symbol files for their native libraries (about 120 MB on win-x64).

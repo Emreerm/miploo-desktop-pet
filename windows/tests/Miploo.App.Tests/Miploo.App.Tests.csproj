@@ -31,6 +31,14 @@
     <Content Include="../../../Tests/ScreenPetCoreTests/Fixtures/sample-grid8.png"
              Link="Fixtures/sample-grid8.png"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- Speech bubbles rendered by the Mac's own code (Fixtures/bubbles/README.md), compared pixel for pixel. -->
+    <Content Include="Fixtures/bubbles/**/*"
+             CopyToOutputDirectory="PreserveNewest" />
+    <!-- The pixel font, for the core tests' character set reader (FontCharacters, linked below). -->
+    <Content Include="../../../Sources/ScreenPet/Resources/PixelifySans.ttf"
+             Link="Resources/PixelifySans.ttf"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../Miploo.Core.Tests/FontCharacters.cs" Link="Shared/FontCharacters.cs" />
     <!-- The seeded test generator of the core tests, linked rather than copied. -->
     <Compile Include="../Miploo.Core.Tests/SplitMix64.cs" Link="Shared/SplitMix64.cs" />
   </ItemGroup>
