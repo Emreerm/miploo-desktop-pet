@@ -98,17 +98,26 @@ internal sealed class PetRuntime
         {
             var settings = AppSettings.Load(_context.DataRoot, line => Write($"{line}"));
             _settings = settings;
-            var outcome = SamplePet.InstallOnce(_library, settings);
+            var count = _context.Options.DemoPets ?? 1;
+            var outcome = SamplePet.InstallOnce(_library, settings, count);
+            var demo = count > 1 ? $" (--demo-pets {count})" : "";
             switch (outcome)
             {
                 case SamplePet.Outcome.Installed:
-                    Write($"sample pet: installed {SamplePet.Name}");
+                    Write($"sample pet: installed {string.Join(", ", SamplePet.DemoNames.Take(count))}{demo}");
                     break;
                 case SamplePet.Outcome.InstalledBefore:
-                    Write($"sample pet: installed before ({AppSettings.SamplePetInstalledKey}), not installed again");
+                    Write($"sample pet: installed before ({AppSettings.SamplePetInstalledKey}), not installed again{demo}");
                     break;
                 default:
-                    Write($"sample pet: the library has pets, not installed");
+                    if (count > 1)
+                    {
+                        Write($"sample pet: the library has pets, --demo-pets {count} changes nothing (use it with --root <new folder>)");
+                    }
+                    else
+                    {
+                        Write($"sample pet: the library has pets, not installed");
+                    }
                     break;
             }
         }

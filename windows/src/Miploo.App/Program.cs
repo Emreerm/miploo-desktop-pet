@@ -34,6 +34,11 @@ public static class Program
             // Development: no window, no library, no single-instance claim; a malformed dump never starts the app.
             return dumped;
         }
+        if (options.UsageError is { } usage)
+        {
+            Console.Error.WriteLine(usage);
+            return LaunchOptions.UsageExitCode;
+        }
         var log = new AppLog();
         var platform = PlatformFactory.Create(options.WindowMode ?? WindowMode.Auto, log);
 

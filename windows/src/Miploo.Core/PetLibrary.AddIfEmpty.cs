@@ -46,6 +46,61 @@ public sealed partial class PetLibrary
             return record;
         }).Value;
 
+    /// <summary>As <see cref="AddPetIfEmpty"/> for several pets at once (development: <c>--demo-pets</c>): when the
+    /// library has no pet, adds one pet per name of <paramref name="names"/>, in that order, each filled by
+    /// <paramref name="filling"/> in its own staging folder, all in one locked index update and listed only after
+    /// every folder is in place. Returns the new records, or an empty list, writing nothing, when the library has a
+    /// pet. If a filling or a move fails, the folders already moved are removed and nothing is listed; if the
+    /// process ends before the listing, the next read adopts the complete folders as ordinary pets ("Pet N").</summary>
+    /// <exception cref="PetLibraryException"><c>InvalidName</c> when a name is refused by <see cref="PetName.Problem"/>
+    /// against the names before it; <c>LimitReached</c> for more than <see cref="MaximumPets"/> names;
+    /// <c>UnsupportedVersion</c>.</exception>
+    /// <exception cref="Exception">As <see cref="AddPetIfEmpty"/>.</exception>
+    public IReadOnlyList<PetRecord> AddPetsIfEmpty(IReadOnlyList<string> names, Action<PetStore> filling)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        ArgumentNullException.ThrowIfNull(filling);
+        return WithLockedIndex<IReadOnlyList<PetRecord>>(records =>
+        {
+            if (records.Count > 0)
+            {
+                return [];
+            }
+            if (names.Count > MaximumPets)
+            {
+                throw new PetLibraryException(PetLibraryError.LimitReached(MaximumPets));
+            }
+            var added = new List<PetRecord>(names.Count);
+            foreach (var name in names)
+            {
+                if (PetName.Problem(name, added.Select(record => record.Name).ToList()) is { } problem)
+                {
+                    throw new PetLibraryException(PetLibraryError.InvalidName(problem));
+                }
+                added.Add(new PetRecord(NewId([.. records, .. added]), PetName.Normalized(name), Hidden: false));
+            }
+            var placed = new List<string>(added.Count);
+            try
+            {
+                foreach (var record in added)
+                {
+                    Place(record.Id, filling);
+                    placed.Add(record.Id);
+                }
+            }
+            catch
+            {
+                foreach (var id in placed)
+                {
+                    PetFolder.TryDeleteDirectory(FolderOf(id), retry: true);
+                }
+                throw;
+            }
+            records.AddRange(added);
+            return added;
+        }).Value;
+    }
+
     /// <summary>Fills a staging folder and moves it to the pet's folder (never over an existing one); on any failure
     /// the staging folder is removed.</summary>
     private void Place(string id, Action<PetStore> filling)

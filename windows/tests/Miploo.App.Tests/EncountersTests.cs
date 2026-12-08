@@ -227,6 +227,36 @@ public sealed class EncountersTests : IDisposable
         Assert.Single(_sessions);
     }
 
+    /// <summary><c>--demo-pets 2</c> with <c>--demo-meet</c>: the two sample copies load as two pets placed as the
+    /// meet demo places them; without the meet they are spread apart by the spawn layout.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DemoPetsLoadAsSeparatePetsAndMeet(bool meet)
+    {
+        SamplePet.InstallDemoIfLibraryEmpty(_library.Library, SamplePet.OpenSheet, 2);
+        Start([], meet);
+
+        var controllers = Coordinator.Controllers;
+        var names = _library.Library.Pets().ToDictionary(record => record.Id, record => record.Name);
+        Assert.Equal(["Boncuk", "Pamuk"], controllers.Select(controller => names[controller.Pet.Id]));
+        Assert.Equal(2, _windows.Created.Count);
+        var midX = _screens.Primary!.VisibleFrame.MidX;
+        var xs = controllers.Select(controller => controller.HitRect.MidX).ToArray();
+        if (meet)
+        {
+            Assert.Equal(midX - 150, xs[0], 0.5);
+            Assert.Equal(midX + 150, xs[1], 0.5);
+            Assert.Equal(Facing.Right, controllers[0].Snapshot.Facing);
+            Assert.Equal(Facing.Left, controllers[1].Snapshot.Facing);
+            RunUntilMeeting(limit: 240);
+        }
+        else
+        {
+            Assert.True(Math.Abs(xs[0] - xs[1]) > controllers[0].HitRect.Width, $"Spawned at {xs[0]} and {xs[1]}.");
+        }
+    }
+
     [Fact]
     public void AThirdPetIsNotPulledIn()
     {

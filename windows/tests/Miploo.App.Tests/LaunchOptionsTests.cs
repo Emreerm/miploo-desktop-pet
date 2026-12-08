@@ -65,6 +65,46 @@ public sealed class LaunchOptionsTests
         Assert.False(LaunchOptions.Parse([]).DemoMeet);
     }
 
+    [Theory]
+    [InlineData("2", 2)]
+    [InlineData("3", 3)]
+    [InlineData("4", 4)]
+    public void ReadsTheDemoPetsCount(string value, int expected)
+    {
+        var options = LaunchOptions.Parse(["--root", "/r", "--demo-pets", value, "--demo-meet"]);
+        Assert.Equal(expected, options.DemoPets);
+        Assert.True(options.DemoMeet);
+        Assert.Null(options.UsageError);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("5")]
+    [InlineData("0")]
+    [InlineData("-2")]
+    [InlineData("02")]
+    [InlineData("2.0")]
+    [InlineData("two")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void ABadDemoPetsCountIsAUsageError(string? value)
+    {
+        string[] args = value is null ? ["--demo-pets"] : ["--demo-pets", value];
+        var options = LaunchOptions.Parse(args);
+        Assert.Null(options.DemoPets);
+        Assert.True(options.DemoPetsRequested);
+        Assert.StartsWith("usage: Miploo --demo-pets <n>", options.UsageError);
+        Assert.Equal(3, LaunchOptions.UsageExitCode);
+    }
+
+    [Fact]
+    public void WithoutDemoPetsThereIsNoUsageError()
+    {
+        var options = LaunchOptions.Parse(["--root", "/r", "--demo-meet"]);
+        Assert.False(options.DemoPetsRequested);
+        Assert.Null(options.UsageError);
+    }
+
     [Fact]
     public void ReadsTheDemoSpeechLine()
     {

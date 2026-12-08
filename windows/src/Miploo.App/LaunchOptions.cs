@@ -28,6 +28,11 @@ namespace Miploo.App;
 /// middle of the primary work area, facing each other, so they soon meet and greet.</param>
 /// <param name="DumpBubbleRequested"><c>--dump-bubble</c> was given, with or without usable values: the app then
 /// never starts (a malformed dump exits with a usage error).</param>
+/// <param name="DemoPets"><c>--demo-pets &lt;n&gt;</c> (development, Windows only), n from 2 to 4: an EMPTY library gets
+/// the sample pet n times (Boncuk, Pamuk, Zeytin, Fındık) instead of once, so pets can meet without an import; a
+/// library with pets is never changed. Combine it with <c>--root</c> and a new folder.</param>
+/// <param name="DemoPetsRequested"><c>--demo-pets</c> was given; without a usable n the app does not start
+/// (<see cref="UsageError"/>).</param>
 /// <param name="Scale"><c>--scale &lt;n&gt;</c>: the display scale <c>--dump-bubble</c> draws for (1, 1.25, ...);
 /// 1 when absent (2 physical pixels per bubble pixel).</param>
 public sealed record LaunchOptions(
@@ -43,8 +48,20 @@ public sealed record LaunchOptions(
     (string Text, string Path)? DumpBubble = null,
     double? Scale = null,
     bool DemoMeet = false,
-    bool DumpBubbleRequested = false)
+    bool DumpBubbleRequested = false,
+    int? DemoPets = null,
+    bool DemoPetsRequested = false)
 {
+    /// <summary>The exit code for a malformed option that must not start the app.</summary>
+    public const int UsageExitCode = 3;
+
+    /// <summary>The usage line when an option that must be well formed is not (today <c>--demo-pets</c>); null when
+    /// the app may start.</summary>
+    public string? UsageError => DemoPetsRequested && DemoPets is null
+        ? $"usage: Miploo --demo-pets <n> (n from {SamplePet.MinimumDemoPets} to {SamplePet.MaximumDemoPets}; " +
+          "use it with --root <new folder>, it only fills an empty library)"
+        : null;
+
     private const string OptionPrefix = "--";
 
     public static LaunchOptions Parse(IReadOnlyList<string> args)
@@ -71,6 +88,7 @@ public sealed record LaunchOptions(
                     DumpBubbleRequested = true,
                 },
                 "--demo-meet" => options with { DemoMeet = true },
+                "--demo-pets" => options with { DemoPets = DemoCount(value), DemoPetsRequested = true },
                 "--scale" => options with { Scale = Number(value) is > 0 and var scale ? scale : null },
                 _ => options,
             };
@@ -104,6 +122,13 @@ public sealed record LaunchOptions(
     /// not shown).</summary>
     private static (string Text, string Path)? TextAndPath(string? text, string? path) =>
         text is not null && !string.IsNullOrEmpty(path) ? (text, path) : null;
+
+    /// <summary>A whole number from 2 to 4 written plainly (no sign, no spaces); anything else is not set.</summary>
+    private static int? DemoCount(string? value) =>
+        value is { Length: 1 } && value[0] is >= '0' and <= '9' && value[0] - '0' is var count
+            && count >= SamplePet.MinimumDemoPets && count <= SamplePet.MaximumDemoPets
+            ? count
+            : null;
 
     private static double? Number(string? value) =>
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)

@@ -17,6 +17,17 @@ public static class SamplePet
 {
     public const string Name = "Boncuk";
 
+    /// <summary>The names of the pets <c>--demo-pets</c> installs (development), in order: Boncuk, then fixed names
+    /// (the Mac app has no list of further names; these are the ones its tests use). All are valid pet names and
+    /// drawable by the bubble font (tested).</summary>
+    public static readonly IReadOnlyList<string> DemoNames = [Name, "Pamuk", "Zeytin", "Fındık"];
+
+    /// <summary>The fewest and most pets <c>--demo-pets</c> accepts.</summary>
+    public const int MinimumDemoPets = 2;
+
+    /// <inheritdoc cref="MinimumDemoPets"/>
+    public const int MaximumDemoPets = 4;
+
     /// <summary>The manifest resource name of the embedded sheet (see the app's project file).</summary>
     public const string ResourceName = "Miploo.SamplePet.webp";
 
@@ -38,18 +49,28 @@ public static class SamplePet
     /// report it through their warning callback, the result is still <see cref="Outcome.Installed"/>, and Boncuk may
     /// be offered again at the next launch (only if the library is empty then).</summary>
     /// <exception cref="Exception">As <see cref="InstallIfLibraryEmpty(PetLibrary)"/>; the setting is not written.</exception>
-    public static Outcome InstallOnce(PetLibrary library, AppSettings settings) =>
-        InstallOnce(library, settings, OpenSheet);
+    /// <param name="count">How many copies (<c>--demo-pets</c>): 1 normally; 2 to 4 install Boncuk and the next
+    /// <see cref="DemoNames"/>, each its own pet, all or none.</param>
+    public static Outcome InstallOnce(PetLibrary library, AppSettings settings, int count = 1) =>
+        InstallOnce(library, settings, OpenSheet, count);
 
-    internal static Outcome InstallOnce(PetLibrary library, AppSettings settings, Func<Stream?> openSheet)
+    internal static Outcome InstallOnce(PetLibrary library, AppSettings settings, Func<Stream?> openSheet, int count = 1)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(settings);
+        // --demo-pets: a library with pets is reported as such whatever the setting says, so the log names the reason.
+        if (count > 1 && library.Pets().Count > 0)
+        {
+            return Outcome.LibraryHasPets;
+        }
         if (settings.SamplePetInstalled)
         {
             return Outcome.InstalledBefore;
         }
-        if (!InstallIfLibraryEmpty(library, openSheet))
+        var installed = count <= 1
+            ? InstallIfLibraryEmpty(library, openSheet)
+            : InstallDemoIfLibraryEmpty(library, openSheet, count);
+        if (!installed)
         {
             return Outcome.LibraryHasPets;
         }
@@ -79,21 +100,45 @@ public static class SamplePet
         }
         // The slow cut happens before the lock is taken (Swift InstallJob.run).
         var rows = GridSheetProcessor.Process(DecodeSheet(openSheet), PetAction.GridOrder);
-        var added = library.AddPetIfEmpty(Name, store =>
-        {
-            var prepared = GridImporter.Prepare(rows, NothingExcluded, store);
-            var outcome = GridImporter.Save(rows, NothingExcluded, store, prepared);
-            if (!outcome.Saved.Contains(PetAction.Walk))
-            {
-                throw new InvalidDataException("The sample pet's walk could not be saved.");
-            }
-        });
+        var added = library.AddPetIfEmpty(Name, store => Fill(rows, store));
         if (added is null)
         {
             return false;
         }
         library.Store(added.Id).PostChanged();
         return true;
+    }
+
+    /// <summary><paramref name="count"/> copies of Boncuk named by <see cref="DemoNames"/>, added to an empty library
+    /// in one step (<see cref="PetLibrary.AddPetsIfEmpty"/>); false, writing nothing, when it has a pet.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is outside 2 to 4.</exception>
+    internal static bool InstallDemoIfLibraryEmpty(PetLibrary library, Func<Stream?> openSheet, int count)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(openSheet);
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, MinimumDemoPets);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, MaximumDemoPets);
+        if (library.Pets().Count > 0)
+        {
+            return false;
+        }
+        var rows = GridSheetProcessor.Process(DecodeSheet(openSheet), PetAction.GridOrder);
+        var added = library.AddPetsIfEmpty(DemoNames.Take(count).ToList(), store => Fill(rows, store));
+        foreach (var record in added)
+        {
+            library.Store(record.Id).PostChanged();
+        }
+        return added.Count > 0;
+    }
+
+    private static void Fill(IReadOnlyList<GridRow> rows, PetStore store)
+    {
+        var prepared = GridImporter.Prepare(rows, NothingExcluded, store);
+        var outcome = GridImporter.Save(rows, NothingExcluded, store, prepared);
+        if (!outcome.Saved.Contains(PetAction.Walk))
+        {
+            throw new InvalidDataException("The sample pet's walk could not be saved.");
+        }
     }
 
     /// <summary>The embedded sheet; null when the build left it out.</summary>

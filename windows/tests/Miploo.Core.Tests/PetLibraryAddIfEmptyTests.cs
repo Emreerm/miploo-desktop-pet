@@ -114,4 +114,61 @@ public sealed class PetLibraryAddIfEmptyTests : IDisposable
         var error = Assert.Throws<PetLibraryException>(() => MakeLibrary().AddPetIfEmpty("  "));
         Assert.Equal(PetLibraryError.InvalidName(PetNameProblem.Empty), error.Error);
     }
+
+    // AddPetsIfEmpty (Windows development addition for --demo-pets; no Swift counterpart)
+
+    [Fact]
+    public void SeveralPetsAreAddedTogetherIntoAnEmptyLibraryEachFilled()
+    {
+        var library = MakeLibrary();
+
+        var added = library.AddPetsIfEmpty(["Boncuk", "Pamuk", "Zeytin"], SaveTwoFrameWalk);
+
+        Assert.Equal(["Boncuk", "Pamuk", "Zeytin"], added.Select(record => record.Name));
+        Assert.Equal(added, library.Pets());
+        Assert.Equal(3, added.Select(record => record.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(added, record => Assert.True(Directory.Exists(Path.Combine(PetsDir, record.Id))));
+    }
+
+    [Fact]
+    public void SeveralPetsAreNotAddedToALibraryWithAPet()
+    {
+        var library = MakeLibrary();
+        library.AddPet("Ada");
+        var filled = false;
+
+        Assert.Empty(library.AddPetsIfEmpty(["Boncuk", "Pamuk"], _ => filled = true));
+
+        Assert.False(filled);
+        Assert.Equal(["Ada"], library.Pets().Select(record => record.Name));
+    }
+
+    [Fact]
+    public void AFailedFillingAddsNoneOfThemAndLeavesNoFolder()
+    {
+        var library = MakeLibrary();
+        var calls = 0;
+
+        Assert.Throws<Failure>(() => library.AddPetsIfEmpty(["Boncuk", "Pamuk", "Zeytin"], store =>
+        {
+            if (++calls == 2)
+            {
+                throw new Failure();
+            }
+            SaveTwoFrameWalk(store);
+        }));
+
+        Assert.Empty(library.Pets());
+        Assert.Empty(Directory.Exists(PetsDir) ? Directory.GetDirectories(PetsDir) : []);
+        Assert.DoesNotContain(RootItems(), name => name.StartsWith(".adding", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RepeatedNamesAreRefused()
+    {
+        var library = MakeLibrary();
+        var error = Assert.Throws<PetLibraryException>(() => library.AddPetsIfEmpty(["Pamuk", "pamuk"], SaveTwoFrameWalk));
+        Assert.Empty(library.Pets());
+        Assert.NotNull(error);
+    }
 }

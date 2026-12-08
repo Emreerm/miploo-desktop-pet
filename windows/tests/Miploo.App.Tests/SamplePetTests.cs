@@ -35,6 +35,84 @@ public sealed class SamplePetTests
         Assert.All(pet.Actions.Values, action => Assert.NotEmpty(action.Frames));
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void DemoPetsInstallTheSampleNTimesIntoAnEmptyLibrary(int count)
+    {
+        using var library = new TestLibrary("miploo-sample-demo");
+        using var root = new TempDirectory("miploo-sample-demo-settings");
+        Directory.CreateDirectory(root.Path);
+        var settings = AppSettings.Load(root.Path, _ => { });
+
+        Assert.Equal(SamplePet.Outcome.Installed, SamplePet.InstallOnce(library.Library, settings, count));
+
+        var records = library.Library.Pets();
+        Assert.Equal(SamplePet.DemoNames.Take(count), records.Select(record => record.Name));
+        Assert.Equal(count, records.Select(record => record.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(records, record =>
+        {
+            Assert.False(record.Hidden);
+            var pet = PetLoader.Load(library.Library.Store(record.Id));
+            Assert.NotNull(pet);
+            Assert.Equal(8, pet!.Actions.Count);
+        });
+        Assert.True(settings.SamplePetInstalled);
+        Assert.True(AppSettings.Load(root.Path, _ => { }).SamplePetInstalled);
+        // A second launch with the option: the library has pets, which is what is reported; nothing changes.
+        Assert.Equal(SamplePet.Outcome.LibraryHasPets, SamplePet.InstallOnce(library.Library, settings, count));
+        Assert.Equal(records, library.Library.Pets());
+    }
+
+    [Fact]
+    public void DemoPetsLeaveALibraryWithPetsUnchanged()
+    {
+        using var library = new TestLibrary("miploo-sample-demo-taken");
+        using var root = new TempDirectory("miploo-sample-demo-taken-settings");
+        Directory.CreateDirectory(root.Path);
+        library.Library.AddPet("Ada");
+        var before = library.Library.Pets();
+        var settings = AppSettings.Load(root.Path, _ => { });
+        var opened = false;
+
+        var outcome = SamplePet.InstallOnce(library.Library, settings, () =>
+        {
+            opened = true;
+            return SamplePet.OpenSheet();
+        }, count: 3);
+
+        Assert.Equal(SamplePet.Outcome.LibraryHasPets, outcome);
+        Assert.False(opened);
+        Assert.Equal(before, library.Library.Pets());
+        Assert.False(settings.SamplePetInstalled);
+    }
+
+    [Fact]
+    public void ADemoInstallThatFailsAddsNothing()
+    {
+        using var library = new TestLibrary("miploo-sample-demo-bad");
+        Assert.Throws<InvalidDataException>(() => SamplePet.InstallDemoIfLibraryEmpty(library.Library, () => null, 3));
+        Assert.Empty(library.Library.Pets());
+        Assert.Empty(Directory.Exists(Path.Combine(library.Library.Root, "pets"))
+            ? Directory.GetDirectories(Path.Combine(library.Library.Root, "pets"))
+            : []);
+    }
+
+    [Fact]
+    public void EveryDemoNameIsAValidDistinctPetNameTheBubbleFontDraws()
+    {
+        using var raster = Miploo.App.Bubbles.BubbleRaster.LoadBundled();
+        Assert.Equal(SamplePet.MaximumDemoPets, SamplePet.DemoNames.Count);
+        Assert.Equal(SamplePet.Name, SamplePet.DemoNames[0]);
+        for (var index = 0; index < SamplePet.DemoNames.Count; index++)
+        {
+            var name = SamplePet.DemoNames[index];
+            Assert.Null(PetName.Problem(name, SamplePet.DemoNames.Take(index)));
+            Assert.Equal(name, PetName.Normalized(name));
+            Assert.True(raster.CanDraw(name), $"The bubble font cannot draw {name}.");
+        }
+    }
+
     [Fact]
     public void ItIsNotInstalledTwice()
     {
