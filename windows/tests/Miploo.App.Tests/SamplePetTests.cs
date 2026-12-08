@@ -86,3 +86,69 @@ public sealed class SamplePetTests
             : []);
     }
 }
+
+public sealed class SamplePetOnceTests : IDisposable
+{
+    private readonly TestLibrary _library = new("miploo-sample-once");
+
+    public void Dispose() => _library.Dispose();
+
+    private AppSettings Settings() => AppSettings.Load(_library.Library.Root);
+
+    [Fact]
+    public void TheFirstInstallIsRecorded()
+    {
+        Assert.Equal(SamplePet.Outcome.Installed, SamplePet.InstallOnce(_library.Library, Settings()));
+        Assert.True(Settings().SamplePetInstalled);
+        Assert.Equal(["Boncuk"], _library.Library.Pets().Select(record => record.Name));
+    }
+
+    [Fact]
+    public void AnEmptiedLibraryDoesNotGetBoncukBack()
+    {
+        SamplePet.InstallOnce(_library.Library, Settings());
+        var id = _library.Library.Pets()[0].Id;
+        _library.Library.Remove(id);
+        Assert.Empty(_library.Library.Pets());
+        var opened = false;
+
+        var outcome = SamplePet.InstallOnce(_library.Library, Settings(), () =>
+        {
+            opened = true;
+            return SamplePet.OpenSheet();
+        });
+
+        Assert.Equal(SamplePet.Outcome.InstalledBefore, outcome);
+        Assert.False(opened);
+        Assert.Empty(_library.Library.Pets());
+    }
+
+    [Fact]
+    public void ALibraryWithPetsLeavesTheSettingUnset()
+    {
+        _library.Library.AddPet("Ada");
+        Assert.Equal(SamplePet.Outcome.LibraryHasPets, SamplePet.InstallOnce(_library.Library, Settings()));
+        Assert.False(Settings().SamplePetInstalled);
+        Assert.False(File.Exists(Path.Combine(_library.Library.Root, AppSettings.FileName)));
+    }
+
+    [Fact]
+    public void AFailedInstallLeavesTheSettingUnset()
+    {
+        Assert.Throws<InvalidDataException>(() => SamplePet.InstallOnce(_library.Library, Settings(), () => null));
+        Assert.False(Settings().SamplePetInstalled);
+    }
+
+    [Fact]
+    public void ASettingThatCannotBeSavedIsReportedAndThePetStays()
+    {
+        Directory.CreateDirectory(Path.Combine(_library.Library.Root, AppSettings.FileName));
+        var failures = new List<Exception>();
+
+        var outcome = SamplePet.InstallOnce(_library.Library, Settings(), failures.Add);
+
+        Assert.Equal(SamplePet.Outcome.Installed, outcome);
+        Assert.Single(failures);
+        Assert.Single(_library.Library.Pets());
+    }
+}

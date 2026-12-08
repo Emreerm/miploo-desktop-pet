@@ -48,8 +48,9 @@ default, see `Platform/Windows/WindowsWindowStyler.cs`), and `--dump-frame <png>
 after the first pet shows, write its current frame, drawn at its window's pixel size, to the file and quit).
 `--demo-drop <pt>` and `--demo-hover <s>` are parsed but not wired yet.
 
-What runs: at start an empty library gets the sample pet Boncuk (cut from the Mac app's `sample-pet.webp`, embedded
-in `Miploo.dll`); then every pet not hidden in `pets.json` (at most five, library order) walks along the bottom of the
+What runs: at the first start an empty library gets the sample pet Boncuk (cut from the Mac app's `sample-pet.webp`,
+embedded in `Miploo.dll`), once only: `settings.json` in the data folder records `samplePetInstalled` (the Mac's
+setting name), so deleting every pet does not bring Boncuk back. Then every pet not hidden in `pets.json` (at most five, library order) walks along the bottom of the
 primary screen's work area, can be petted by hovering, lifted and dropped with the left button. Pets are read once at
 start: there is no library watcher yet, so restart the app to see pets added, removed or hidden by other means. The data folder is `%LOCALAPPDATA%\Miploo` on Windows. On macOS
 the app is a development aid only: always pass `--root` with a temporary folder, for example

@@ -10,15 +10,59 @@ namespace Miploo.App.Shell;
 /// update, only after its files are complete; so a library with a pet never gains the sample, and an interrupted
 /// install leaves either no Boncuk or a complete one. Slow (decoding and cutting a large sheet): call it off the UI
 /// thread.
-/// <para>Difference from the Mac: there the first-run tour installs it once and a setting
-/// (<c>samplePetInstalled</c>) keeps it from coming back; this edition has no settings file yet, so it is installed
-/// whenever the library is empty at launch.</para></remarks>
+/// <para>Installed once, as on the Mac: <see cref="InstallOnce"/> records <c>samplePetInstalled</c> in the settings
+/// file, so a user who deletes every pet does not get Boncuk back at the next launch. (The Mac installs it from the
+/// first-run tour, which this edition does not have yet; here it happens at launch.)</para></remarks>
 public static class SamplePet
 {
     public const string Name = "Boncuk";
 
     /// <summary>The manifest resource name of the embedded sheet (see the app's project file).</summary>
     public const string ResourceName = "Miploo.SamplePet.webp";
+
+    /// <summary>What <see cref="InstallOnce"/> did.</summary>
+    public enum Outcome
+    {
+        /// <summary>Boncuk was added (and the setting written, unless that failed).</summary>
+        Installed,
+
+        /// <summary>The setting says it was installed before; nothing was read or written.</summary>
+        InstalledBefore,
+
+        /// <summary>The library already has a pet; nothing was written.</summary>
+        LibraryHasPets,
+    }
+
+    /// <summary>Adds Boncuk to an empty library unless <paramref name="settings"/> says it was installed before; on
+    /// success sets <c>samplePetInstalled</c>. A failure to write the setting after a successful install goes to
+    /// <paramref name="settingFailed"/> and the result is still <see cref="Outcome.Installed"/>.</summary>
+    /// <exception cref="Exception">As <see cref="InstallIfLibraryEmpty(PetLibrary)"/>; the setting is not written.</exception>
+    public static Outcome InstallOnce(PetLibrary library, AppSettings settings, Action<Exception>? settingFailed = null) =>
+        InstallOnce(library, settings, OpenSheet, settingFailed);
+
+    internal static Outcome InstallOnce(PetLibrary library, AppSettings settings, Func<Stream?> openSheet,
+                                        Action<Exception>? settingFailed = null)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.SamplePetInstalled)
+        {
+            return Outcome.InstalledBefore;
+        }
+        if (!InstallIfLibraryEmpty(library, openSheet))
+        {
+            return Outcome.LibraryHasPets;
+        }
+        try
+        {
+            settings.SetSamplePetInstalled(true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            settingFailed?.Invoke(error);
+        }
+        return Outcome.Installed;
+    }
 
     private static readonly IReadOnlyDictionary<PetAction, IReadOnlyCollection<int>> NothingExcluded =
         new Dictionary<PetAction, IReadOnlyCollection<int>>();

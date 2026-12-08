@@ -8,7 +8,7 @@ using Miploo.Core;
 namespace Miploo.App.Views;
 
 /// <summary>The running app's pets (Swift <c>AppDelegate.applicationDidFinishLaunching</c> → <c>PetCoordinator.start</c>):
-/// opens the library at the data root, installs the sample pet into an empty library and loads the shown pets off the
+/// opens the library at the data root, installs the sample pet once (settings.json) into an empty library and loads the shown pets off the
 /// UI thread, then starts the coordinator on the UI thread. Created after the single-instance claim.</summary>
 internal sealed class PetRuntime
 {
@@ -79,14 +79,20 @@ internal sealed class PetRuntime
     {
         try
         {
-            var installed = SamplePet.InstallIfLibraryEmpty(_library);
-            if (installed)
+            var settings = AppSettings.Load(_context.DataRoot, line => Write($"{line}"));
+            var outcome = SamplePet.InstallOnce(_library, settings,
+                error => Write($"settings: {AppSettings.SamplePetInstalledKey} not saved ({error.GetType().Name}: {error.Message})"));
+            switch (outcome)
             {
-                Write($"sample pet: installed {SamplePet.Name}");
-            }
-            else
-            {
-                Write($"sample pet: the library has pets, not installed");
+                case SamplePet.Outcome.Installed:
+                    Write($"sample pet: installed {SamplePet.Name}");
+                    break;
+                case SamplePet.Outcome.InstalledBefore:
+                    Write($"sample pet: installed before ({AppSettings.SamplePetInstalledKey}), not installed again");
+                    break;
+                default:
+                    Write($"sample pet: the library has pets, not installed");
+                    break;
             }
         }
         catch (Exception error)
