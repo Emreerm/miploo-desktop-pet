@@ -15,7 +15,8 @@ public readonly record struct PixelRun(int X, int Y, int Width);
 /// units below the baseline; each square overlaps its neighbours by about 10 units. Glyphs are rasterized here from
 /// their outlines: each device pixel whose centre lies inside the outline (winding rule) is filled, on a grid shifted
 /// by half the overlap, origin (60 + 5, −12 + 4.5) units. No anti-aliasing, no hinting, no shaping: each character
-/// maps to glyphs one Unicode scalar at a time, as <c>CTFontGetGlyphsForCharacters</c> does.</summary>
+/// maps to glyphs one Unicode scalar at a time, as <c>CTFontGetGlyphsForCharacters</c> does, through the
+/// font's own cmap (<see cref="FontCmap"/>), never through the platform's font backend.</summary>
 /// <remarks>The Mac falls back to the system monospaced font when Pixelify Sans cannot be registered; this edition
 /// has no fallback: <see cref="Load"/> throws and the app shows no bubbles (see <see cref="BubbleRaster.Bundled"/>).
 /// Not thread-safe (one Skia font object): use it from one thread, the UI thread in the app.</remarks>
@@ -31,12 +32,14 @@ public sealed class PixelFont : IDisposable
     public const double GridOriginY = -12 + 4.5;
 
     private readonly SKTypeface _typeface;
+    private readonly FontCmap _cmap;
     private readonly SKFont _font;
     private readonly Dictionary<ushort, SKPath?> _paths = [];
 
-    private PixelFont(SKTypeface typeface)
+    private PixelFont(SKTypeface typeface, FontCmap cmap)
     {
         _typeface = typeface;
+        _cmap = cmap;
         UnitsPerEm = typeface.UnitsPerEm;
         // One path unit per font unit (Swift: the font at size unitsPerEm). Linear metrics and no hinting, so
         // advances and outlines are the font's own numbers.
@@ -64,13 +67,18 @@ public sealed class PixelFont : IDisposable
     /// <summary>Reads a TrueType font (Pixelify Sans) from <paramref name="ttf"/>; the stream is read to its end and
     /// not kept. A variable font gives its default instance, which for Pixelify Sans is Regular (400), the instance
     /// the Mac uses (PostScript name <c>PixelifySans-Regular</c>); the parity fixtures prove the outlines match.</summary>
-    /// <exception cref="InvalidDataException">The data is not a font Skia can read, or it has no glyph for "H".</exception>
+    /// <exception cref="InvalidDataException">The data is not a font Skia can read, its character map is malformed
+    /// (<see cref="FontCmap.Parse"/>), or it has no glyph for "H".</exception>
     public static PixelFont Load(Stream ttf)
     {
         ArgumentNullException.ThrowIfNull(ttf);
         using var copy = new MemoryStream();
         ttf.CopyTo(copy);
-        using var data = SKData.CreateCopy(copy.ToArray());
+        var bytes = copy.ToArray();
+        // Characters map to glyphs through the font's own cmap, read here on every platform; Skia only gives the
+        // outlines and advances of glyph ids.
+        var cmap = FontCmap.Parse(bytes);
+        using var data = SKData.CreateCopy(bytes);
         var typeface = data is null ? null : SKTypeface.FromData(data);
         if (typeface is null || typeface.UnitsPerEm <= 0)
         {
@@ -80,7 +88,7 @@ public sealed class PixelFont : IDisposable
         PixelFont? font = null;
         try
         {
-            font = new PixelFont(typeface);
+            font = new PixelFont(typeface, cmap);
             if (font.Glyphs("H").Count == 0)
             {
                 throw new InvalidDataException("The bubble font has no capital H.");
@@ -245,7 +253,11 @@ public sealed class PixelFont : IDisposable
         return box;
     }
 
-    private ushort Glyph(int codePoint) => _font.GetGlyph(codePoint);
+    /// <summary>Every Unicode scalar the font maps to a glyph (its cmap), the set <see cref="CanDraw"/> checks
+    /// against.</summary>
+    public IReadOnlySet<int> Characters => _cmap.Characters;
+
+    private ushort Glyph(int codePoint) => _cmap.Glyph(codePoint);
 
     /// <summary>The outline of <paramref name="glyph"/> at one unit per font unit with its fill rule set to winding,
     /// or null when the glyph has no outline (a space); kept once read.</summary>

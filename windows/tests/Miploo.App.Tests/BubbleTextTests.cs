@@ -18,19 +18,38 @@ public sealed class BubbleTextTests
     public void CanDrawEqualsTheFontsCharacterSetForEveryScalar()
     {
         var font = Raster.Value.Font;
-        var skia = FontCharacters.Load();
+        var characters = FontCharacters.Load();
         var mac = BubbleFixtures.MacCharacters();
-        Assert.Equal(mac.Order(), skia.Order());
+        Assert.Equal(582, mac.Count);
+        Assert.Equal(mac.Order(), characters.Order());
+        Assert.Equal(mac.Order(), font.Characters.Order());
         for (var codePoint = 0; codePoint <= 0x10FFFF; codePoint++)
         {
             if (codePoint is >= 0xD800 and <= 0xDFFF)
             {
                 continue;
             }
-            if (font.CanDraw(char.ConvertFromUtf32(codePoint)) != skia.Contains(codePoint))
+            if (font.CanDraw(char.ConvertFromUtf32(codePoint)) != mac.Contains(codePoint))
             {
-                Assert.Fail($"U+{codePoint:X4}: CanDraw {!skia.Contains(codePoint)}");
+                Assert.Fail($"U+{codePoint:X4}: CanDraw {!mac.Contains(codePoint)}");
             }
+        }
+    }
+
+    /// <summary>Tab, line feed and carriage return are not in the font's cmap, but Core Text draws them with the
+    /// space glyph and lists them in the Mac's character set; this set has them whatever the platform's font backend
+    /// reports (DirectWrite does not).</summary>
+    [Fact]
+    public void TheControlCharactersTheFontMapsAreDrawable()
+    {
+        var font = Raster.Value.Font;
+        foreach (var codePoint in new[] { 0x09, 0x0A, 0x0D })
+        {
+            Assert.Contains(codePoint, BubbleFixtures.MacCharacters());
+            Assert.Contains(codePoint, font.Characters);
+            Assert.Contains(codePoint, FontCharacters.Load());
+            Assert.True(font.CanDraw(char.ConvertFromUtf32(codePoint)), $"U+{codePoint:X4}");
+            Assert.Equal(font.Glyphs(" "), font.Glyphs(char.ConvertFromUtf32(codePoint)));
         }
     }
 

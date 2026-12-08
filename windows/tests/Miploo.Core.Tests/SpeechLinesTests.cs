@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Miploo.Core.Tests;
 
 /// <summary>Port of SpeechLinesTests.swift. The Swift <c>fontCharacters()</c> (CoreText) is
-/// <see cref="FontCharacters.Load"/> (SkiaSharp, same file).</summary>
+/// <see cref="FontCharacters.Load"/> (the font's cmap, same file).</summary>
 public class SpeechLinesTests
 {
     private static readonly string[] Languages = ["en-US", "tr-TR"];

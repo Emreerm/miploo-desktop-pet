@@ -19,23 +19,31 @@ public sealed class FileLockTests : IDisposable
     /// exclusive (<c>FileShare.None</c>) handle, so the holder is one too.</summary>
     private FileStream Hold() => new(_lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
+    /// <summary>The holder is released by a dedicated thread, not the thread pool: this test blocks its own thread in
+    /// the lock, and with the pool busy with other tests a pool release could come later than any wait (it once
+    /// timed out on a CI runner that way). The wait is generous; the lock must not run before the release.</summary>
     [Fact]
-    public async Task WaitsForAShortHolderThenRuns()
+    public void WaitsForAShortHolderThenRuns()
     {
         var holder = Hold();
-        var release = Task.Run(async () =>
+        // Set just before the holder closes: the lock cannot be taken earlier, so the body must see it set.
+        using var releasing = new ManualResetEventSlim();
+        var releaser = new Thread(() =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(0.2));
-            await holder.DisposeAsync();
-        }, TestContext.Current.CancellationToken);
+            Thread.Sleep(TimeSpan.FromSeconds(0.2));
+            releasing.Set();
+            holder.Dispose();
+        }) { IsBackground = true };
+        releaser.Start();
         try
         {
-            var ran = FileLock.WithExclusiveLock(_lockPath, TimeSpan.FromSeconds(3), () => true);
-            Assert.True(ran);
+            var ranAfterRelease = FileLock.WithExclusiveLock(_lockPath, TimeSpan.FromSeconds(30), () => releasing.IsSet);
+            Assert.True(ranAfterRelease, "the body ran while the holder still had the lock");
         }
         finally
         {
-            await release;
+            Assert.True(releaser.Join(TimeSpan.FromSeconds(30)), "the releasing thread did not finish");
+            holder.Dispose();
         }
     }
 
