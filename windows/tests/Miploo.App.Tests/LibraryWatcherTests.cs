@@ -465,7 +465,8 @@ public sealed class LibraryWatcherRulesTests : IDisposable
 public abstract class LibraryWatcherFolders : IDisposable
 {
     private protected static readonly TimeSpan Settle = TimeSpan.FromSeconds(0.3);
-    private protected static readonly TimeSpan Arrives = TimeSpan.FromSeconds(15);
+    /// <summary>A failure bound only: the callback normally comes 0.3 s after the change.</summary>
+    private protected static readonly TimeSpan Arrives = TimeSpan.FromSeconds(30);
     /// <summary>How long silence is waited for after a callback to say "no second one".</summary>
     private protected static readonly TimeSpan Quiet = TimeSpan.FromSeconds(2);
     /// <summary>Silence that ends the swallowing of set-up events.</summary>
@@ -517,13 +518,14 @@ public abstract class LibraryWatcherFolders : IDisposable
         Assert.True(_signal.Wait(Arrives, TestContext.Current.CancellationToken), $"no callback within {Arrives.TotalSeconds} s after {what}");
     }
 
-    /// <summary>Waits for the callback of the change just made, then for silence: the burst gave exactly one.</summary>
-    protected void AssertExactlyOneCallback(string what)
+    /// <summary>Waits for the callback of the change just made, then swallows any later one. With real file-system
+    /// events, "exactly one per burst" depends on the events of a burst arriving within the settle delay, which a
+    /// loaded machine does not promise; that rule is pinned with a scripted scheduler in
+    /// <see cref="LibraryWatcherRulesTests"/>. Here only "it is seen" is asserted, with a failure bound.</summary>
+    protected void AssertCallbackAndSettle(string what)
     {
-        var before = Volatile.Read(ref _calls);
         AssertCallback(what);
-        Assert.False(_signal.Wait(Quiet, TestContext.Current.CancellationToken), $"a second callback after {what}");
-        Assert.Equal(before + 1, Volatile.Read(ref _calls));
+        DrainSetup();
     }
 
     /// <summary>Lets the events of the set-up settle and be swallowed, so a test starts from silence.</summary>
@@ -553,7 +555,7 @@ public sealed class LibraryWatcherWriteTests : LibraryWatcherFolders
 
         ReplaceAtomically(Path.Combine(Root, "pets.json"), "{\"v\":1}");
 
-        AssertExactlyOneCallback("a pets.json write");
+        AssertCallbackAndSettle("a pets.json write");
         lock (_threads)
         {
             Assert.All(_threads, Assert.True);
@@ -561,7 +563,7 @@ public sealed class LibraryWatcherWriteTests : LibraryWatcherFolders
     }
 
     [Fact]
-    public void ABurstOfFiftyWritesGivesOneCallback()
+    public void ABurstOfFiftyWritesIsCoalesced()
     {
         MakeLibrary("a1", "b2");
         using var watcher = Watch();
@@ -573,7 +575,11 @@ public sealed class LibraryWatcherWriteTests : LibraryWatcherFolders
             File.WriteAllText(Path.Combine(Pets, index % 2 == 0 ? "a1" : "b2", "pet.json"), $"{{\"v\":{index}}}");
         }
 
-        AssertExactlyOneCallback("50 writes");
+        AssertCallback("50 writes");
+        DrainSetup();
+        // Coalesced: far fewer callbacks than the 100 writes (a callback per write would need the writes 0.3 s
+        // apart, 30 s for the burst). The exact "one per burst" is in the rules tests.
+        Assert.True(Volatile.Read(ref _calls) < 10, $"{_calls} callbacks for one burst");
     }
 
     [Fact]
@@ -585,7 +591,7 @@ public sealed class LibraryWatcherWriteTests : LibraryWatcherFolders
 
         ReplaceAtomically(Path.Combine(Pets, "a1", "pet.json"), "{\"v\":2}");
 
-        AssertExactlyOneCallback("a pet.json save");
+        AssertCallbackAndSettle("a pet.json save");
     }
 
     /// <summary>Frames, settings and the log are not the library's index or manifests.</summary>
@@ -615,13 +621,13 @@ public sealed class LibraryWatcherPetFolderTests : LibraryWatcherFolders
 
         Directory.CreateDirectory(Path.Combine(Pets, "n3"));
         File.WriteAllText(Path.Combine(Pets, "n3", "pet.json"), "{}");
-        AssertExactlyOneCallback("a pet folder added");
+        AssertCallbackAndSettle("a pet folder added");
 
         Directory.Move(Path.Combine(Pets, "n3"), Path.Combine(Pets, "m4"));
-        AssertExactlyOneCallback("a pet folder renamed");
+        AssertCallbackAndSettle("a pet folder renamed");
 
         Directory.Delete(Path.Combine(Pets, "m4"), recursive: true);
-        AssertExactlyOneCallback("a pet folder deleted");
+        AssertCallbackAndSettle("a pet folder deleted");
     }
 
     /// <summary>The Recycle Bin's Restore (and a folder dragged back in Explorer) moves a pet folder in from
@@ -638,7 +644,7 @@ public sealed class LibraryWatcherPetFolderTests : LibraryWatcherFolders
 
         Directory.Move(outside, Path.Combine(Pets, "a1"));
 
-        AssertExactlyOneCallback("a pet folder moved back in");
+        AssertCallbackAndSettle("a pet folder moved back in");
     }
 
     [Fact]
@@ -676,7 +682,7 @@ public sealed class LibraryWatcherMissingRootTests : LibraryWatcherFolders
         DrainSetup();
 
         ReplaceAtomically(Path.Combine(Root, "pets.json"), "{\"v\":3}");
-        AssertExactlyOneCallback("a write in the new root");
+        AssertCallbackAndSettle("a write in the new root");
     }
 
     [Fact]
@@ -692,7 +698,7 @@ public sealed class LibraryWatcherMissingRootTests : LibraryWatcherFolders
         DrainSetup();
 
         ReplaceAtomically(Path.Combine(deep, "pets.json"), "{\"v\":4}");
-        AssertExactlyOneCallback("a write in the deep root");
+        AssertCallbackAndSettle("a write in the deep root");
     }
 }
 
@@ -715,7 +721,7 @@ public sealed class LibraryWatcherRecreatedRootTests : LibraryWatcherFolders
         DrainSetup();
 
         File.WriteAllText(Path.Combine(Root, "pets.json"), "{}");
-        AssertExactlyOneCallback("a write in the recreated root");
+        AssertCallbackAndSettle("a write in the recreated root");
     }
 
     [Fact]
@@ -731,7 +737,7 @@ public sealed class LibraryWatcherRecreatedRootTests : LibraryWatcherFolders
         DrainSetup();
 
         File.WriteAllText(Path.Combine(Pets, "a1", "pet.json"), "{\"v\":5}");
-        AssertExactlyOneCallback("a save in the new pets/");
+        AssertCallbackAndSettle("a save in the new pets/");
     }
 
     [Fact]
@@ -750,7 +756,7 @@ public sealed class LibraryWatcherRecreatedRootTests : LibraryWatcherFolders
         DrainSetup();
 
         ReplaceAtomically(Path.Combine(Pets, "b2", "pet.json"), "{\"v\":6}");
-        AssertExactlyOneCallback("a save in the recreated root");
+        AssertCallbackAndSettle("a save in the recreated root");
     }
 
     /// <summary>Review p4-2 M-1: the Recycle Bin moves the root rather than deleting it. The root's own watcher
@@ -774,6 +780,6 @@ public sealed class LibraryWatcherRecreatedRootTests : LibraryWatcherFolders
         DrainSetup();
 
         ReplaceAtomically(Path.Combine(Pets, "a1", "pet.json"), "{\"v\":7}");
-        AssertExactlyOneCallback("a save in the restored root");
+        AssertCallbackAndSettle("a save in the restored root");
     }
 }

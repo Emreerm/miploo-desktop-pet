@@ -680,19 +680,22 @@ public sealed class SettingsStoreTests : IDisposable
     public void ASlowFailingWriteDoesNotDelayTheSetter()
     {
         using var release = new ManualResetEventSlim();
+        var moveEnded = false;
         var store = Open(move: (_, _) =>
         {
-            release.Wait(TimeSpan.FromSeconds(30));
+            // Held until the test releases it (60 s only bounds a broken test); the setters return before that.
+            release.Wait(TimeSpan.FromSeconds(60));
+            Volatile.Write(ref moveEnded, true);
             throw new System.Security.SecurityException("refused");
         });
         var changes = 0;
         store.Changed += () => changes++;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
 
         store.PetSize = PetSize.Large;
         store.IsHidden = true;
 
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"setters took {clock.Elapsed}");
+        // No clock: a setter that waited for the write could only return after the held move ended.
+        Assert.False(Volatile.Read(ref moveEnded), "a setter waited for the write");
         Assert.Equal(PetSize.Large, store.PetSize);
         Assert.True(store.IsHidden);
         Assert.Equal(2, changes);
@@ -711,19 +714,24 @@ public sealed class SettingsStoreTests : IDisposable
     {
         using var gate = new ManualResetEventSlim();
         using var started = new ManualResetEventSlim();
+        var moveEnded = false;
         var store = Open(move: (from, to) =>
         {
             started.Set();
-            gate.Wait(TimeSpan.FromSeconds(30));
+            // Held until the test releases it; 60 s only bounds a broken test.
+            gate.Wait(TimeSpan.FromSeconds(60));
+            Volatile.Write(ref moveEnded, true);
             File.Move(from, to, overwrite: true);
         });
         store.PetSize = PetSize.Large;
-        Assert.True(started.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(started.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
         var read = Task.Run(() => (store.PetSize, store.IsHidden, store.SpeechBubbles, store.Language, store.TourSeen,
             store.SamplePetInstalled, store.SelectedPetId, store.IsOverridden(SettingsStore.PetSizeKey)));
 
-        Assert.True(await Completes(read, TimeSpan.FromSeconds(2)), "a getter waited for the disk");
+        // 30 s is a failure bound only; what proves it is that the reads ended while the move was still held.
+        Assert.True(await Completes(read, TimeSpan.FromSeconds(30)), "a getter waited for the disk");
+        Assert.False(Volatile.Read(ref moveEnded), "a getter waited for the disk");
         Assert.Equal(PetSize.Large, (await read).PetSize);
         gate.Set();
     }
@@ -736,7 +744,7 @@ public sealed class SettingsStoreTests : IDisposable
         using var gate = new ManualResetEventSlim();
         var store = Open(move: (from, to) =>
         {
-            gate.Wait(TimeSpan.FromSeconds(30));
+            gate.Wait(TimeSpan.FromSeconds(60));
             File.Move(from, to, overwrite: true);
         });
         store.TourSeen = true;
@@ -775,13 +783,13 @@ public sealed class SettingsStoreTests : IDisposable
             return reads;
         });
         // The reader is running before the sets start, even on a busy thread pool.
-        Assert.True(reading.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(reading.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
         Parallel.For(0, 20, index => store.SamplePetInstalled = index % 2 == 0);
         store.SamplePetInstalled = true;
         stop.Cancel();
 
-        Assert.True(await Completes(reader, TimeSpan.FromSeconds(10)));
+        Assert.True(await Completes(reader, TimeSpan.FromSeconds(30)));
         Assert.True(await reader > 0);
         Assert.True(Open().SamplePetInstalled);
     }
@@ -1024,16 +1032,25 @@ public sealed class SettingsStoreTests : IDisposable
     /// <summary>A menu choice made just before Quit is on disk when the stop path returns, even when the write is
     /// slow: the process may end right after (the writer is a background thread).</summary>
     [Fact]
-    public void ASetFollowedAtOnceByTheStopPathReachesTheDisk()
+    public async Task ASetFollowedAtOnceByTheStopPathReachesTheDisk()
     {
+        using var inMove = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
         var store = Open(move: (from, to) =>
         {
-            Thread.Sleep(300);
+            inMove.Set();
+            // Held by the test (60 s only bounds a broken test): the write is still in progress at the stop path.
+            release.Wait(TimeSpan.FromSeconds(60));
             File.Move(from, to, overwrite: true);
         });
 
         store.PetSize = PetSize.Large;
+        Assert.True(inMove.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        // The write is in progress; it is let go from another thread while the stop path runs here. Whichever comes
+        // first, the stop path returns only after the write ended (no timing in the pass condition).
+        var releaser = Task.Run(release.Set, TestContext.Current.CancellationToken);
         store.FlushAtExit();
+        await releaser;
 
         var written = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
         Assert.Equal("large", written["petSize"]!.GetValue<string>());
@@ -1078,11 +1095,12 @@ public sealed class SettingsStoreTests : IDisposable
             File.Move(from, to, overwrite: true);
         });
         store.IsHidden = true;
-        // The first write fails on the writer thread; its fault waits in the store for the next Flush.
-        SpinWait.SpinUntil(() => Volatile.Read(ref calls) == 1, TimeSpan.FromSeconds(10));
-        Thread.Sleep(200);
 
+        // The first write fails on the writer thread; the stop path waits for the writer, finds its fault, logs it
+        // and writes again. No wait in the test: Flush itself waits for the writer.
         store.FlushAtExit();
+
+        Assert.Equal(2, Volatile.Read(ref calls));
 
         var written = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
         Assert.True(written["isHidden"]!.GetValue<bool>());
