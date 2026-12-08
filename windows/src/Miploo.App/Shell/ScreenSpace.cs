@@ -12,8 +12,8 @@ namespace Miploo.App.Shell;
 /// <param name="Position">Top-left corner in physical screen pixels.</param>
 /// <param name="PixelSize">Width and height in physical pixels, each at least 1.</param>
 /// <param name="Size">The same size in DIPs.</param>
-/// <param name="FeetInsetPixels">Physical pixels from the window's bottom edge up to the feet line (the drawn
-/// pet's lowest opaque row).</param>
+/// <param name="FeetInsetPixels">Window rows below the lowest opaque drawn row, as the nearest-neighbour stretch
+/// draws it (<see cref="ScreenSpace.InsetPixels"/>): the feet line is this far above the bottom edge.</param>
 /// <param name="Frame">The snapped window in core points (x right, y up), for hit testing.</param>
 public readonly record struct WindowPlacement(
     ScreenPixelPoint Position,
@@ -37,13 +37,16 @@ public readonly record struct WindowPlacement(
 /// <para><b>One scale</b>: the primary monitor's. Pets walk only on the primary monitor. Points on other monitors
 /// (a pet dragged across) are converted with this same scale, which is exact only where the monitors share it.</para>
 /// <para><b>Snapping</b> (Swift <c>PetController.alignedFrame</c> rounds origin and size to <c>1/backingScale</c>,
-/// at least 1 pt): here the window's left edge, width, height, the feet line and the bottom inset are each rounded
-/// to whole physical pixels, half away from zero like Swift's <c>rounded()</c>; width and height are at least one
-/// physical pixel. The left edge and the feet line are rounded as distances from the work area's left and bottom
-/// edges (whole pixels), so the result does not depend on where the work area sits. The window is anchored at its feet line, not at its bottom edge: the bottom edge is the rounded
-/// feet line plus the rounded inset, so a pet on the floor has its feet line exactly on the work area's bottom
-/// edge at every scale. The Mac rounds the bottom edge <c>floor - inset + height</c> as one value; done that way at
-/// 125 % or 150 % the feet could end up a pixel above or below the taskbar edge.</para>
+/// at least 1 pt): here the window's left edge, width, height and the feet line are each rounded to whole physical
+/// pixels, half away from zero like Swift's <c>rounded()</c>; width and height are at least one physical pixel. The
+/// left edge and the feet line are rounded as distances from the work area's left and bottom edges (whole pixels),
+/// so the result does not depend on where the work area sits; a walking window is then clamped inside the work
+/// area. The window is anchored at its feet line, not at its bottom edge: the bottom edge is the feet line plus the
+/// inset in window rows that the nearest-neighbour stretch actually draws (<see cref="InsetPixels"/>, computed
+/// from the rounded window height), so on the floor the lowest opaque drawn row is the work area's last row at
+/// every scale and for every action. The Mac rounds the bottom edge <c>floor - inset + height</c> as one value from
+/// point values; done that way at 125 % or 150 % the drawn feet could end up a pixel over the taskbar or above
+/// it.</para>
 /// </remarks>
 public sealed class ScreenSpace
 {
@@ -105,30 +108,67 @@ public sealed class ScreenSpace
     /// <summary>The walking layout of Swift <c>PetController.update</c>: a frame of <paramref name="size"/> centred on
     /// <paramref name="centreX"/> but kept inside the work area (centred on it when wider, see
     /// <see cref="FitsWidth"/>), its feet <paramref name="feetHeight"/> points above the floor (a negative or
-    /// unusable height stands on the floor), drawn with <paramref name="bottomInset"/> transparent points below the
-    /// feet.</summary>
-    public WindowPlacement ToWindow(double centreX, double feetHeight, SizeD size, double bottomInset)
+    /// unusable height stands on the floor). The drawn canvas is <paramref name="canvasRows"/> source pixels tall
+    /// with <paramref name="insetRows"/> transparent rows under the lowest opaque row
+    /// (<see cref="LoadedAction.PixelHeight"/> and <see cref="LoadedAction.BottomInset"/>); see
+    /// <see cref="InsetPixels"/>. A window that fits is clamped to the work area after rounding, so it never
+    /// reaches a pixel past either edge.</summary>
+    public WindowPlacement ToWindow(double centreX, double feetHeight, SizeD size, int insetRows, int canvasRows)
     {
         var width = Usable(size.Width);
-        var originX = FitsWidth(width)
+        var fits = FitsWidth(width);
+        var originX = fits
             ? Math.Clamp(Usable(centreX, VisibleFrame.MidX) - width / 2, VisibleFrame.MinX, VisibleFrame.MaxX - width)
             : VisibleFrame.MidX - width / 2;
         var height = double.IsFinite(feetHeight) ? Math.Max(feetHeight, 0) : 0;
-        return PlaceFeet(new PointD(originX + width / 2, FloorY + height), size, bottomInset);
+        return Place(new PointD(originX + width / 2, FloorY + height), size, insetRows, canvasRows, clampToWorkArea: fits);
     }
 
     /// <summary>A frame of <paramref name="size"/> whose feet line's middle is at <paramref name="feet"/> (core
     /// points), with no clamping: for a pet held by the cursor (Swift <c>layoutDragged</c>). Snapped as described
-    /// on the class.</summary>
-    public WindowPlacement PlaceFeet(PointD feet, SizeD size, double bottomInset)
+    /// on the class; <paramref name="insetRows"/> and <paramref name="canvasRows"/> as in
+    /// <see cref="ToWindow"/>.</summary>
+    public WindowPlacement PlaceFeet(PointD feet, SizeD size, int insetRows, int canvasRows) =>
+        Place(feet, size, insetRows, canvasRows, clampToWorkArea: false);
+
+    /// <summary>Window rows between the bottom edge and the lowest opaque drawn row when a canvas of
+    /// <paramref name="canvasRows"/> source rows, <paramref name="insetRows"/> of them transparent at the bottom, is
+    /// stretched nearest-neighbour over <paramref name="windowRows"/> rows.</summary>
+    /// <remarks>Nearest-neighbour with pixel-centre sampling (H = canvasRows, N = windowRows, B = insetRows, rows
+    /// counted from the top, 0-based): destination row d shows source row floor((d + 0.5)·H/N). The lowest opaque
+    /// source row is L = H − 1 − B. Row d shows an opaque-or-higher row exactly when floor((d + 0.5)·H/N) ≤ L, i.e.
+    /// (d + 0.5)·H/N &lt; H − B, i.e. d &lt; (H − B)·N/H − 0.5. The last such row is d* = ceil((H − B)·N/H − 0.5) − 1,
+    /// and the rows below it number N − 1 − d* = N − ceil(N − B·N/H − 0.5) = floor(B·N/H + 0.5) (N is whole). At an
+    /// exact tie the sample lands on source row H − B, which is transparent, hence floor(x + 0.5) and not
+    /// ceil(x − 0.5). Computed in integers, floor((2·B·N + H) / (2·H)), so no floating-point noise can tip a tie.
+    /// The renderer (Task 4) must draw the whole canvas over the whole window with this sampling convention.
+    /// Unusable inputs (no rows, negative inset) give 0; an inset larger than the canvas counts as the whole
+    /// canvas.</remarks>
+    public static int InsetPixels(int insetRows, int canvasRows, int windowRows)
+    {
+        if (canvasRows <= 0 || windowRows <= 0 || insetRows <= 0)
+        {
+            return 0;
+        }
+        long b = Math.Min(insetRows, canvasRows);
+        return (int)((2 * b * windowRows + canvasRows) / (2L * canvasRows));
+    }
+
+    private WindowPlacement Place(PointD feet, SizeD size, int insetRows, int canvasRows, bool clampToWorkArea)
     {
         var widthPx = Math.Max(Round(Usable(size.Width) * Scale), 1);
         var heightPx = Math.Max(Round(Usable(size.Height) * Scale), 1);
-        var insetPx = Round(Usable(bottomInset) * Scale);
+        var insetPx = InsetPixels(insetRows, canvasRows, heightPx);
         // Measured from the work area's left and bottom edges (whole pixels), so rounding does not depend on where
         // the work area sits on the virtual screen and a pet at an edge or on the floor lands on it exactly.
         var left = Usable(feet.X, VisibleFrame.MidX) - Usable(size.Width) / 2;
         var leftPx = WorkArea.X + Round((left - VisibleFrame.MinX) * Scale);
+        if (clampToWorkArea && widthPx <= WorkArea.Width)
+        {
+            // The left edge and the width are rounded separately; when both round up (a width ending in .5 px) the
+            // right edge would land one pixel past the work area.
+            leftPx = Math.Clamp(leftPx, WorkArea.X, WorkArea.Right - widthPx);
+        }
         var feetPx = WorkArea.Bottom - Round((Usable(feet.Y, FloorY) - FloorY) * Scale);
         var bottomPx = feetPx + insetPx;
         var topPx = bottomPx - heightPx;

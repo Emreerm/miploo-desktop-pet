@@ -113,7 +113,7 @@ public sealed class PetMetricsTests
         var space = new ScreenSpace(new Avalonia.PixelRect(0, 0, 1920, 1040), 1.5);
         var action = Action();
         var placement = space.ToWindow(space.VisibleFrame.MidX, 0, PetMetrics.FrameSize(action, 2),
-            PetMetrics.BottomInsetPoints(action, 2));
+            action.BottomInset, action.PixelHeight);
         var hit = PetMetrics.HitRect(action, 0, Facing.Right, placement.Frame);
         // Block columns 2..4, rows 4..9 at 3 physical pixels per sprite pixel.
         var inside = new Avalonia.PixelPoint(placement.Position.X + 2 * 3 + 1, placement.Position.Y + 4 * 3 + 1);
