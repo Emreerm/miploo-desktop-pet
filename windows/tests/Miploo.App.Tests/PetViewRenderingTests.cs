@@ -251,15 +251,15 @@ public sealed class PetViewRenderingTests
     }
 
     /// <summary>The view draws one bitmap pixel per physical pixel: the whole control when the sizes agree, else the
-    /// bitmap's own size bottom-centred on whole pixels (pixels, then DIPs at the scale).</summary>
+    /// bitmap's own size from the top-left corner (pixels, then DIPs at the scale).</summary>
     [Theory]
-    [InlineData(250, 52, 250, 52, 1.25, 0, 0, 250, 52)]
-    [InlineData(251, 53, 250, 52, 1.25, 0, 1, 250, 52)]
-    [InlineData(252, 52, 250, 52, 1.5, 1, 0, 250, 52)]
-    [InlineData(249, 51, 250, 52, 1.75, -1, -1, 250, 52)]
-    [InlineData(161, 108, 160, 108, 1.0, 0, 0, 160, 108)]
-    public void TheDestinationIsOneToOneAndBottomCentred(int clientWidth, int clientHeight, int bitmapWidth,
-        int bitmapHeight, double scaling, int left, int top, int width, int height)
+    [InlineData(250, 52, 250, 52, 1.25)]
+    [InlineData(251, 53, 250, 52, 1.25)]
+    [InlineData(252, 52, 250, 52, 1.5)]
+    [InlineData(249, 51, 250, 52, 1.75)]
+    [InlineData(161, 108, 160, 108, 1.0)]
+    public void TheDestinationIsOneToOneFromTheTopLeft(int clientWidth, int clientHeight, int bitmapWidth,
+        int bitmapHeight, double scaling)
     {
         var bounds = new Size(clientWidth / scaling, clientHeight / scaling);
 
@@ -270,39 +270,56 @@ public sealed class PetViewRenderingTests
             Assert.Equal(new Rect(bounds), rect);
             return;
         }
-        Assert.Equal(left, (int)Math.Round(rect.X * scaling));
-        Assert.Equal(top, (int)Math.Round(rect.Y * scaling));
-        Assert.Equal(width, (int)Math.Round(rect.Width * scaling));
-        Assert.Equal(height, (int)Math.Round(rect.Height * scaling));
+        Assert.Equal(0, rect.X);
+        Assert.Equal(0, rect.Y);
+        Assert.Equal(bitmapWidth, (int)Math.Round(rect.Width * scaling));
+        Assert.Equal(bitmapHeight, (int)Math.Round(rect.Height * scaling));
     }
 
-    /// <summary>A window one pixel wider and taller than its bitmap shows the bitmap unstretched: the extra column on
-    /// the right and the extra row on top stay transparent.</summary>
+    /// <summary>A client one pixel wider and taller than its bitmap (or one smaller) shows the bitmap unstretched from
+    /// the top-left: every pixel where the bitmap puts it, so the feet row (above <c>inset</c> transparent rows) stays
+    /// where <see cref="ScreenSpace"/> placed it, every drawn pixel lies inside the window region
+    /// <see cref="ScreenSpace.DrawnRegion"/> gives for the wanted size (which adds a one-pixel margin), and the extra
+    /// column and row stay clear.</summary>
     [Theory]
-    [InlineData(1.0)]
-    [InlineData(1.25)]
-    [InlineData(1.75)]
-    public void AClientLargerThanTheBitmapLeavesTransparentPixelsInsteadOfStretching(double scaling)
+    [InlineData(1.0, 1)]
+    [InlineData(1.25, 1)]
+    [InlineData(1.75, 1)]
+    [InlineData(1.0, -1)]
+    [InlineData(1.5, -1)]
+    public void AMismatchedClientDrawsFromTheTopLeftAndKeepsTheRegionLinedUp(double scaling, int extra)
     {
         HeadlessApp.Run(() =>
         {
-            var image = Coded(10, 8, 0);
+            const int width = 10, height = 8, inset = 2;
+            var image = Coded(width, height, inset);
             using var bitmap = FrameBitmaps.ToBitmap(image);
-            var frame = Rendering.Capture(bitmap, 11, 9, scaling);
-            for (var y = 0; y < 9; y++)
+            var columns = width + extra;
+            var rows = height + extra;
+            var frame = Rendering.Capture(bitmap, columns, rows, scaling);
+            var region = ScreenSpace.DrawnRegion(new Miploo.Core.PixelRect(0, 0, width, height - inset), width, height,
+                width, height);
+            Assert.NotNull(region);
+            var drawn = region.Value;
+            for (var y = 0; y < rows; y++)
             {
-                for (var x = 0; x < 11; x++)
+                for (var x = 0; x < columns; x++)
                 {
                     var pixel = frame[x, y];
-                    if (y == 0 || x == 10)
+                    var opaqueInBitmap = x < width && y < height - inset;
+                    if (!opaqueInBitmap)
                     {
-                        Assert.True(pixel.A == 0, $"({x},{y}) at {scaling} should be clear, is {pixel.R},{pixel.G},{pixel.A}");
+                        Assert.True(pixel.A == 0, $"({x},{y}) at {scaling}, {extra:+0;-0} should be clear, is {pixel.R},{pixel.G},{pixel.A}");
                         continue;
                     }
-                    Assert.True(pixel.A == 255 && pixel.R == y - 1 && pixel.G == x,
-                        $"({x},{y}) at {scaling} shows R={pixel.R} G={pixel.G} A={pixel.A}, expected row {y - 1} column {x}");
+                    Assert.True(x >= drawn.X && x < drawn.Right && y >= drawn.Y && y < drawn.Bottom,
+                        $"({x},{y}) is drawn outside the window region {drawn}");
+                    Assert.True(pixel.A == 255 && pixel.R == y && pixel.G == x,
+                        $"({x},{y}) at {scaling}, {extra:+0;-0} shows R={pixel.R} G={pixel.G} A={pixel.A}, expected row {y} column {x}");
                 }
             }
+            // The feet row: the last opaque row is where the bitmap has it, whatever the client size.
+            Assert.Equal(height - inset - 1, Enumerable.Range(0, rows).Last(y => frame[0, y].A == 255));
         });
     }
 }

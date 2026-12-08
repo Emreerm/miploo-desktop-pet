@@ -13,8 +13,11 @@ namespace Miploo.App.Views;
 /// <see cref="PetWindow"/>.
 /// <para>The bitmap is always drawn one bitmap pixel per physical pixel, never stretched: when the real client area
 /// is not the size the bitmap was made for (a Win32 rounding the app could not avoid, logged as MISMATCH), the bitmap
-/// keeps its size, bottom-centred on whole pixels (the pet's feet and the bubble's tail stay where they belong), and
-/// the extra row or column stays transparent or the missing one is cut off. Used by pet and bubble windows.</para>
+/// keeps its size at the client's top-left corner, as the window is placed by its top-left corner and Win32 grows or
+/// cuts a window at the right and bottom: every drawn pixel stays where <see cref="ScreenSpace"/> put it (the pet's
+/// feet on the floor, the bubble's tail its gap above the pet) and lines up with the window region
+/// (<see cref="PetFrame.WindowRegion"/>, window pixels from the top-left). An extra column or row stays transparent
+/// at the right or bottom; a missing one cuts the bitmap's last column or row. Used by pet and bubble windows.</para>
 /// </summary>
 public sealed class PetView : Control
 {
@@ -75,9 +78,8 @@ public sealed class PetView : Control
     }
 
     /// <summary>Where a bitmap of <paramref name="bitmapPixels"/> goes in a control of <paramref name="bounds"/> DIPs
-    /// at <paramref name="scaling"/>: one bitmap pixel per physical pixel, bottom-centred, its corner on a whole
-    /// physical pixel (the left one of two centres when the difference is odd). The whole control when the sizes
-    /// agree.</summary>
+    /// at <paramref name="scaling"/>: one bitmap pixel per physical pixel from the control's top-left corner. The whole
+    /// control when the sizes agree (the drawing before this rule, byte for byte).</summary>
     internal static Rect Destination(Size bounds, PixelSize bitmapPixels, double scaling)
     {
         var clientWidth = (int)Math.Round(bounds.Width * scaling);
@@ -86,8 +88,6 @@ public sealed class PetView : Control
         {
             return new Rect(bounds);
         }
-        var left = (int)Math.Floor((clientWidth - bitmapPixels.Width) / 2.0);
-        var top = clientHeight - bitmapPixels.Height;
-        return new Rect(left / scaling, top / scaling, bitmapPixels.Width / scaling, bitmapPixels.Height / scaling);
+        return new Rect(0, 0, bitmapPixels.Width / scaling, bitmapPixels.Height / scaling);
     }
 }
