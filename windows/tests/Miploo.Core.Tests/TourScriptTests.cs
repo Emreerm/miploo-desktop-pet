@@ -522,4 +522,60 @@ public class TourScriptTests
     /// <summary>True with the chance of something that happens <paramref name="perSecond"/> times a second on
     /// average, per tick.</summary>
     private static bool Chance(SplitMix64 rng, double perSecond, double dt) => rng.NextDoubleBelow(1) < perSecond * dt;
+
+    // Fix round 1, I1: non-finite tick times count 0 s, as Swift's min/max drop a NaN. The expected commands were
+    // printed by swiftc running the unmodified TourScript.swift on the same sequences.
+
+    /// <summary>Steps a fresh script (started at 0, bubbles on, no events) through <paramref name="times"/> and
+    /// returns each tick's commands.</summary>
+    private static List<IReadOnlyList<Command>> Ticks(TourScript script, params double[] times) =>
+        times.Select(now => script.Step(now, MakeInput())).ToList();
+
+    [Fact]
+    public void ANaNTickCountsNothingAndTheClockGoesOn()
+    {
+        var script = new TourScript(start: 0, bubblesEnabled: true);
+        var ticks = Ticks(script, 0, 1, double.NaN, 2, 3, 4, 5);
+        Assert.Equal([Show(TourStep.Hello)], ticks[0]);
+        Assert.All(ticks.Skip(1).Take(4), Assert.Empty); // 1, NaN, 2 (2 - NaN is NaN: 0 s), 3
+        Assert.Equal([Show(TourStep.PetMe)], ticks[5]); // hello's 3 s: 1 + 0 + 0 + 1 + 1
+        Assert.Empty(ticks[6]);
+        Assert.Equal(TourStep.PetMe, script.CurrentStep);
+    }
+
+    [Fact]
+    public void TwoInfiniteTicksInARowCountOneTickAndTheClockGoesOn()
+    {
+        var script = new TourScript(start: 0, bubblesEnabled: true);
+        var ticks = Ticks(script, 0, 1, double.PositiveInfinity, double.PositiveInfinity, 2, 3, 4);
+        Assert.Equal([Show(TourStep.Hello)], ticks[0]);
+        Assert.All(ticks.Skip(1).Take(4), Assert.Empty); // 1, inf (counts MaxTick), inf - inf (NaN: 0 s), 2 - inf (0 s)
+        Assert.Equal([Show(TourStep.PetMe)], ticks[5]);
+        Assert.Empty(ticks[6]);
+    }
+
+    [Fact]
+    public void ANaNStartOrANegativeInfiniteTickCountsNothing()
+    {
+        var fromNaN = new TourScript(start: double.NaN, bubblesEnabled: true);
+        var ticks = Ticks(fromNaN, 0, 1, 2, 3, 4);
+        Assert.Equal([Show(TourStep.Hello)], ticks[0]);
+        Assert.Equal([Show(TourStep.PetMe)], ticks[3]);
+
+        var backwards = new TourScript(start: 0, bubblesEnabled: true);
+        ticks = Ticks(backwards, 0, 1, double.NegativeInfinity, 2, 3);
+        Assert.Equal([Show(TourStep.PetMe)], ticks[4]);
+    }
+
+    /// <summary>A cheer on a NaN tick carries no NaN overshoot: the pause still ends after 1.5 s.</summary>
+    [Fact]
+    public void ACheerOnANaNTickStillEndsItsPause()
+    {
+        var script = new TourScript(start: 0, bubblesEnabled: true);
+        _ = Ticks(script, 0, 1, 2, 3);
+        Assert.Equal([Cheer(TourStep.PetMe)], script.Step(double.NaN, Did(SpeechEvent.Petted)));
+        Assert.Empty(script.Step(4, MakeInput()));
+        Assert.Empty(script.Step(5, MakeInput()));
+        Assert.Equal([Show(TourStep.LiftMe)], script.Step(6, MakeInput()));
+    }
 }

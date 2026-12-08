@@ -123,8 +123,8 @@ public sealed class PetNameMatch : IEquatable<PetNameMatch>
 /// <remarks>Swift gets these rules from Foundation; the port keeps them independent of the process culture:
 /// <list type="bullet">
 /// <item>Length is grapheme clusters (<see cref="StringInfo"/>), as Swift's <c>count</c>.</item>
-/// <item>Whitespace is Unicode White_Space (<see cref="char.IsWhiteSpace(char)"/>), the same set as Foundation's
-/// <c>whitespacesAndNewlines</c>.</item>
+/// <item>Whitespace is Foundation's <c>whitespacesAndNewlines</c> (<see cref="SwiftText.IsWhitespaceOrNewline"/>):
+/// Unicode White_Space plus U+200B ZERO WIDTH SPACE, so "Kira" followed by U+200B is the name "Kira".</item>
 /// <item>Swift's <c>==</c> is canonical equivalence; here every normalized name is NFC and compared ordinally.</item>
 /// <item>Swift folds case with <c>folding(.caseInsensitive, locale:)</c> for the root and the Turkish locale. Here a
 /// name is folded per locale by upper- then lower-casing with the invariant and the tr-TR <see cref="TextInfo"/>
@@ -147,7 +147,7 @@ public static class PetName
         var pendingSpace = false;
         foreach (var character in raw)
         {
-            if (char.IsWhiteSpace(character))
+            if (SwiftText.IsWhitespaceOrNewline(character))
             {
                 pendingSpace = builder.Length > 0;
                 continue;

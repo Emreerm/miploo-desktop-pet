@@ -184,7 +184,8 @@ public sealed class TourScript
             return Finish(input.CardIsOpen);
         }
 
-        var delta = Math.Min(Math.Max(0, now - _lastNow), MaxTick);
+        // Swift min/max: a NaN delta (a NaN tick, or +inf after +inf) counts 0, as on the Mac.
+        var delta = SwiftMath.Min(SwiftMath.Max(0, now - _lastNow), MaxTick);
         _lastNow = now;
         if (input.IsUserAway)
         {
@@ -264,7 +265,7 @@ public sealed class TourScript
 
     /// <summary>Time counted past the current stage's limit: an action on the very tick the limit passed still keeps
     /// the schedule.</summary>
-    private double Overshoot => Math.Max(0, _elapsed - (CurrentLimit ?? _elapsed));
+    private double Overshoot => SwiftMath.Max(0, _elapsed - (CurrentLimit ?? _elapsed));
 
     /// <summary>The current stage's limit passed: moves on, keeping <paramref name="carry"/> of the time past the
     /// limit.</summary>

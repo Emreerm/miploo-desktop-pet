@@ -27,12 +27,12 @@ public sealed partial record GreetingExchange(
         /// <summary>The named form for <paramref name="name"/> when the trimmed name is not blank,
         /// <paramref name="canDraw"/> accepts it and the result is at most <see cref="SpeechLines.MaxLength"/>
         /// characters (grapheme clusters); else the unnamed form. A name is never cut short.</summary>
-        /// <remarks>Trimming uses <see cref="char.IsWhiteSpace(char)"/>, the same set as Foundation's
-        /// <c>whitespacesAndNewlines</c>.</remarks>
+        /// <remarks>Trimming uses Foundation's <c>whitespacesAndNewlines</c>
+        /// (<see cref="SwiftText.TrimWhitespaceAndNewlines"/>), which includes U+200B.</remarks>
         public string Text(string? name, Func<string, bool> canDraw)
         {
             ArgumentNullException.ThrowIfNull(canDraw);
-            var trimmed = name?.Trim() ?? "";
+            var trimmed = name is null ? "" : SwiftText.TrimWhitespaceAndNewlines(name);
             if (Named is null || trimmed.Length == 0)
             {
                 return Unnamed;

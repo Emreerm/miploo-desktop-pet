@@ -46,7 +46,7 @@ public sealed class EncounterRules
                 {
                     continue;
                 }
-                var gap = Math.Max(a.OpaqueMinX, b.OpaqueMinX) - Math.Min(a.OpaqueMaxX, b.OpaqueMaxX);
+                var gap = SwiftMath.Max(a.OpaqueMinX, b.OpaqueMinX) - SwiftMath.Min(a.OpaqueMaxX, b.OpaqueMaxX);
                 // Overlapping pets would greet standing on top of each other; they may greet once apart.
                 if (!(gap >= 0) || !(gap < MaxGap) || IsCooling(PairKey(a.Id, b.Id), now))
                 {

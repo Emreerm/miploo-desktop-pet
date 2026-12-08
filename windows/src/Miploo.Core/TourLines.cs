@@ -24,7 +24,7 @@ public static class TourLines
         {
             return turkish ? TurkishLine(step) : EnglishLine(step);
         }
-        var name = TrimmedLikeFoundation(guideName);
+        var name = SwiftText.TrimWhitespaceAndNewlines(guideName);
         var unnamed = turkish ? "Merhaba!" : "Hi there!";
         if (name.Length == 0 || HasBreakingCharacter(name))
         {
@@ -43,25 +43,6 @@ public static class TourLines
     {
         ArgumentNullException.ThrowIfNull(language);
         return L10n.IsTurkish(language) ? TurkishCheers(step) : EnglishCheers(step);
-    }
-
-    /// <summary>Swift <c>trimmingCharacters(in: .whitespacesAndNewlines)</c>. Foundation's set is Unicode White_Space
-    /// (what <see cref="char.IsWhiteSpace(char)"/> tests) plus U+200B ZERO WIDTH SPACE, checked against
-    /// <c>CharacterSet</c> over every scalar; all of it is in the BMP, so trimming UTF-16 units is exact.</summary>
-    private static string TrimmedLikeFoundation(string text)
-    {
-        static bool IsSpace(char c) => char.IsWhiteSpace(c) || c == '\u200B';
-        var start = 0;
-        var end = text.Length;
-        while (start < end && IsSpace(text[start]))
-        {
-            start++;
-        }
-        while (end > start && IsSpace(text[end - 1]))
-        {
-            end--;
-        }
-        return text[start..end];
     }
 
     /// <summary>Swift <c>CharacterSet.controlCharacters ∪ .newlines</c>: general categories Cc and Cf, plus

@@ -154,14 +154,15 @@ public sealed class PetNameTests
     }
 
     /// <summary>Foundation's <c>whitespacesAndNewlines</c> is Unicode White_Space: no-break space, NEL, the line and
-    /// paragraph separators and the ideographic space all become one space; a zero-width space is not whitespace.</summary>
+    /// paragraph separators and the ideographic space all become one space; so does a zero-width space, which
+    /// Foundation's set also holds (fix round 1 of Task 9; this test said the opposite before).</summary>
     [Theory]
     [MemberData(nameof(CultureScope.ProcessCultures), MemberType = typeof(CultureScope))]
     public void EveryUnicodeWhiteSpaceBecomesOneSpace(string culture)
     {
         using var scope = new CultureScope(culture);
         Assert.Equal("Ke di", PetName.Normalized("\u00A0Ke\u0085\u2028\u2029\u3000\u1680\u202F\u205Fdi\u000B\u000C\r"));
-        Assert.Equal("Ke\u200Bdi", PetName.Normalized("Ke\u200Bdi"));
+        Assert.Equal("Ke di", PetName.Normalized("Ke\u200Bdi"));
         Assert.Null(PetName.Problem("Ke\u0085di", [])); // NEL is a C1 control, but whitespace first becomes a space
     }
 
