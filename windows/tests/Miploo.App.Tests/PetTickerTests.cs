@@ -170,4 +170,65 @@ public sealed class PetTickerTests
 
         Assert.Equal([2], seen);
     }
+
+    [Fact]
+    public void AThrowingSubscriberSkipsNeitherTheOthersNorAfterStepsNorStopsTheTimer()
+    {
+        var ticker = Ticker();
+        var seen = new List<string>();
+        var errors = new List<Exception>();
+        ticker.OnError = errors.Add;
+        ticker.Add("a", _ => seen.Add("a"));
+        ticker.Add("b", _ => throw new InvalidOperationException("broken pet"));
+        ticker.Add("c", _ => seen.Add("c"));
+        ticker.AfterSteps = _ => seen.Add("after");
+
+        for (var tick = 0; tick < 3; tick++)
+        {
+            _source.Fire();
+            _clock.Seconds += 0.03;
+        }
+
+        Assert.Equal(["a", "c", "after", "a", "c", "after", "a", "c", "after"], seen);
+        Assert.Equal(3, errors.Count);
+        Assert.All(errors, error => Assert.Equal("broken pet", error.Message));
+        Assert.True(_source.IsRunning);
+    }
+
+    [Fact]
+    public void AThrowingAfterStepsOrErrorHandlerDoesNotEscapeTheTimer()
+    {
+        var ticker = Ticker();
+        var steps = 0;
+        ticker.OnError = _ => throw new InvalidOperationException("logger down");
+        ticker.Add("a", _ => throw new InvalidOperationException("broken pet"));
+        ticker.Add("b", _ => steps++);
+        ticker.AfterSteps = _ => throw new InvalidOperationException("broken after");
+
+        _source.Fire();
+        _source.Fire();
+
+        Assert.Equal(2, steps);
+        Assert.True(_source.IsRunning);
+    }
+
+    [Fact]
+    public void ANaNClockReadingGivesALayoutStepAndTheNextTickRecovers()
+    {
+        var ticker = Ticker();
+        var ticks = new List<PetTick>();
+        ticker.Add(this, ticks.Add);
+        _source.Fire();
+
+        _clock.Seconds = double.NaN;
+        _source.Fire();
+        _clock.Seconds = 60;
+        _source.Fire();
+        _clock.Seconds = 60.03;
+        _source.Fire();
+
+        Assert.Equal(0, ticks[1].Dt);
+        Assert.Equal(0, ticks[2].Dt); // After NaN no usable previous time: no step.
+        Assert.Equal(0.03, ticks[3].Dt, 9);
+    }
 }

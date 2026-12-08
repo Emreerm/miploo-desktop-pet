@@ -53,6 +53,10 @@ public sealed class PetTicker
     /// without a subscriber.</summary>
     public Action<PetTick>? AfterSteps { get; set; }
 
+    /// <summary>Told about an exception thrown by a step or <see cref="AfterSteps"/> (for the log). The tick goes on
+    /// with the other steps and the timer keeps running; an exception thrown by this handler is swallowed.</summary>
+    public Action<Exception>? OnError { get; set; }
+
     /// <summary>True while the timer runs.</summary>
     public bool IsRunning => _isRunning;
 
@@ -112,10 +116,34 @@ public sealed class PetTicker
         // A step may add or remove subscribers; iterate over a copy (Swift Array(steps.values)).
         foreach (var step in _steps.Values.ToArray())
         {
-            step(tick);
+            Run(step, tick);
         }
         // Swift fire(): afterSteps runs after the steps of this tick even if one of them removed the last pet.
-        AfterSteps?.Invoke(tick);
+        if (AfterSteps is { } afterSteps)
+        {
+            Run(afterSteps, tick);
+        }
+    }
+
+    /// <summary>Runs one callback so that its exception neither skips the rest of the tick nor reaches the timer
+    /// (an unhandled dispatcher exception would end the app). Swift has no exceptions, so no Mac rule applies.</summary>
+    private void Run(Action<PetTick> callback, PetTick tick)
+    {
+        try
+        {
+            callback(tick);
+        }
+        catch (Exception error)
+        {
+            try
+            {
+                OnError?.Invoke(error);
+            }
+            catch (Exception)
+            {
+                // The error handler failed too; nothing left to tell. The tick carries on.
+            }
+        }
     }
 
     private void StopTimer()

@@ -171,6 +171,16 @@ public sealed class PetController
     {
         if (IsDragging)
         {
+            if (!_anyButtonDown)
+            {
+                // Windows departure from the Mac (which returns here before polling, PetController.swift:196): on
+                // Windows the mouse-up of a drag can be lost (pointer capture taken by Alt-Tab, a UAC prompt, another
+                // app). The button found up ends the drag exactly like a release: drop from where the pet is held,
+                // or place it when held on the floor. A late PointerReleased is then a no-op.
+                CancelPress();
+                DragEnded();
+                return;
+            }
             LayoutDragged();
             return;
         }
@@ -229,7 +239,8 @@ public sealed class PetController
         var onHit = _cursor is { } cursor && PetMetrics.Contains(_hitRect, _space.CursorPoint(cursor));
         return new PetFrame(_shown.Action, _shown.Index, _shown.Facing == Facing.Left, _window.Position, _window.Size,
             ClickThrough: !IsDragging && !onHit,
-            WindowRegion: DrawnRegion());
+            WindowRegion: DrawnRegion(),
+            WindowPixelSize: _window.PixelSize);
     }
 
     /// <summary>The window region that shows everything the frame draws; null (the whole window) while pressed or
@@ -273,8 +284,18 @@ public sealed class PetController
     /// <summary>A button went down on the pet (Swift <c>PetView.mouseDown</c> → <c>pressBegan</c>): the pet freezes
     /// where it is until the press ends or becomes a drag. The window forwards only presses that reach it, which
     /// click-through limits to the pet's visible pixels.</summary>
+    /// <remarks>Windows departure from the Mac: a drag left over from a lost mouse-up (one no tick has ended yet) is
+    /// ended first, as a release where the pet is, so the new press starts clean. The press also counts as a button
+    /// being down until the next tick polls, so a layout before that tick cannot take the press for a lost
+    /// mouse-up.</remarks>
     public PetFrame PointerPressed(ScreenPixelPoint cursorPx)
     {
+        if (IsDragging)
+        {
+            CancelPress();
+            DragEnded();
+        }
+        _anyButtonDown = true;
         _downPoint = _space.FromPixels(cursorPx);
         _grabOffset = null;
         IsPressed = true;
@@ -308,7 +329,12 @@ public sealed class PetController
         }
         _window = _space.MoveTo(_window, new PointD(mouse.X - grab.X, mouse.Y - grab.Y));
         // Swift moves only the window here; the hit rect follows on the next tick's present.
-        Frame = Frame with { WindowPosition = _window.Position, WindowSize = _window.Size };
+        Frame = Frame with
+        {
+            WindowPosition = _window.Position,
+            WindowSize = _window.Size,
+            WindowPixelSize = _window.PixelSize,
+        };
         return Frame;
     }
 
