@@ -74,6 +74,10 @@ public sealed class PresenceMonitor
         return new PresenceMonitor(idleSeconds, hour, onError, demo.AwayAfter is null ? locked : null);
     }
 
+    /// <summary>The session lock as last read (false before the first sample, without a lock source, in the demo,
+    /// and when the source threw). The full-screen visibility uses it (p3-6 re-review R1).</summary>
+    public bool IsLocked { get; private set; }
+
     /// <summary>The latest reading.</summary>
     public PresenceReading Current { get; private set; }
 
@@ -96,7 +100,8 @@ public sealed class PresenceMonitor
     /// Locked at all while away: at least the back threshold, so back needs the session unlocked.</summary>
     private double WithLock(double idle, double now)
     {
-        if (!ReadLocked())
+        IsLocked = ReadLocked();
+        if (!IsLocked)
         {
             _lockedSince = null;
             return idle;

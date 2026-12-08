@@ -33,22 +33,34 @@ public sealed class Visibility
 
     private readonly Func<FullScreenReading> _watch;
     private readonly Action<Exception>? _onError;
+    private readonly Func<bool>? _locked;
+    private readonly Func<FullScreenReading, string?>? _describe;
     private double? _lastSample;
     private int _uncovered;
     /// <summary>The foreground window that covered at the last sample, and how many samples in a row it did.</summary>
     private (long? Window, int Count)? _covering;
 
     /// <param name="watch">Reads the cover now; may throw.</param>
-    /// <param name="onError">Hears a watch that threw.</param>
-    public Visibility(Func<FullScreenReading> watch, Action<Exception>? onError = null)
+    /// <param name="onError">Hears a watch (or a lock or describe source) that threw.</param>
+    /// <param name="locked">The session is locked; read only when the foreground is unknown. None: never.</param>
+    /// <param name="describe">The log detail of the reading that hides the pets (the Windows watch reads the exe
+    /// name then); none: the reading's own detail.</param>
+    public Visibility(Func<FullScreenReading> watch, Action<Exception>? onError = null, Func<bool>? locked = null,
+                      Func<FullScreenReading, string?>? describe = null)
     {
         ArgumentNullException.ThrowIfNull(watch);
         _watch = watch;
         _onError = onError;
+        _locked = locked;
+        _describe = describe;
     }
 
     /// <summary>The pets are out of the way.</summary>
     public bool IsHidden { get; private set; }
+
+    /// <summary>Shown, but the last sample was a foreground window covering the monitor that has not covered long
+    /// enough to hide: the pets probably hide at the next sample. The held welcome waits on it.</summary>
+    public bool CoverPending => !IsHidden && _covering is { Count: > 0 };
 
     /// <summary>Why they hid; <see cref="FullScreenCover.None"/> while shown.</summary>
     public FullScreenCover Reason { get; private set; }
@@ -63,6 +75,13 @@ public sealed class Visibility
         }
         _lastSample = now;
         var reading = Read();
+        // p3-6 re-review R1: a sample that cannot see (the lock) is no information: the state, the uncovered count
+        // and the same-window count all stay as they are, so a lock during a cover neither shows the pets nor starts
+        // the cover over; after the unlock the full-screen app's next sample continues the count.
+        if (reading.ForegroundUnknown && reading.SeesNothing(ReadLocked()))
+        {
+            return null;
+        }
         var cover = reading.Cover;
         _covering = cover != FullScreenCover.ForegroundCoversMonitor
             ? null
@@ -76,7 +95,7 @@ public sealed class Visibility
             }
             IsHidden = true;
             Reason = cover;
-            return new VisibilityChange(true, cover, reading.Detail);
+            return new VisibilityChange(true, cover, Describe(reading));
         }
         if (!IsHidden)
         {
@@ -91,6 +110,36 @@ public sealed class Visibility
         IsHidden = false;
         Reason = FullScreenCover.None;
         return new VisibilityChange(false, FullScreenCover.None);
+    }
+
+    private bool ReadLocked()
+    {
+        try
+        {
+            return _locked?.Invoke() ?? false;
+        }
+        catch (Exception error)
+        {
+            _onError?.Invoke(error);
+            return false;
+        }
+    }
+
+    private string? Describe(FullScreenReading reading)
+    {
+        if (_describe is null)
+        {
+            return reading.Detail;
+        }
+        try
+        {
+            return _describe(reading);
+        }
+        catch (Exception error)
+        {
+            _onError?.Invoke(error);
+            return reading.Detail;
+        }
     }
 
     private FullScreenReading Read()

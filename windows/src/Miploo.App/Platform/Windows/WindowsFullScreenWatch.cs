@@ -13,19 +13,34 @@ internal sealed unsafe class WindowsFullScreenWatch : IFullScreenWatch
     private const int ClassNameLength = 256;
     private readonly uint _process = (uint)Environment.ProcessId;
 
+    private FullScreenSnapshot? _lastSnapshot;
+    private uint _lastProcess;
+    private FullScreenReading? _lastReading;
+
     public FullScreenCover Cover => Read().Cover;
 
-    /// <summary>The snapshot decided by <see cref="FullScreenRules"/>; the foreground process's executable name is
-    /// read only when the result is a cover, for the log line of the hide.</summary>
+    /// <summary>The snapshot decided by <see cref="FullScreenRules"/>, kept so that <see cref="Describe"/> can add the
+    /// exe name to the one that hides the pets.</summary>
     public FullScreenReading Read()
     {
         var foreground = Foreground(out var process);
         var snapshot = new FullScreenSnapshot(foreground, Notification());
-        if (foreground is not null && FullScreenRules.Cover(snapshot) != FullScreenCover.None)
+        var reading = FullScreenRules.Read(snapshot);
+        _lastSnapshot = snapshot;
+        _lastProcess = process;
+        _lastReading = reading;
+        return reading;
+    }
+
+    /// <summary>The detail with the foreground process's executable name, read only here, when the pets hide (p3-6
+    /// re-review b). A reading that is not the last one this watch made (the demo's) keeps its own detail.</summary>
+    public string? Describe(FullScreenReading reading)
+    {
+        if (_lastReading != reading || _lastSnapshot is not { Foreground: { } foreground } snapshot)
         {
-            snapshot = snapshot with { Foreground = foreground with { ExeName = ExeName(process) } };
+            return reading.Detail;
         }
-        return FullScreenRules.Read(snapshot);
+        return FullScreenRules.Describe(snapshot with { Foreground = foreground with { ExeName = ExeName(_lastProcess) } });
     }
 
     private ForegroundWindowInfo? Foreground(out uint process)

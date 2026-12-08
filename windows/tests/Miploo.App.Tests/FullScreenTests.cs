@@ -765,6 +765,139 @@ public sealed class FullScreenTests : IDisposable
         Assert.All(_windows.Created, window => Assert.Equal(1, window.Shows));
     }
 
+    // p3-6 re-review R1: a lock during a full-screen cover. While locked, Windows reports no foreground window and
+    // "not present"; that is no information, not an uncover.
+
+    /// <param name="shellSaysNotPresent">False: the shell's state is unknown and only the session lock tells.</param>
+    private void Lock(bool shellSaysNotPresent = true)
+    {
+        Watch.Locked();
+        if (!shellSaysNotPresent)
+        {
+            Watch.Notification = null;
+        }
+        _platform.Locked = true;
+    }
+
+    private void Unlock(FullScreenCover cover = FullScreenCover.None, long? window = null)
+    {
+        Watch.Unlocked(cover, window);
+        _platform.Locked = false;
+        _platform.Idle.Seconds = 0;
+    }
+
+    /// <summary>A game covers, the user locks for a minute and unlocks with the game still in front: the pets never
+    /// show, the welcome is held while covered and said once when the cover really ends, and it is the morning one
+    /// (not recorded early).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALockDuringACoverKeepsThePetsHiddenAndHoldsTheWelcome(bool shellSaysNotPresent)
+    {
+        _wall.SetLocal(new DateTime(2026, 12, 8, 8, 0, 0));
+        Start(2);
+        Run(2);
+        Watch.Window = 5;
+        Cover();
+        var shows = _windows.Created.Select(window => window.Shows).ToArray();
+
+        Lock(shellSaysNotPresent);
+        for (var tick = 0; tick < 60 * 30; tick++)
+        {
+            Tick();
+            Assert.True(Coordinator.PetsHidden, $"shown at {tick / 30.0:0.0} s into the lock");
+        }
+        Assert.True(Coordinator.Presence!.Current.IsAway);
+
+        Unlock(FullScreenCover.ForegroundCoversMonitor, window: 5);
+        TickUntil(() => !Coordinator.Presence!.Current.IsAway);
+        Run(10);
+        Assert.True(Coordinator.PetsHidden);
+        Assert.Equal(shows, _windows.Created.Select(window => window.Shows).ToArray());
+        Assert.Empty(Welcomes);
+
+        Uncover();
+        Run(EncounterSession.FloorWait + 3);
+        Assert.True(IsMorningWelcome(Assert.Single(Welcomes).Session.Text));
+    }
+
+    /// <summary>Not covered: a lock and an unlock leave the pets as they were, and the welcome comes after the unlock
+    /// as before.</summary>
+    [Fact]
+    public void ALockWithoutACoverLeavesThePetsShownAndWelcomesAfterUnlock()
+    {
+        Start(2);
+        Run(2);
+        Lock();
+        Run(60);
+        Assert.False(Coordinator.PetsHidden);
+        Assert.All(_windows.Created, window => Assert.Equal(0, window.Hides));
+        Assert.True(Coordinator.Presence!.Current.IsAway);
+        Assert.Empty(Welcomes);
+
+        Unlock();
+        TickUntil(() => !Coordinator.Presence!.Current.IsAway);
+        Run(EncounterSession.FloorWait + 3);
+        Assert.Single(Welcomes);
+        Assert.False(Coordinator.PetsHidden);
+    }
+
+    /// <summary>Locked at startup: the pets start as usual (no information is not a cover), the user is away after
+    /// the lock's minimum, and the unlock gives one welcome; unlocking into a full screen hides them and holds it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LockedAtStartup(bool gameAfterUnlock)
+    {
+        Lock();
+        Start(2);
+        Run(20);
+        Assert.False(Coordinator.PetsHidden);
+        Assert.True(Coordinator.Presence!.Current.IsAway);
+
+        if (gameAfterUnlock)
+        {
+            Unlock(FullScreenCover.ForegroundCoversMonitor, window: 9);
+            TickUntil(() => Coordinator.PetsHidden);
+            Run(5);
+            Assert.Empty(Welcomes);
+            Uncover();
+        }
+        else
+        {
+            Unlock();
+        }
+        Run(EncounterSession.FloorWait + 3);
+        Assert.Single(Welcomes);
+    }
+
+    /// <summary>A foreground query that fails while unlocked, with the shell state normal, still counts as uncovered.
+    /// </summary>
+    [Fact]
+    public void AFailedForegroundQueryWhileUnlockedStillUncovers()
+    {
+        Start(1);
+        Cover(FullScreenCover.NotificationState);
+        Watch.Value = FullScreenCover.None;
+        Watch.ForegroundUnknown = true;
+        TickUntil(() => !Coordinator.PetsHidden, what: "The pets did not come back.");
+    }
+
+    /// <summary>(b): the detail, with the exe name, is asked for once per hide, not every covered second.</summary>
+    [Fact]
+    public void TheDetailIsAskedForOncePerHide()
+    {
+        Start(1);
+        Cover();
+        Run(30);
+        Assert.Equal(1, Watch.Describes);
+        Uncover();
+        Cover(FullScreenCover.NotificationState);
+        Run(5);
+        Assert.Equal(2, Watch.Describes);
+    }
+
     private sealed class FakePlatform : IPlatform
     {
         public IWindowStyler Windows { get; } = new FakeStyler();
@@ -776,6 +909,8 @@ public sealed class FullScreenTests : IDisposable
         IIdleTime IPlatform.IdleTime => Idle;
         public FakeFullScreenWatch Watch { get; } = new();
         IFullScreenWatch IPlatform.FullScreen => Watch;
+        public bool Locked { get; set; }
+        bool IPlatform.SessionLocked => Locked;
         public ISingleInstance SingleInstance => throw new NotSupportedException();
         public IReadOnlyList<string> PreferredUiLanguages() => [];
         public string DescribeGraphics() => "";

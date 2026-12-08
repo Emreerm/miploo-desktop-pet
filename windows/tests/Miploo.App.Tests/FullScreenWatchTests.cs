@@ -24,8 +24,8 @@ public sealed class FullScreenWatchTests
         { "full-screen video on the primary monitor", Video, UserNotificationState.AcceptsNotifications, FullScreenCover.ForegroundCoversMonitor },
         { "a game's window larger than the monitor", Video with { Bounds = new PixelRect(-8, -8, 2576, 1456) }, UserNotificationState.AcceptsNotifications, FullScreenCover.ForegroundCoversMonitor },
         { "the same on the second monitor", Video with { Bounds = Second, MonitorBounds = Second, MonitorIsPrimary = false }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
-        { "a maximised window with a caption", Video with { HasCaption = true }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
-        { "a maximised window filling the work area", Video with { Bounds = PrimaryWork }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "a captioned window the monitor's size", Video with { HasCaption = true }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "a captionless window filling the work area", Video with { Bounds = PrimaryWork }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
         { "a window one pixel short of the monitor", Video with { Bounds = new PixelRect(0, 0, 2560, 1439) }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
         { "the desktop (Progman)", Video with { ClassName = "Progman" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
         { "the desktop (WorkerW)", Video with { ClassName = "WorkerW" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
@@ -60,7 +60,7 @@ public sealed class FullScreenWatchTests
         { "Alt-Tab, Task View (Windows 10)", Video with { ClassName = "MultitaskingViewFrame" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
         { "Alt-Tab, Snap Assist (Windows 11)", Video with { ClassName = "XamlExplorerHostIslandWindow" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
         { "Start, Search, Action Center", Video with { ClassName = "Windows.UI.Core.CoreWindow" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
-        { "the Win+Shift+S overlay", Video with { ClassName = "ScreenClippingHost" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "ScreenClippingHost (listed in case it is a window class; the Windows 10 clip overlay is a CoreWindow)", Video with { ClassName = "ScreenClippingHost" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
         { "a secondary taskbar", Video with { ClassName = "Shell_SecondaryTrayWnd" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
         { "the foreground staging window", Video with { ClassName = "ForegroundStaging" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
         { "the tray overflow", Video with { ClassName = "NotifyIconOverflowWindow" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
@@ -81,7 +81,18 @@ public sealed class FullScreenWatchTests
             + "work=0,0 2560x1392 quns=busy", reading.Detail);
 
         var exclusive = FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.RunningD3DFullScreen));
-        Assert.Equal(new FullScreenReading(FullScreenCover.NotificationState, null, "foreground=unknown quns=d3d-full-screen"), exclusive);
+        Assert.Equal(new FullScreenReading(FullScreenCover.NotificationState, null, "foreground=unknown quns=d3d-full-screen",
+            ForegroundUnknown: true, Notification: UserNotificationState.RunningD3DFullScreen), exclusive);
+        // p3-6 re-review R1: the lock's reading carries what Visibility needs to call it "no information".
+        var locked = FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.NotPresent));
+        Assert.Equal(FullScreenCover.None, locked.Cover);
+        Assert.True(locked.ForegroundUnknown);
+        Assert.Equal(UserNotificationState.NotPresent, locked.Notification);
+        Assert.True(locked.SeesNothing(locked: false));
+        Assert.True(FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.AcceptsNotifications)).SeesNothing(locked: true));
+        Assert.False(FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.AcceptsNotifications)).SeesNothing(locked: false));
+        Assert.False(FullScreenRules.Read(new FullScreenSnapshot(Video with { IsMinimized = true }, UserNotificationState.NotPresent)).SeesNothing(locked: true));
+        Assert.False(FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.RunningD3DFullScreen)).SeesNothing(locked: true));
 
         var keepsCaption = FullScreenRules.Read(new FullScreenSnapshot(
             Video with { Handle = 7, HasCaption = true, HasThickFrame = true, IsZoomed = false, MonitorIsPrimary = true },
@@ -104,7 +115,7 @@ public sealed class FullScreenWatchTests
     {
         Assert.Equal(new FullScreenReading(FullScreenCover.None), ((IFullScreenWatch)NoFullScreenWatch.Instance).Read());
         var watch = new FakeFullScreenWatch { Value = FullScreenCover.NotificationState };
-        Assert.Equal(new FullScreenReading(FullScreenCover.NotificationState), watch.Read());
+        Assert.Equal(new FullScreenReading(FullScreenCover.NotificationState), watch.Read() with { Notification = null });
     }
 
     [Theory]

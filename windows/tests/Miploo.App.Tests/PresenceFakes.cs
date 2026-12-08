@@ -63,10 +63,42 @@ internal sealed class FakeFullScreenWatch : IFullScreenWatch
     /// <summary>The log detail that <see cref="Read"/> reports with a cover.</summary>
     public string? Detail { get; set; }
 
+    /// <summary>The foreground window could not be read (the lock: no foreground on the user's desktop).</summary>
+    public bool ForegroundUnknown { get; set; }
+
+    /// <summary>The shell's state the reading reports.</summary>
+    public UserNotificationState? Notification { get; set; } = UserNotificationState.AcceptsNotifications;
+
+    /// <summary>How many times the detail was asked for.</summary>
+    public int Describes { get; private set; }
+
     public FullScreenReading Read()
     {
         var cover = Cover;
         return new FullScreenReading(cover, cover == FullScreenCover.ForegroundCoversMonitor ? Window : null,
-            cover == FullScreenCover.None ? null : Detail);
+            cover == FullScreenCover.None ? null : Detail, ForegroundUnknown, Notification);
+    }
+
+    public string? Describe(FullScreenReading reading)
+    {
+        Describes++;
+        return reading.Detail;
+    }
+
+    /// <summary>What Windows reports while the session is locked: no foreground window, nobody present.</summary>
+    public void Locked()
+    {
+        Value = FullScreenCover.None;
+        ForegroundUnknown = true;
+        Notification = UserNotificationState.NotPresent;
+    }
+
+    /// <summary>The usual readings again.</summary>
+    public void Unlocked(FullScreenCover cover = FullScreenCover.None, long? window = null)
+    {
+        Value = cover;
+        Window = window;
+        ForegroundUnknown = false;
+        Notification = UserNotificationState.AcceptsNotifications;
     }
 }

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -11,6 +12,8 @@ namespace Miploo.App.Platform.Windows;
 [SupportedOSPlatform("windows")]
 internal static class WindowsSessionLock
 {
+    private static readonly InputDesktop.UnexpectedErrors Unexpected = new();
+
     public static unsafe bool IsLocked
     {
         get
@@ -18,7 +21,15 @@ internal static class WindowsSessionLock
             var desktop = NativeMethods.OpenInputDesktop(0, false, NativeMethods.DESKTOP_READOBJECTS);
             if (desktop == 0)
             {
-                return InputDesktop.IsLocked(false, Marshal.GetLastPInvokeError(), null);
+                var error = Marshal.GetLastPInvokeError();
+                // p3-6 re-review c: an unexpected error reads as not locked; the first of each code goes to the log
+                // (the presence monitor reports a throwing lock source, and reads it as not locked).
+                if (Unexpected.FirstSighting(false, error))
+                {
+                    throw new Win32Exception(error, FormattableString.Invariant(
+                        $"OpenInputDesktop failed with error {error}; the session reads as not locked"));
+                }
+                return InputDesktop.IsLocked(false, error, null);
             }
             try
             {

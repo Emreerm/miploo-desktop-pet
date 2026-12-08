@@ -176,7 +176,10 @@ public sealed class PetCoordinator
         _visibility = new Visibility(
             FullScreenDemo.Watch(platform.FullScreen, demoFullScreen, launch, () => platform.Clock.Seconds),
             error => _errors.Report($"fullscreen|{error.GetType().Name}|{error.Message}",
-                FormattableString.Invariant($"full screen: the watch failed ({error.GetType().Name}: {error.Message}); read as not covered")));
+                FormattableString.Invariant($"full screen: the watch failed ({error.GetType().Name}: {error.Message}); read as not covered")),
+            // The lock as presence last read it (once a second, the same Win32 reading; p3-6 re-review R1).
+            () => _presence?.IsLocked ?? false,
+            platform.FullScreen.Describe);
         _presenceWiring = presence;
         if (presence is not null)
         {
@@ -192,12 +195,12 @@ public sealed class PetCoordinator
     /// <summary>The pets are out of the way of a full-screen app (windows hidden, pets paused).</summary>
     public bool PetsHidden => _visibility.IsHidden;
 
-    /// <summary>The pets' own time for monotonic <paramref name="now"/>: the time spent hidden is left out, and it
-    /// stands still while hidden. Equal to <paramref name="now"/> until the first cover. Every speech, floor and
-    /// encounter time is pet time; presence and the error throttle use the monotonic clock.</summary>
     /// <summary>Pet time now, for tests.</summary>
     internal double PetTime => PetNow(_platform.Clock.Seconds);
 
+    /// <summary>The pets' own time for monotonic <paramref name="now"/>: the time spent hidden is left out, and it
+    /// stands still while hidden. Equal to <paramref name="now"/> until the first cover. Every speech, floor and
+    /// encounter time is pet time; presence and the error throttle use the monotonic clock.</summary>
     private double PetNow(double now) => (_coveredSince ?? now) - _pausedFor;
 
     /// <summary>The pet's window is open, it has not failed and the pets are not hidden: one value for its speech, the
@@ -558,10 +561,11 @@ public sealed class PetCoordinator
         switch (reading.Change)
         {
             case PresenceRules.Change.CameBack:
-                if (_visibility.IsHidden)
+                if (_visibility.IsHidden || _visibility.CoverPending)
                 {
-                    // No pet is shown to choose: the welcome is said when they show, its floor wait in pet time.
-                    _pendingWelcome = (null, PetNow(now) + EncounterSession.FloorWait);
+                    // No pet is shown to choose (or a full-screen app is about to hide them: unlocking into a game):
+                    // the welcome is owed until they show; the welcomer and the floor wait come then, in pet time.
+                    _pendingWelcome = (null, double.PositiveInfinity);
                     Write($"presence: the user is back; welcome when the pets show");
                     break;
                 }
@@ -631,21 +635,25 @@ public sealed class PetCoordinator
             _pendingWelcome = null;
             return;
         }
-        // While hidden no pet time passes: the welcome waits for the pets.
-        if (_visibility.IsHidden)
+        // While hidden no pet time passes: the welcome waits for the pets. An owed welcome also waits while a
+        // full-screen app is about to hide them. A welcome whose pet was chosen before the cover keeps that pet and
+        // the rest of its floor wait (the lead's ruling is about returns during a cover; not re-chosen on show).
+        if (_visibility.IsHidden || (welcome.Pet is null && _visibility.CoverPending))
         {
             return;
         }
         if (welcome.Pet is null)
         {
+            // The pets show: the welcomer is chosen now and the floor wait starts now, in pet time.
             var chosen = Welcomer();
-            _pendingWelcome = chosen is null ? null : (chosen, welcome.Until);
+            var until = petNow + EncounterSession.FloorWait;
+            _pendingWelcome = chosen is null ? null : (chosen, until);
             Write($"presence: welcome by {chosen ?? "no pet"} now that the pets show");
             if (chosen is null)
             {
                 return;
             }
-            welcome = (chosen, welcome.Until);
+            welcome = (chosen, until);
         }
         var entry = _entries.FirstOrDefault(candidate => candidate.Id == welcome.Pet && !candidate.Failed);
         if (entry is null)

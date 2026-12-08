@@ -124,6 +124,37 @@ public sealed class PresenceMonitorTests
     public void TheInputDesktopRule(bool opened, int error, string? name, bool locked) =>
         Assert.Equal(locked, InputDesktop.IsLocked(opened, error, name));
 
+    /// <summary>p3-6 re-review (c): an open that fails with another error than access denied is unexpected; each
+    /// distinct code is reported once.</summary>
+    [Fact]
+    public void AnUnexpectedOpenErrorIsReportedOncePerCode()
+    {
+        var errors = new InputDesktop.UnexpectedErrors();
+        Assert.False(errors.FirstSighting(opened: true, 0));
+        Assert.False(errors.FirstSighting(opened: false, InputDesktop.AccessDenied));
+        Assert.True(errors.FirstSighting(opened: false, 6));
+        Assert.False(errors.FirstSighting(opened: false, 6));
+        Assert.True(errors.FirstSighting(opened: false, 1450));
+        Assert.False(errors.FirstSighting(opened: false, 1450));
+        Assert.False(errors.FirstSighting(opened: false, 6));
+    }
+
+    /// <summary>The monitor reports the lock it read last, for the full-screen visibility (p3-6 re-review R1).
+    /// </summary>
+    [Fact]
+    public void TheMonitorReportsTheLockItReadLast()
+    {
+        var monitor = Make();
+        Assert.False(monitor.IsLocked);
+        _locked = true;
+        Assert.False(monitor.IsLocked);
+        monitor.Sample(1);
+        Assert.True(monitor.IsLocked);
+        _lockThrows = true;
+        monitor.Sample(2);
+        Assert.False(monitor.IsLocked);
+    }
+
     [Fact]
     public void BeforeTheFirstSampleTheHourIsReadAndTheUserIsPresent()
     {

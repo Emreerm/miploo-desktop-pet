@@ -11,13 +11,184 @@ public sealed class VisibilityTests
     private FullScreenCover _cover;
     private long? _window = 1;
     private int _reads;
+    private bool _foregroundUnknown;
+    private UserNotificationState? _notification = UserNotificationState.AcceptsNotifications;
+    private bool _locked;
+    private int _describes;
 
-    private Visibility Make(List<Exception>? errors = null) => new(() =>
+    private Visibility Make(List<Exception>? errors = null, bool describe = false) => new(() =>
     {
         _reads++;
         return new FullScreenReading(_cover, _cover == FullScreenCover.ForegroundCoversMonitor ? _window : null,
-            _cover == FullScreenCover.None ? null : $"detail {_reads}");
-    }, errors is null ? null : errors.Add);
+            _cover == FullScreenCover.None ? null : $"detail {_reads}", _foregroundUnknown, _notification);
+    }, errors is null ? null : errors.Add, () => _locked,
+        describe ? reading => $"described {++_describes}: {reading.Detail}" : null);
+
+    // p3-6 re-review R1: a sample that cannot see (foreground unknown while the session is locked or the shell says
+    // nobody is present) is no information: it keeps the state and both counts.
+
+    /// <summary>Hidden, then the lock: no foreground and "not present" for a minute keep the pets hidden.</summary>
+    [Theory]
+    [InlineData(UserNotificationState.NotPresent, false)]
+    [InlineData(UserNotificationState.AcceptsNotifications, true)]
+    [InlineData(null, true)]
+    public void ALockedSampleKeepsThePetsHidden(UserNotificationState? state, bool locked)
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.NotificationState;
+        visibility.Sample(0);
+        _cover = FullScreenCover.None;
+        _foregroundUnknown = true;
+        _notification = state;
+        _locked = locked;
+        for (var second = 1; second <= 60; second++)
+        {
+            Assert.Null(visibility.Sample(second));
+        }
+        Assert.True(visibility.IsHidden);
+    }
+
+    /// <summary>Shown, then the lock: the pets stay shown (no information is not a cover).</summary>
+    [Fact]
+    public void ALockedSampleKeepsThePetsShown()
+    {
+        var visibility = Make();
+        _foregroundUnknown = true;
+        _notification = UserNotificationState.NotPresent;
+        _locked = true;
+        for (var second = 0; second < 30; second++)
+        {
+            Assert.Null(visibility.Sample(second));
+        }
+        Assert.False(visibility.IsHidden);
+    }
+
+    /// <summary>No information neither advances nor resets the uncovered count: one uncovered sample, the lock, one
+    /// more uncovered sample shows the pets.</summary>
+    [Fact]
+    public void ALockedSampleKeepsTheUncoveredCount()
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.NotificationState;
+        visibility.Sample(0);
+        _cover = FullScreenCover.None;
+        Assert.Null(visibility.Sample(1));
+        _foregroundUnknown = true;
+        _notification = UserNotificationState.NotPresent;
+        Assert.Null(visibility.Sample(2));
+        Assert.Null(visibility.Sample(3));
+        _foregroundUnknown = false;
+        _notification = UserNotificationState.AcceptsNotifications;
+        Assert.Equal(new VisibilityChange(false, FullScreenCover.None), visibility.Sample(4));
+    }
+
+    /// <summary>Nor the same-window count: the game's first sample, the lock, its second sample hides (the lock does
+    /// not end the cover, so the game is still the same cover).</summary>
+    [Fact]
+    public void ALockedSampleKeepsTheSameWindowCount()
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        _window = 5;
+        Assert.Null(visibility.Sample(0));
+        _cover = FullScreenCover.None;
+        _foregroundUnknown = true;
+        _notification = UserNotificationState.NotPresent;
+        Assert.Null(visibility.Sample(1));
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        _foregroundUnknown = false;
+        _notification = UserNotificationState.AcceptsNotifications;
+        Assert.Equal(FullScreenCover.ForegroundCoversMonitor, visibility.Sample(2)?.Reason);
+    }
+
+    /// <summary>A foreground query that fails while the session is not locked and the shell state is normal still
+    /// counts as uncovered, as before.</summary>
+    [Theory]
+    [InlineData(UserNotificationState.AcceptsNotifications)]
+    [InlineData(null)]
+    public void AnUnknownForegroundWhileUnlockedIsUncovered(UserNotificationState? state)
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.NotificationState;
+        visibility.Sample(0);
+        _cover = FullScreenCover.None;
+        _foregroundUnknown = true;
+        _notification = state;
+        Assert.Null(visibility.Sample(1));
+        Assert.NotNull(visibility.Sample(2));
+        Assert.False(visibility.IsHidden);
+    }
+
+    /// <summary>"Not present" with a known foreground is not "cannot see": it counts as uncovered.</summary>
+    [Fact]
+    public void NotPresentWithAKnownForegroundIsUncovered()
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.NotificationState;
+        visibility.Sample(0);
+        _cover = FullScreenCover.None;
+        _notification = UserNotificationState.NotPresent;
+        visibility.Sample(1);
+        Assert.NotNull(visibility.Sample(2));
+    }
+
+    /// <summary>The lock is read only when the foreground is unknown.</summary>
+    [Fact]
+    public void TheLockIsReadOnlyWhenTheForegroundIsUnknown()
+    {
+        var reads = 0;
+        var foregroundUnknown = false;
+        var visibility = new Visibility(
+            () => new FullScreenReading(FullScreenCover.None, ForegroundUnknown: foregroundUnknown),
+            locked: () => { reads++; return false; });
+        visibility.Sample(0);
+        visibility.Sample(1);
+        Assert.Equal(0, reads);
+        foregroundUnknown = true;
+        visibility.Sample(2);
+        Assert.Equal(1, reads);
+    }
+
+    /// <summary>A foreground cover seen once and not yet decided is "pending": the welcome waits on it (a return
+    /// on the tick a full-screen app first shows up, such as unlocking into a game).</summary>
+    [Fact]
+    public void AForegroundCoverSeenOnceIsPending()
+    {
+        var visibility = Make();
+        Assert.False(visibility.CoverPending);
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        visibility.Sample(0);
+        Assert.True(visibility.CoverPending);
+        visibility.Sample(1);
+        Assert.True(visibility.IsHidden);
+        Assert.False(visibility.CoverPending);
+        _cover = FullScreenCover.None;
+        visibility.Sample(2);
+        visibility.Sample(3);
+        Assert.False(visibility.CoverPending);
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        visibility.Sample(4);
+        Assert.True(visibility.CoverPending);
+        _cover = FullScreenCover.None;
+        visibility.Sample(5);
+        Assert.False(visibility.CoverPending);
+    }
+
+    // p3-6 re-review (b): the detail (with the exe name) is asked for only when the pets hide.
+
+    [Fact]
+    public void TheDetailIsDescribedOnlyWhenThePetsHide()
+    {
+        var visibility = Make(describe: true);
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        Assert.Null(visibility.Sample(0));
+        Assert.Equal(new VisibilityChange(true, FullScreenCover.ForegroundCoversMonitor, "described 1: detail 2"), visibility.Sample(1));
+        for (var second = 2; second < 60; second++)
+        {
+            visibility.Sample(second);
+        }
+        Assert.Equal(1, _describes);
+    }
 
     // p3-6 review I3(b): the foreground reason hides after two samples of the same window.
 

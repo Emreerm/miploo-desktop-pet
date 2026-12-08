@@ -33,6 +33,10 @@ public interface IFullScreenWatch
     /// reason reads as <see cref="FullScreenReading.Of"/> its <see cref="Cover"/>. May throw, as <see cref="Cover"/>.
     /// </summary>
     FullScreenReading Read() => FullScreenReading.Of(Cover);
+
+    /// <summary>The log detail of <paramref name="reading"/>, asked for only when the pets hide: the Windows watch
+    /// reads the foreground process's exe name here, not on every covered second (p3-6 re-review b).</summary>
+    string? Describe(FullScreenReading reading) => reading.Detail;
 }
 
 /// <summary>One full-screen sample.</summary>
@@ -41,9 +45,21 @@ public interface IFullScreenWatch
 /// covers (its handle), so the pets hide only once the same window covered twice (p3-6 review I3).</param>
 /// <param name="Detail">What decided, for the log (p3-6 review I4): class, exe name, style bits, rectangles, primary
 /// flag and the shell's state; never a window title.</param>
-public readonly record struct FullScreenReading(FullScreenCover Cover, long? Window = null, string? Detail = null)
+/// <param name="ForegroundUnknown">The foreground window could not be read (none, or a query failed).</param>
+/// <param name="Notification">The shell's state; null when unknown.</param>
+public readonly record struct FullScreenReading(FullScreenCover Cover, long? Window = null, string? Detail = null,
+    bool ForegroundUnknown = false, UserNotificationState? Notification = null)
 {
     public static FullScreenReading Of(FullScreenCover cover) => new(cover);
+
+    /// <summary>The sample cannot see the screen: no cover, the foreground unknown, and the shell says nobody is
+    /// present or the session is locked (p3-6 re-review R1). While locked, Windows reports no foreground window and
+    /// "not present"; that says nothing about a full-screen app still running behind the lock, so it is neither a
+    /// cover nor an uncover.</summary>
+    /// <param name="locked">The session is locked (read only when needed).</param>
+    public bool SeesNothing(bool locked) =>
+        Cover == FullScreenCover.None && ForegroundUnknown
+        && (Notification == UserNotificationState.NotPresent || locked);
 }
 
 /// <summary>Never covered: platforms without a source (the fallback platform, tests).</summary>
@@ -143,7 +159,7 @@ public static class FullScreenRules
         var cover = Cover(snapshot);
         return new FullScreenReading(cover,
             cover == FullScreenCover.ForegroundCoversMonitor ? snapshot.Foreground!.Handle : null,
-            Describe(snapshot));
+            Describe(snapshot), snapshot.Foreground is null, snapshot.Notification);
     }
 
     /// <summary>The snapshot as the log writes it: class, exe name, style bits, window and monitor rectangles, primary

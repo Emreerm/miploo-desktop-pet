@@ -20,4 +20,15 @@ public static class InputDesktop
         opened
             ? name is not null && !string.Equals(name, UserDesktop, StringComparison.OrdinalIgnoreCase)
             : openError == AccessDenied;
+
+    /// <summary>Open errors other than access denied, so each distinct code is logged once (p3-6 re-review c): such
+    /// an error reads as not locked, and the log says so instead of the lock silently going unseen.</summary>
+    public sealed class UnexpectedErrors
+    {
+        private readonly HashSet<int> _seen = [];
+
+        /// <summary>True the first time this unexpected error code is seen.</summary>
+        public bool FirstSighting(bool opened, int openError) =>
+            !opened && openError != AccessDenied && _seen.Add(openError);
+    }
 }
