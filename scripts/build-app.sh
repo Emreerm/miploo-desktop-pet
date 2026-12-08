@@ -148,7 +148,9 @@ fi
 plutil -lint "$CONTENTS/Info.plist" >/dev/null || die "generated Info.plist is invalid"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 if [[ -n "$PROFILE" ]]; then
-    cp "$PROFILE" "$CONTENTS/embedded.provisionprofile"
+    # Not cp: a downloaded profile carries com.apple.quarantine, and cp would copy that attribute into the
+    # bundle, where App Store Connect rejects it (error 91109).
+    cat "$PROFILE" > "$CONTENTS/embedded.provisionprofile"
 fi
 
 echo "==> Copying app resources (speech bubble, font and its license, sample pet, privacy manifest)"

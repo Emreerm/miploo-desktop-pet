@@ -89,6 +89,10 @@ for key in com.apple.security.app-sandbox com.apple.security.files.user-selected
     grep -qF "<key>$key</key>" <<<"$SIGNED_ENTITLEMENTS" || die "$APP is signed without the $key entitlement"
 done
 
+if xattr -r "$APP" 2>/dev/null | grep -q "com.apple.quarantine"; then
+    die "$APP contains files with the com.apple.quarantine attribute; App Store Connect rejects them"
+fi
+
 echo "==> Packaging $PKG"
 rm -f "$PKG"
 productbuild --component "$APP" /Applications --sign "$INSTALLER_IDENTITY" "$PKG"
