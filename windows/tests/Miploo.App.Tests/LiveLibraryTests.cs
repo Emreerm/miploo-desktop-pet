@@ -88,7 +88,7 @@ public sealed class LiveLibraryTests : IDisposable
         _coordinator = new PetCoordinator(Library, _platform, PetSize.Medium, _ticks, _windows, _screens, _log,
             () => new SplitMix64(seeds++), speech, new EncounterWiring(new SplitMix64(303), meet),
             new PresenceWiring(_wall));
-        _coordinator.Follow(_settings, _ui, _ => { });
+        _coordinator.Follow(_settings, _ui);
         _coordinator.Start(_coordinator.LoadShown());
         _coordinator.FollowLibrary(_ui, _background.Enqueue);
         return _coordinator;

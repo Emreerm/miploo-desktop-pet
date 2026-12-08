@@ -156,7 +156,7 @@ internal sealed class PetRuntime
             {
                 // Before Start: the stored size, language and Hide Pets are in force when the pets appear (launch
                 // options win: the store answers with them). From now on every change applies at once.
-                _coordinator.Follow(settings, new DispatcherUiThread(), L10n.SetLanguage);
+                _coordinator.Follow(settings, new DispatcherUiThread());
             }
             catch (Exception error)
             {

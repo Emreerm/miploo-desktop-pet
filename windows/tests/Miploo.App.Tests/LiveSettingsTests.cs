@@ -29,7 +29,7 @@ public sealed class LiveSettingsTests : IDisposable
     private readonly TempDirectory _logRoot = new("miploo-live-settings-log");
     private readonly AppLog _log = new();
     private readonly FakeWallClock _wall = new(new DateTime(2026, 12, 8, 15, 0, 0));
-    /// <summary>Every language the coordinator handed to <c>L10n</c> (the app's setter), in order.</summary>
+    /// <summary>Every language the store handed to <c>L10n</c> (the app's setter), in order.</summary>
     private readonly List<AppLanguage> _languages = [];
     /// <summary>Every line shown: pet id, session, the time it was first seen.</summary>
     private readonly List<(string Pet, SpeechSession Session, double At)> _said = [];
@@ -64,7 +64,7 @@ public sealed class LiveSettingsTests : IDisposable
 
     private double Now => _platform.Clock.Seconds;
 
-    /// <summary>The language code the pets' lines use: what <c>L10n</c> would answer after the coordinator's last
+    /// <summary>The language code the pets' lines use: what <c>L10n</c> would answer after the store's last
     /// setter call (English until one).</summary>
     private string LanguageCode
     {
@@ -90,17 +90,7 @@ public sealed class LiveSettingsTests : IDisposable
     /// <summary>The language source throws.</summary>
     private bool _languageSourceThrows;
 
-    /// <summary>The coordinator's <c>L10n</c> setter throws.</summary>
-    private bool _languageSetterThrows;
-
-    private void SetLanguage(AppLanguage language)
-    {
-        if (_languageSetterThrows)
-        {
-            throw new InvalidOperationException("L10n broke");
-        }
-        _languages.Add(language);
-    }
+    private void SetLanguage(AppLanguage language) => _languages.Add(language);
 
     private string Log => CoordinatorProbe.Log(_logRoot.Path);
 
@@ -134,7 +124,7 @@ public sealed class LiveSettingsTests : IDisposable
         {
             File.WriteAllText(SettingsPath, file);
         }
-        _settings = new SettingsStore(SettingsPath, options ?? new LaunchOptions(), line => _log.Write(line));
+        _settings = new SettingsStore(SettingsPath, options ?? new LaunchOptions(), line => _log.Write(line), SetLanguage);
         var seeds = 11UL;
         var speech = new SpeechWiring(_bubbleWindows, _bubbles, () => Settings.SpeechBubbles, () => LanguageCode,
             demoSpeech);
@@ -144,7 +134,7 @@ public sealed class LiveSettingsTests : IDisposable
             new PresenceWiring(_wall));
         if (follow)
         {
-            _coordinator.Follow(_settings, _ui, SetLanguage);
+            _coordinator.Follow(_settings, _ui);
         }
         _coordinator.Start(_coordinator.LoadShown());
         return _coordinator;
@@ -695,7 +685,6 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.Equal(AppLanguage.Turkish, _languages[^1]);
         Assert.Equal(showing, Coordinator.Speeches[0].Session);
         Assert.Contains(_bubbleWindows.Created, window => window.Visible);
-        Assert.Contains("settings: language tr", Log);
 
         TickUntil(() => Coordinator.Speeches[0].Session is null && FloorIsFree(), limit: 20, what: "The line never ended.");
         var pet = Coordinator.Controllers[0];
@@ -856,23 +845,6 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.Equal(1, LogCount("language: could not be read (InvalidOperationException"));
         Assert.Equal(PetSize.Large, Coordinator.Size);
         Assert.True(Coordinator.PetsHidden);
-    }
-
-    /// <summary>Task 2 review M2: a language that could not be handed to <c>L10n</c> is tried again at the next change.
-    /// </summary>
-    [Fact]
-    public void ALanguageThatCouldNotBeAppliedIsTriedAgainAtTheNextChange()
-    {
-        Start(1);
-        _languageSetterThrows = true;
-        Settings.Language = AppLanguage.Turkish;
-        Assert.Equal(new[] { AppLanguage.System }, _languages);
-        Assert.Equal(1, LogCount("settings: the language could not be applied"));
-
-        _languageSetterThrows = false;
-        Settings.PetSize = PetSize.Large;
-
-        Assert.Equal(new[] { AppLanguage.System, AppLanguage.Turkish }, _languages);
     }
 
     [Fact]

@@ -48,7 +48,8 @@ namespace Miploo.App.Shell;
 /// cover's path above (it is its own reason: the pets show only when neither applies); a welcome owed or waiting is
 /// dropped, and a return while the user has them hidden owes none (on the Mac the hidden pets are stopped, so no pet
 /// is there to welcome). Speech Bubbles off ends every line and frees the floor; on again speaks at the next natural
-/// line. A language change goes to <c>L10n</c>, so the next line chosen (and the menu) is in it; a line showing stays.
+/// line. A language change (handed to <c>L10n</c> by the store before it notifies) is read again at once, so the next
+/// line chosen is in it; a line showing stays.
 /// The stored values apply when <see cref="Follow"/> is called, before the pets start; launch options win (the store
 /// answers with them).</para>
 /// <para>Not thread-safe except <see cref="LoadShown"/> and the <see cref="SettingsStore.Changed"/> handler (which

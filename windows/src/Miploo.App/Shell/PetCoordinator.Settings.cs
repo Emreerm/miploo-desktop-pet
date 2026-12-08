@@ -10,19 +10,15 @@ public sealed partial class PetCoordinator
     /// <summary>The settings followed (<see cref="Follow"/>); null before.</summary>
     private SettingsStore? _settings;
     private IUiThread? _ui;
-    private Action<AppLanguage> _setLanguage = L10n.SetLanguage;
-    /// <summary>The language last handed to <c>L10n</c>; null before the first.</summary>
-    private AppLanguage? _appliedLanguage;
 
     /// <summary>Follows <paramref name="settings"/> from now on (Swift: the coordinator's and every controller's
     /// <c>Settings.changedNotification</c> observers, PetCoordinator.swift:293-300, PetController.swift:278-296) and
     /// applies its values now: call it once, on the UI thread, before <see cref="Start"/> so the stored size, language
     /// and Hide Pets are in force when the pets appear (Settings.swift:107-110 <c>applyLanguage</c> at launch).
     /// <see cref="SettingsStore.Changed"/> raised on the UI thread applies in the handler; raised on any other thread it
-    /// is posted to <paramref name="ui"/> (marshalled, never acted on off the UI thread).</summary>
-    /// <param name="setLanguage">Hands the language to <c>L10n</c> (<see cref="L10n.SetLanguage"/>; tests record it).
-    /// </param>
-    public void Follow(SettingsStore settings, IUiThread ui, Action<AppLanguage>? setLanguage = null)
+    /// is posted to <paramref name="ui"/> (marshalled, never acted on off the UI thread). The store itself hands the
+    /// language to <c>L10n</c>, at open and before each <see cref="SettingsStore.Changed"/> (p4-3 review I1).</summary>
+    public void Follow(SettingsStore settings, IUiThread ui)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(ui);
@@ -32,7 +28,6 @@ public sealed partial class PetCoordinator
         }
         _settings = settings;
         _ui = ui;
-        _setLanguage = setLanguage ?? L10n.SetLanguage;
         settings.Changed += OnSettingsChanged;
         ApplySettings();
     }
@@ -77,9 +72,8 @@ public sealed partial class PetCoordinator
     private void ApplySettings(SettingsStore settings)
     {
         var now = _platform.Clock.Seconds;
-        // First, so a line chosen below is already in it (Settings.swift:82 sets L10n before posting).
-        ApplyLanguage(settings.Language);
-        // Read again now, so a menu choice (or a bubbles change, which may start a line) uses it at once. A source that
+        // L10n already has a new language (the store applies it before Changed, Settings.swift:82). Read again now,
+        // so a menu choice (or a bubbles change, which may start a line) uses it at once. A source that
         // throws is read again at the next use.
         try
         {
@@ -102,25 +96,6 @@ public sealed partial class PetCoordinator
             {
                 StepSpeech(entry, petNow);
             }
-        }
-    }
-
-    private void ApplyLanguage(AppLanguage language)
-    {
-        if (_appliedLanguage == language)
-        {
-            return;
-        }
-        try
-        {
-            _setLanguage(language);
-            // Task 2 review M2: recorded only once applied, so a later change tries again after a failure.
-            _appliedLanguage = language;
-            Write($"settings: language {language.RawValue}");
-        }
-        catch (Exception error)
-        {
-            Write($"settings: the language could not be applied ({error.GetType().Name}: {error.Message})");
         }
     }
 
