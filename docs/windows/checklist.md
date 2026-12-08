@@ -1,7 +1,8 @@
 # Miploo Windows: ilk deneme listesi
 
 Bu liste deneme sürümleri içindir. Bu sürümde örnek pet Boncuk vardır: yürür, sevilir, kaldırılıp bırakılır,
-balonla konuşur ve başka bir petle karşılaşınca selamlaşır. Pati simgesinin tam menüsü, ayarlar, kendi petini
+balonla konuşur, başka bir petle karşılaşınca selamlaşır, sen uzaklaşınca uyur, dönünce karşılar ve tam ekran
+uygulamalarda gizlenir. Pati simgesinin tam menüsü, ayarlar, kendi petini
 içe aktarma ve tur henüz yoktur.
 
 ## İndirme ve çalıştırma
@@ -96,9 +97,46 @@ silebilirsin.
 | 30 | Sonra | Ayrılıp yürümeye devam ederler | Yerlerinde donup kalırlar |
 | 31 | Selamlaşırken birini sürükle | Selamlaşma biter, diğeri yürümeye devam eder | Diğeri donup kalır, balon asılı kalır |
 
+## Uzakta ve geri geldin
+
+5 dakika klavye ve fareye dokunmazsan petler uyur; dönünce imlece en yakın pet seni karşılar. Beklemeden
+görmek için (4. saniyede uzakta, 15. saniyede geri gelmiş sayar):
+
+```
+Miploo.exe --demo-away 4 --demo-back 15
+```
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 32 | 5 dakika dokunma | Petler uykuya geçer | Yürümeye ve konuşmaya devam ederler |
+| 33 | Fareyi oynat | Uyanırlar, tek bir pet "hoş geldin" der | Hiç selam yok, ya da birden fazla pet aynı anda konuşur |
+| 34 | Bilgisayarı kilitle (Win+L), bir dakika bekle, aç | Selam masaüstü göründükten sonra gelir | Selam yok, ya da kilit ekranındayken söylenmiş (dönünce balon yok) |
+| 35 | Yönetici izni penceresi (UAC) açıp kapat | Petler etkilenmez | Petler uyur ve seni karşılar |
+| 36 | Bilgisayarı uyut, uyandır | Tek selam, petler yerinde | Petler sıçrar, art arda konuşurlar |
+
+## Tam ekran uygulamalar
+
+Öndeki uygulama ana ekranı tamamen kaplıyorsa petler ve balonlar gizlenir, kapanınca bir iki saniye içinde
+aynı yerde geri gelir.
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 37 | Tarayıcıda bir videoyu tam ekran yap | Petler bir iki saniye içinde gizlenir | Videonun üstünde kalırlar |
+| 38 | Tam ekrandan çık | Aynı yerde, aynı hâlde geri gelirler | Gelmezler, yer değiştirmiş ya da art arda konuşur hâlde gelirler |
+| 39 | Tarayıcıda F11, bir oyun, bir sunum (varsa) | 37 ve 38 ile aynı | Üstte kalırlar ya da geri gelmezler |
+| 40 | Pencereyi ekranı kaplayacak şekilde büyüt (tam ekran değil) | Petler görünür kalır | Petler kaybolur |
+| 41 | Alt+Tab, Başlat menüsü, Win+Tab, Win+Shift+S | Petler görünür kalır | Bir an kaybolup geri gelirler |
+| 42 | Görev çubuğunu otomatik gizle, sonra 40 ve 41'i yinele | Petler görünür kalır | Petler kaybolur |
+| 43 | İkinci ekranda tam ekran video (varsa) | Ana ekrandaki petler görünür kalır | Petler kaybolur |
+| 44 | Gündelik kullanım | Petler hiç nedensiz kaybolmaz | Belirli bir programı açınca kaybolurlar |
+
+44. madde en önemlisi. Petler nedensiz kaybolursa hangi program öndeyken olduğunu yaz ve `miploo.log`
+dosyasını gönder; kayıtta "full screen: pets hidden" satırı nedeni gösterir (program dosya adı ve pencere
+türü yazılır, pencere başlığı yazılmaz).
+
 ## Bilinen eksikler
 
-- Pet tam ekran uygulamaların (video, oyun, sunum) üstünde kalır. Sonraki sürümde düzeltilecek.
+- Kenarlıksız tam ekran uygulamalarda petler yaklaşık bir saniye geç gizlenir.
 - Windows 11 yeni simgeleri çoğu zaman ok (^) işaretinin arkasına koyar.
 - Pet klasöründeki değişiklikler uygulama yeniden başlatılınca görülür.
 
