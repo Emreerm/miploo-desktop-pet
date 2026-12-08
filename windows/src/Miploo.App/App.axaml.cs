@@ -36,6 +36,11 @@ public sealed class App : Application
         {
             context.Log.Write("graphics: " + graphics);
         }
+        if (_context is { } running && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime lifetime)
+        {
+            // The library is opened only here, after Program claimed the data root.
+            Views.PetRuntime.Start(running, lifetime);
+        }
         base.OnFrameworkInitializationCompleted();
     }
 

@@ -94,6 +94,25 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(User32)]
     public static partial short GetAsyncKeyState(int virtualKey);
 
+    private const string Dwmapi = "dwmapi.dll";
+
+    /// <summary>DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11 build 22000 and later).</summary>
+    public const uint DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+
+    /// <summary>DWMWCP_DONOTROUND: never round the window's corners.</summary>
+    public const int DWMWCP_DONOTROUND = 1;
+
+    /// <summary>Returns an HRESULT; Windows 10 answers E_INVALIDARG for attributes it does not know.</summary>
+    [LibraryImport(Dwmapi)]
+    public static partial int DwmSetWindowAttribute(nint hwnd, uint attribute, void* value, uint size);
+
+    /// <summary>Asks DWM not to round the window's corners; false when the system refused (Windows 10, DWM off).</summary>
+    public static bool SetSquareCorners(nint hwnd)
+    {
+        var preference = DWMWCP_DONOTROUND;
+        return DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &preference, sizeof(int)) >= 0;
+    }
+
     [LibraryImport(Kernel32, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetUserPreferredUILanguages(uint flags, out uint languageCount, char* buffer, ref uint bufferLength);

@@ -1,0 +1,165 @@
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Miploo.App.Shell;
+using Miploo.Core;
+
+namespace Miploo.App.Views;
+
+/// <summary>The running app's pets (Swift <c>AppDelegate.applicationDidFinishLaunching</c> → <c>PetCoordinator.start</c>):
+/// opens the library at the data root, installs the sample pet into an empty library and loads the shown pets off the
+/// UI thread, then starts the coordinator on the UI thread. Created after the single-instance claim.</summary>
+internal sealed class PetRuntime
+{
+    /// <summary>How long a library call waits for another holder of its lock (the core's default).</summary>
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>The Mac app's default Pet Size (<c>petSize</c> = <c>medium</c>); <c>--size</c> overrides it.</summary>
+    private const PetSize DefaultSize = PetSize.Medium;
+
+    private static readonly TimeSpan DumpDelay = TimeSpan.FromSeconds(2);
+
+    private readonly LaunchContext _context;
+    private readonly IClassicDesktopStyleApplicationLifetime _desktop;
+    private readonly PetLibrary _library;
+    private readonly AvaloniaScreens _screens;
+    private readonly PetCoordinator _coordinator;
+    private bool _stopped;
+
+    private PetRuntime(LaunchContext context, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        _context = context;
+        _desktop = desktop;
+        _library = new PetLibrary(context.DataRoot, new NoRecycleBin(), new NoChangeSignal(), LockTimeout);
+        _screens = new AvaloniaScreens();
+        _coordinator = new PetCoordinator(_library, context.Platform, context.Options.Size ?? DefaultSize,
+            new DispatcherTickSource(), new PetWindowFactory(context.Platform), _screens, context.Log);
+    }
+
+    /// <summary>Starts loading; the pets appear once loaded. Call on the UI thread.</summary>
+    public static PetRuntime Start(LaunchContext context, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(desktop);
+        var runtime = new PetRuntime(context, desktop);
+        desktop.Exit += (_, _) => runtime.Stop();
+        _ = Task.Run(runtime.LoadInBackground);
+        return runtime;
+    }
+
+    public void Stop()
+    {
+        if (_stopped)
+        {
+            return;
+        }
+        _stopped = true;
+        _coordinator.Stop();
+        _screens.Dispose();
+    }
+
+    /// <summary>Off the UI thread: the sample pet, then every shown pet. Never throws.</summary>
+    private void LoadInBackground()
+    {
+        IReadOnlyList<LoadedPet> pets = [];
+        try
+        {
+            InstallSamplePet();
+            pets = _coordinator.LoadShown();
+        }
+        catch (Exception error)
+        {
+            Write($"library: could not be read ({error.GetType().Name}: {error.Message}); no pet is shown");
+        }
+        Dispatcher.UIThread.Post(() => ShowPets(pets));
+    }
+
+    private void InstallSamplePet()
+    {
+        try
+        {
+            var installed = SamplePet.InstallIfLibraryEmpty(_library);
+            if (installed)
+            {
+                Write($"sample pet: installed {SamplePet.Name}");
+            }
+            else
+            {
+                Write($"sample pet: the library has pets, not installed");
+            }
+        }
+        catch (Exception error)
+        {
+            Write($"sample pet: install failed ({error.GetType().Name}: {error.Message})");
+        }
+    }
+
+    private void ShowPets(IReadOnlyList<LoadedPet> pets)
+    {
+        if (_stopped)
+        {
+            return;
+        }
+        try
+        {
+            _coordinator.Start(pets);
+        }
+        catch (Exception error)
+        {
+            Write($"pets: could not start ({error.GetType().Name}: {error.Message})");
+        }
+        if (_context.Options.DumpFrame is { } path)
+        {
+            DispatcherTimer.RunOnce(() => DumpFrame(path), DumpDelay);
+        }
+    }
+
+    /// <summary><c>--dump-frame</c>: the first pet's current frame, drawn by a <see cref="PetView"/> at the pet
+    /// window's pixel size and scale, written as PNG; then the app quits.</summary>
+    private void DumpFrame(string path)
+    {
+        try
+        {
+            if (_coordinator.Controllers.FirstOrDefault() is not { } controller)
+            {
+                Write($"dump-frame: no pet is shown");
+                return;
+            }
+            var frame = controller.Frame;
+            var pixels = controller.Window.PixelSize;
+            var scale = controller.Space.Scale;
+            using var bitmaps = new PetBitmaps(controller.Pet);
+            using var target = PetView.RenderOffscreen(
+                bitmaps.Get(frame.Action, frame.FrameIndex, frame.FacingLeft, pixels), pixels, scale);
+            target.Save(path, PngBitmapEncoderOptions.Default);
+            var drawn = controller.Pet.Actions[frame.Action];
+            Write($"dump-frame: {frame.Action.RawValue} frame {frame.FrameIndex} facing {(frame.FacingLeft ? "left" : "right")}; canvas {drawn.PixelWidth}x{drawn.PixelHeight} px drawn at {pixels.Width}x{pixels.Height} px, scale {scale}; feet inset {controller.Window.FeetInsetPixels} px; window at {frame.WindowPosition.X},{frame.WindowPosition.Y}");
+        }
+        catch (Exception error)
+        {
+            Write($"dump-frame: failed ({error.GetType().Name}: {error.Message})");
+        }
+        finally
+        {
+            _desktop.Shutdown();
+        }
+    }
+
+    private void Write(FormattableString message) => _context.Log.Write(FormattableString.Invariant(message));
+
+    /// <summary>Nothing removes pets yet (the import window comes later).</summary>
+    private sealed class NoRecycleBin : IRecycleBin
+    {
+        public void MoveToRecycleBin(string folderPath) =>
+            throw new InvalidOperationException("Removing pets is not available in this version.");
+    }
+
+    /// <summary>Nothing watches the library yet: changes are seen at the next launch.</summary>
+    private sealed class NoChangeSignal : IChangeSignal
+    {
+        public void Post()
+        {
+        }
+    }
+}

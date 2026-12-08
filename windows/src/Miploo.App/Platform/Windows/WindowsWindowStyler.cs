@@ -78,6 +78,10 @@ internal sealed class WindowsWindowStyler : IWindowStyler
                 NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWNOACTIVATE);
             }
         }
+        // Windows 11 rounds the corners of some top-level windows; a pet's pixels can reach its window's corners.
+        // Set on every call (before Show and again once open), in case the first one came too early. Refused on
+        // Windows 10, which never rounds them: the result is not needed.
+        _ = NativeMethods.SetSquareCorners(hwnd);
         // Topmost, and make Windows apply the changed extended styles, without moving or activating.
         NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_FRAMECHANGED);

@@ -9,7 +9,8 @@ with no UI dependency; its tests are ports of `Tests/ScreenPetCoreTests`.
 - `src/Miploo.App` - the Avalonia desktop app (assembly `Miploo`, no main window, a tray icon). Win32 calls live
   only in `Platform/Windows`; `Platform/FallbackPlatform` lets the app start on macOS for development.
 - `tests/Miploo.Core.Tests` - xUnit tests; `SplitMix64` is the seeded test generator.
-- `tests/Miploo.App.Tests` - app tests that need no window (launch options, data root, single instance).
+- `tests/Miploo.App.Tests` - app tests: shell logic without a window, plus bitmap and drawing read-back tests on
+  Avalonia's headless platform with real Skia drawing (`HeadlessApp.cs`).
 
 ## Requirements
 
@@ -41,15 +42,23 @@ cd windows
 dotnet publish src/Miploo.App -c Release -r win-x64 --self-contained -o publish/win-x64
 ```
 
-Options: `--root <dir>` (data folder), `--language system|tr|en`, `--size small|medium|large`,
-`--demo-drop <pt>`, `--demo-hover <s>` (size and demo options take effect once pets are shown), and
-`--window-mode auto|layered|region|plain` (how pet windows let clicks through on Windows; `auto` is the default,
-see `Platform/Windows/WindowsWindowStyler.cs`). The data folder is `%LOCALAPPDATA%\Miploo` on Windows. On macOS
+Options: `--root <dir>` (data folder), `--language system|tr|en`, `--size small|medium|large` (pet size, default
+medium), `--window-mode auto|layered|region|plain` (how pet windows let clicks through on Windows; `auto` is the
+default, see `Platform/Windows/WindowsWindowStyler.cs`), and `--dump-frame <png>` (development: about two seconds
+after the first pet shows, write its current frame, drawn at its window's pixel size, to the file and quit).
+`--demo-drop <pt>` and `--demo-hover <s>` are parsed but not wired yet.
+
+What runs: at start an empty library gets the sample pet Boncuk (cut from the Mac app's `sample-pet.webp`, embedded
+in `Miploo.dll`); then every pet not hidden in `pets.json` (at most five, library order) walks along the bottom of the
+primary screen's work area, can be petted by hovering, lifted and dropped with the left button. Pets are read once at
+start: there is no library watcher yet, so restart the app to see pets added, removed or hidden by other means. The data folder is `%LOCALAPPDATA%\Miploo` on Windows. On macOS
 the app is a development aid only: always pass `--root` with a temporary folder, for example
 `dotnet src/Miploo.App/bin/Debug/net11.0/Miploo.dll --root "$(mktemp -d)"` from `windows/`.
 
 `miploo.log` in the data folder records start-up facts (versions, rendering and composition, the pet window's
-final styles) for checking a PC run; it is capped at 256 KB plus one older `miploo.1.log`.
+final styles, the primary work area and scale, one line per started pet with its frame counts and skipped actions,
+the sample pet install, and any pet hidden after an error) for checking a PC run; it is capped at 256 KB plus one
+older `miploo.1.log`.
 
 One copy runs per data folder. On Windows it holds a named mutex (`Local\Miploo-<digest of the folder>`) and an
 exclusively opened `.instance.lock` in the folder; the lock file also catches other spellings of the folder

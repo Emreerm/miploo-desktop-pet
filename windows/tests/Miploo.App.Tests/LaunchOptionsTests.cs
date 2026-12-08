@@ -17,6 +17,15 @@ public sealed class LaunchOptionsTests
         Assert.Null(options.DemoHover);
         Assert.Null(options.Size);
         Assert.Null(options.WindowMode);
+        Assert.Null(options.DumpFrame);
+    }
+
+    [Fact]
+    public void ReadsTheDumpFramePath()
+    {
+        Assert.Equal("/tmp/frame.png", LaunchOptions.Parse(["--dump-frame", "/tmp/frame.png"]).DumpFrame);
+        Assert.Null(LaunchOptions.Parse(["--dump-frame", "--root", "/a"]).DumpFrame);
+        Assert.Null(LaunchOptions.Parse(["--dump-frame"]).DumpFrame);
     }
 
     [Fact]

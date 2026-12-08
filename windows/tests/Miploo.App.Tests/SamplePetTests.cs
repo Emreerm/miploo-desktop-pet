@@ -1,0 +1,88 @@
+using Miploo.App.Shell;
+using Miploo.Core;
+
+namespace Miploo.App.Tests;
+
+public sealed class SamplePetTests
+{
+    [Fact]
+    public void TheSheetIsEmbeddedInTheApp()
+    {
+        using var sheet = SamplePet.OpenSheet();
+        Assert.NotNull(sheet);
+        var header = new byte[12];
+        sheet!.ReadExactly(header);
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(header, 0, 4));
+        Assert.Equal("WEBP", System.Text.Encoding.ASCII.GetString(header, 8, 4));
+    }
+
+    [Fact]
+    public void BoncukIsInstalledIntoAnEmptyLibraryWithAllEightActions()
+    {
+        using var library = new TestLibrary("miploo-sample");
+
+        Assert.True(SamplePet.InstallIfLibraryEmpty(library.Library));
+
+        var record = Assert.Single(library.Library.Pets());
+        Assert.Equal("Boncuk", record.Name);
+        Assert.False(record.Hidden);
+        var manifest = library.Library.Store(record.Id).LoadManifest();
+        Assert.Equal(PetAction.GridOrder.Select(action => action.RawValue).Order(), manifest.Actions.Keys.Order());
+        var pet = PetLoader.Load(library.Library.Store(record.Id));
+        Assert.NotNull(pet);
+        Assert.Empty(pet!.Skipped);
+        Assert.Equal(8, pet.Actions.Count);
+        Assert.All(pet.Actions.Values, action => Assert.NotEmpty(action.Frames));
+    }
+
+    [Fact]
+    public void ItIsNotInstalledTwice()
+    {
+        using var library = new TestLibrary("miploo-sample-twice");
+        Assert.True(SamplePet.InstallIfLibraryEmpty(library.Library));
+        var before = library.Library.Pets();
+
+        Assert.False(SamplePet.InstallIfLibraryEmpty(library.Library));
+
+        Assert.Equal(before, library.Library.Pets());
+    }
+
+    [Fact]
+    public void ALibraryWithAPetNeverGainsTheSample()
+    {
+        using var library = new TestLibrary("miploo-sample-taken");
+        library.Library.AddPet("Ada");
+        var opened = false;
+
+        Assert.False(SamplePet.InstallIfLibraryEmpty(library.Library, () =>
+        {
+            opened = true;
+            return SamplePet.OpenSheet();
+        }));
+
+        Assert.False(opened);
+        Assert.Equal(["Ada"], library.Library.Pets().Select(record => record.Name));
+    }
+
+    [Fact]
+    public void AMissingSheetAddsNothing()
+    {
+        using var library = new TestLibrary("miploo-sample-missing");
+        Assert.Throws<InvalidDataException>(() => SamplePet.InstallIfLibraryEmpty(library.Library, () => null));
+        Assert.Empty(library.Library.Pets());
+    }
+
+    [Fact]
+    public void ASheetWithoutAUsableWalkAddsNothing()
+    {
+        using var library = new TestLibrary("miploo-sample-bad");
+        // Eight bands whose first (walk) row has too few frames would be refused; an image that is not a sheet at all
+        // is refused before anything is written.
+        var png = new RgbaImage(64, 64, fill: (255, 255, 255, 255)).PngData();
+        Assert.ThrowsAny<Exception>(() => SamplePet.InstallIfLibraryEmpty(library.Library, () => new MemoryStream(png)));
+        Assert.Empty(library.Library.Pets());
+        Assert.Empty(Directory.Exists(Path.Combine(library.Library.Root, "pets"))
+            ? Directory.GetDirectories(Path.Combine(library.Library.Root, "pets"))
+            : []);
+    }
+}

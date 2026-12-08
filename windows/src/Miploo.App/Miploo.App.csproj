@@ -23,6 +23,14 @@
     <InternalsVisibleTo Include="Miploo.App.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The sample pet's grid sheet, linked from the Mac app's resources (one source file for both editions) and
+         embedded in Miploo.dll under a fixed name (Shell/SamplePet.cs). -->
+    <EmbeddedResource Include="../../../Sources/ScreenPet/Resources/sample-pet.webp"
+                      Link="Resources/sample-pet.webp"
+                      LogicalName="Miploo.SamplePet.webp" />
+  </ItemGroup>
+
   <!-- SkiaSharp and HarfBuzzSharp ship symbol files for their native libraries (about 120 MB on win-x64).
        They are not needed to run and would more than double the download; the managed .pdb files stay. -->
   <Target Name="DropNativeSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">

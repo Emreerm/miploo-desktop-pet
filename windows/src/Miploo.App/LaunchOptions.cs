@@ -16,13 +16,16 @@ namespace Miploo.App;
 /// <param name="Size"><c>--size small|medium|large</c>: overrides the stored pet size for this run.</param>
 /// <param name="WindowMode"><c>--window-mode auto|layered|region|plain</c>: how pet windows are made transparent to
 /// clicks on Windows (see <see cref="Platform.WindowMode"/>), so a PC can try another way without a new build.</param>
+/// <param name="DumpFrame"><c>--dump-frame &lt;png&gt;</c> (development): about two seconds after the first pet shows,
+/// write its current frame, drawn by the pet view at its window's pixel size, to this PNG file and quit.</param>
 public sealed record LaunchOptions(
     string? Root = null,
     AppLanguage? Language = null,
     double? DemoDrop = null,
     double? DemoHover = null,
     PetSize? Size = null,
-    WindowMode? WindowMode = null)
+    WindowMode? WindowMode = null,
+    string? DumpFrame = null)
 {
     private const string OptionPrefix = "--";
 
@@ -41,6 +44,7 @@ public sealed record LaunchOptions(
                 "--demo-hover" => options with { DemoHover = Number(value) },
                 "--size" => options with { Size = PetSize.TryParse(value, out var size) ? size : null },
                 "--window-mode" => options with { WindowMode = WindowModes.TryParse(value, out var mode) ? mode : null },
+                "--dump-frame" => options with { DumpFrame = string.IsNullOrEmpty(value) ? null : value },
                 _ => options,
             };
         }

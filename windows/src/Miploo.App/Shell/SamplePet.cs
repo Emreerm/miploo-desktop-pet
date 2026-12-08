@@ -1,0 +1,91 @@
+using Miploo.Core;
+
+namespace Miploo.App.Shell;
+
+/// <summary>The pet that ships with the app ("Boncuk"), installed into an empty library (Swift <c>SamplePet</c>).</summary>
+/// <remarks>The sheet is the Mac app's <c>sample-pet.webp</c>, embedded in the app assembly. It is imported the way a
+/// user's grid sheet is: <see cref="GridSheetProcessor"/> cuts it into the eight grid rows and
+/// <see cref="GridImporter"/> prepares and saves them, with nothing excluded. The pet is added with
+/// <see cref="PetLibrary.AddPetIfEmpty"/>, which checks for an empty library and lists the pet in one locked index
+/// update, only after its files are complete; so a library with a pet never gains the sample, and an interrupted
+/// install leaves either no Boncuk or a complete one. Slow (decoding and cutting a large sheet): call it off the UI
+/// thread.
+/// <para>Difference from the Mac: there the first-run tour installs it once and a setting
+/// (<c>samplePetInstalled</c>) keeps it from coming back; this edition has no settings file yet, so it is installed
+/// whenever the library is empty at launch.</para></remarks>
+public static class SamplePet
+{
+    public const string Name = "Boncuk";
+
+    /// <summary>The manifest resource name of the embedded sheet (see the app's project file).</summary>
+    public const string ResourceName = "Miploo.SamplePet.webp";
+
+    private static readonly IReadOnlyDictionary<PetAction, IReadOnlyCollection<int>> NothingExcluded =
+        new Dictionary<PetAction, IReadOnlyCollection<int>>();
+
+    /// <summary>Adds Boncuk when <paramref name="library"/> has no pet. Returns false, writing nothing, when it already
+    /// has one (also when one was added by someone else meanwhile).</summary>
+    /// <exception cref="InvalidDataException">The embedded sheet is missing, or its walk row could not be saved
+    /// (nothing is added).</exception>
+    /// <exception cref="Exception">Whatever the library, the decoder or the grid pipeline throws (nothing is
+    /// added).</exception>
+    public static bool InstallIfLibraryEmpty(PetLibrary library) => InstallIfLibraryEmpty(library, OpenSheet);
+
+    internal static bool InstallIfLibraryEmpty(PetLibrary library, Func<Stream?> openSheet)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(openSheet);
+        // Cheap check first, so a library with pets never pays for cutting the sheet at every launch.
+        if (library.Pets().Count > 0)
+        {
+            return false;
+        }
+        // The slow cut happens before the lock is taken (Swift InstallJob.run).
+        var rows = GridSheetProcessor.Process(DecodeSheet(openSheet), PetAction.GridOrder);
+        var added = library.AddPetIfEmpty(Name, store =>
+        {
+            var prepared = GridImporter.Prepare(rows, NothingExcluded, store);
+            var outcome = GridImporter.Save(rows, NothingExcluded, store, prepared);
+            if (!outcome.Saved.Contains(PetAction.Walk))
+            {
+                throw new InvalidDataException("The sample pet's walk could not be saved.");
+            }
+        });
+        if (added is null)
+        {
+            return false;
+        }
+        library.Store(added.Id).PostChanged();
+        return true;
+    }
+
+    /// <summary>The embedded sheet; null when the build left it out.</summary>
+    internal static Stream? OpenSheet() => typeof(SamplePet).Assembly.GetManifestResourceStream(ResourceName);
+
+    /// <summary>Decodes the sheet with the core's own decoder (<see cref="RgbaImage.Load"/>, the same colour handling
+    /// as every imported sheet), through a temporary file because that decoder reads files.</summary>
+    private static RgbaImage DecodeSheet(Func<Stream?> openSheet)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"miploo-sample-{Guid.NewGuid():N}.webp");
+        try
+        {
+            using (var sheet = openSheet() ?? throw new InvalidDataException("The sample pet's sheet is not in the app."))
+            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                sheet.CopyTo(file);
+            }
+            return RgbaImage.Load(path);
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // A leftover file in the temp folder is harmless.
+            }
+        }
+    }
+}

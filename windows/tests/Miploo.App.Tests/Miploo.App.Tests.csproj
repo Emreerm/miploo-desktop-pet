@@ -15,6 +15,11 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <!-- Avalonia's headless platform with real Skia drawing, for the bitmap and rendering read-back tests. Not
+         Avalonia.Headless.XUnit 12.2.1: it is built against xunit.v3 3.x and fails test discovery under xunit.v3 4.x
+         (MissingMethodException in AvaloniaFactDiscoverer); tests run on the headless UI thread through
+         HeadlessUnitTestSession instead (HeadlessApp.cs). -->
+    <PackageReference Include="Avalonia.Headless" Version="12.2.1" />
   </ItemGroup>
 
   <ItemGroup>

@@ -46,16 +46,20 @@ public interface ISingleInstance
 /// visible, the implementation hides it, changes them, and shows it again without activating it.</summary>
 public interface IWindowStyler
 {
-    /// <summary>Tool window (not in the taskbar or Alt-Tab), never activated, topmost, plus whatever the click-through
-    /// mode needs. Idempotent; does nothing when there is no native window.</summary>
+    /// <summary>Tool window (not in the taskbar or Alt-Tab), never activated, topmost, square corners (Windows 11
+    /// rounds some windows' corners, which would cut pet pixels), plus whatever the click-through mode needs.
+    /// Idempotent; does nothing when there is no native window.</summary>
     void MakeOverlay(Window window);
 
     /// <summary>When <paramref name="passThrough"/> is true, mouse input goes to whatever is below the window.</summary>
     void SetClickThrough(Window window, bool passThrough);
 
-    /// <summary>The part of the window, in physical pixels relative to its top-left corner, that takes mouse input
-    /// (the pet's hit rectangle); <c>null</c> for the whole window. Used by modes that shape the window instead of
-    /// toggling click-through.</summary>
+    /// <summary>Region mode only: cuts the window to <paramref name="area"/> (physical pixels relative to its
+    /// top-left corner); <c>null</c> restores the whole window. A window region clips DRAWING as well as input, so the
+    /// area must cover everything drawn in the window (every pixel with alpha &gt; 0, as
+    /// <see cref="Shell.PetFrame.WindowRegion"/> gives it), never only the click-opaque part, and must be <c>null</c>
+    /// while the pet is pressed or dragged. Called every tick: implementations skip the system call when the area did
+    /// not change. Ignored by the other modes.</summary>
     void SetHitArea(Window window, PixelRect? area);
 }
 
