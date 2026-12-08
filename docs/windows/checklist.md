@@ -135,6 +135,24 @@ aynı yerde geri gelir.
 dosyasını gönder; kayıtta "full screen: pets hidden" satırı nedeni gösterir (program dosya adı ve pencere
 türü yazılır, pencere başlığı yazılmaz).
 
+## Pati menüsü
+
+Saat yanındaki pati ikonuna **sağ tıkla**. (Sol tık henüz menü açmıyor; sonraki sürümde açacak.)
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 46 | Patiye sağ tıkla | Menü açılır: Prompt Kopyala, Pet Boyutu, Konuşma Balonları, Language / Dil, Peti Gizle, Windows ile Başlat, Miploo’dan Çık | Menü açılmaz ya da yalnızca "Çık" görünür |
+| 47 | Pet Boyutu › Küçük, sonra Büyük | Pet hemen küçülür ve büyür, ayakları yerde kalır | Değişmez ya da havada kalır |
+| 48 | Konuşma Balonları tikini kaldır | Görünen balon hemen kapanır, yenisi çıkmaz | Balonlar sürer |
+| 49 | Language / Dil › English, sonra Türkçe | Menü ve sonraki balonlar o dile geçer | Menü eski dilde kalır |
+| 50 | Peti Gizle, sonra Peti Göster | Pet kaybolur ve aynı yerde geri gelir | Geri gelmez |
+| 51 | Prompt Kopyala › Yürüme, sonra Not Defteri'ne yapıştır | Uzun bir İngilizce metin yapışır; pati ikonu bir saniye onay işaretine döner | Hiçbir şey yapışmaz |
+| 52 | Windows ile Başlat'ı işaretle, oturumu kapatıp aç | Miploo kendiliğinden başlar | Başlamaz |
+| 53 | Windows ile Başlat tikini kaldır, oturumu kapatıp aç | Miploo başlamaz | Başlar |
+| 54 | Uygulamayı kapatıp aç | Boyut, dil ve balon seçimlerin hatırlanır | Varsayılana döner |
+
+"Sprite Sayfası İçe Aktar…" ve "Tanıtım Turu" gri görünür; sonraki aşamada açılacaklar.
+
 ## Bilinen eksikler
 
 - Kenarlıksız tam ekran uygulamalarda petler yaklaşık bir saniye geç gizlenir.
