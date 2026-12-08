@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -22,7 +23,8 @@ namespace Miploo.App.Views;
 /// the pointer, kept inside the work area of the display under it (<see cref="TrayPopupPlacement"/>), and closes
 /// on a choice, on Escape, when it loses the focus, and on a press outside it and its submenus (a pet window never
 /// takes the focus, so a click on a pet is seen by polling the pointer while open). The open and close rules are
-/// <see cref="TrayPopupState"/>. Pet windows are not touched.</para>
+/// <see cref="TrayPopupState"/>. Pet windows are not touched; a pet or bubble window shown while the popup is open puts
+/// the popup back on top.</para>
 /// <para>Call everything on the UI thread.</para>
 /// </remarks>
 internal sealed class TrayPopup : IDisposable
@@ -36,6 +38,8 @@ internal sealed class TrayPopup : IDisposable
     private Action<TrayCommand>? _run;
     private PopupWindow? _window;
     private DispatcherTimer? _poll;
+    private IDisposable? _overlaysShown;
+    private bool _raisePosted;
     private bool _disposed;
 
     public TrayPopup(IPointer pointer, IMonotonicClock clock)
@@ -106,7 +110,12 @@ internal sealed class TrayPopup : IDisposable
     {
         CloseWindow();
         var window = new PopupWindow(_pointer, Build(_items, Choose));
-        window.MenuPresenter.CloseRequested += () => Dismiss(PopupDismissal.Chosen);
+        // The presenter closes on its own when its interaction handler sees the window deactivated or the platform
+        // focus lost (the user pressed elsewhere, often on the tray icon to close it), possibly before our
+        // Deactivated handler: a focus loss, which arms the re-click guard. A chosen item and Escape are reported
+        // before the presenter hears of them (Choose, the tunnelling key handler), so this close then finds the
+        // popup closed already.
+        window.MenuPresenter.CloseRequested += () => Dismiss(PopupDismissal.FocusLost);
         window.Deactivated += (_, _) =>
         {
             if (ReferenceEquals(_window, window))
@@ -114,36 +123,67 @@ internal sealed class TrayPopup : IDisposable
                 Dismiss(PopupDismissal.FocusLost);
             }
         };
-        window.KeyDown += (_, e) =>
+        // Escape with no submenu open closes the popup, seen before the presenter (which would close it as a
+        // focus loss); with a submenu open the presenter closes that submenu only.
+        window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Escape)
+            if (e.Key == Key.Escape && !window.MenuPresenter.GetVisualDescendants().OfType<MenuItem>().Any(item => item.IsSubMenuOpen))
             {
                 e.Handled = true;
                 Dismiss(PopupDismissal.Escape);
             }
-        };
+        }, RoutingStrategies.Tunnel);
         window.Closed += (_, _) =>
         {
             // Closed by something else (the system): the state follows.
             if (ReferenceEquals(_window, window))
             {
                 _window = null;
-                StopPolling();
+                StopFollowing();
                 _state.Dismiss(PopupDismissal.Stopped);
             }
         };
-        window.Opened += (_, _) => window.MenuPresenter.Focus(NavigationMethod.Directional);
+        window.Opened += (_, _) =>
+        {
+            window.MenuPresenter.Focus(NavigationMethod.Directional);
+            KeepOnTop();
+        };
         _window = window;
         window.Show();
         _poll = new DispatcherTimer(PollInterval, DispatcherPriority.Input, (_, _) => Poll());
         _poll.Start();
+        // A pet or bubble window shown later goes on top of the topmost windows (the styler's MakeOverlay, before
+        // Show and again on Opened): put the popup back above it once that show is done.
+        _overlaysShown = Visual.IsVisibleProperty.Changed.AddClassHandler<OverlayWindow>((_, e) =>
+        {
+            if (e.NewValue is true && _window is not null && !_raisePosted)
+            {
+                _raisePosted = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _raisePosted = false;
+                    KeepOnTop();
+                }, DispatcherPriority.Background);
+            }
+        });
+    }
+
+    /// <summary>Puts the open popup on top of the topmost windows again, without activating anything (Avalonia's
+    /// Win32 window moves to the top of the topmost band, with its submenus, owned by it, when Topmost is set).</summary>
+    private void KeepOnTop()
+    {
+        if (_window is { } window)
+        {
+            window.Topmost = false;
+            window.Topmost = true;
+        }
     }
 
     internal void Poll()
     {
         if (_window is not { } window)
         {
-            StopPolling();
+            StopFollowing();
             return;
         }
         var over = _pointer.Position is { } at && Areas(window).Any(area => area.Contains(at));
@@ -163,7 +203,7 @@ internal sealed class TrayPopup : IDisposable
 
     private void CloseWindow()
     {
-        StopPolling();
+        StopFollowing();
         if (_window is { } window)
         {
             _window = null;
@@ -171,10 +211,13 @@ internal sealed class TrayPopup : IDisposable
         }
     }
 
-    private void StopPolling()
+    /// <summary>Stops the pointer poll and the watch for pet and bubble windows shown.</summary>
+    private void StopFollowing()
     {
         _poll?.Stop();
         _poll = null;
+        _overlaysShown?.Dispose();
+        _overlaysShown = null;
     }
 
     /// <summary>The popup's window and every open submenu, in physical pixels.</summary>

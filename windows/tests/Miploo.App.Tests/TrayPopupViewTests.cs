@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using Miploo.App.Platform;
 using Miploo.App.Shell;
 using Miploo.App.Views;
@@ -117,6 +118,88 @@ public sealed class TrayPopupViewTests
             Assert.False(popup.IsOpen);
             Assert.True(closed);
             Assert.Null(popup.Window);
+            // A choice does not arm the re-click guard: the next click opens at once.
+            popup.Click();
+            Assert.True(popup.IsOpen);
+        });
+    }
+
+    /// <summary>The presenter closes on its own when the window is deactivated or loses the platform focus (Avalonia's
+    /// menu interaction handler), which happens when the user presses the tray icon to close the popup: that close
+    /// arms the re-click guard like a focus loss, so the click that follows does not reopen it (review I-1).</summary>
+    [Fact]
+    public void ThePresentersOwnCloseArmsTheReclickGuard()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var clock = new Clock();
+            using var popup = new TrayPopup(new FakePointer(), clock);
+            popup.Show(TrayMenu.Build(State(), AppLanguage.English), _ => { });
+            popup.Click();
+
+            popup.Window!.MenuPresenter().Close();
+
+            Assert.False(popup.IsOpen);
+            Assert.Null(popup.Window);
+            popup.Click();
+            Assert.False(popup.IsOpen);
+            Assert.Null(popup.Window);
+            clock.Seconds += TrayPopupState.ReclickWindow.TotalSeconds + 0.1;
+            popup.Click();
+            Assert.True(popup.IsOpen);
+        });
+    }
+
+    private sealed class ShownOverlay() : OverlayWindow(new FallbackPlatform())
+    {
+        protected override OverlayKind Kind => OverlayKind.Pet;
+    }
+
+    /// <summary>A pet or bubble window shown while the popup is open goes on top of the topmost windows; the popup is
+    /// put back above it (review M-1). Once closed, the popup follows nothing.</summary>
+    [Fact]
+    public void AnOverlayShownWhileOpenPutsThePopupBackOnTop()
+    {
+        HeadlessApp.Run(() =>
+        {
+            using var popup = new TrayPopup(new FakePointer(), new Clock());
+            popup.Show(TrayMenu.Build(State(), AppLanguage.English), _ => { });
+            popup.Click();
+            Dispatcher.UIThread.RunJobs();
+            var window = popup.Window!;
+            var topmost = new List<bool>();
+            window.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == Window.TopmostProperty)
+                {
+                    topmost.Add((bool)e.NewValue!);
+                }
+            };
+
+            var other = new Window();
+            other.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(topmost);
+
+            var overlay = new ShownOverlay();
+            overlay.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal([false, true], topmost);
+            overlay.Hide();
+            overlay.Show();
+            overlay.Hide();
+            overlay.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal([false, true, false, true], topmost);
+            Assert.True(window.Topmost);
+
+            popup.Click();
+            overlay.Hide();
+            overlay.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal([false, true, false, true], topmost);
+            overlay.Close();
+            other.Close();
         });
     }
 
@@ -210,6 +293,29 @@ public sealed class TrayPopupViewTests
             popup.Window!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
 
             Assert.False(popup.IsOpen);
+        });
+    }
+
+    /// <summary>Escape in an open submenu closes that submenu only (the menu's own handling), as in the right-click
+    /// menu.</summary>
+    [Fact]
+    public void EscapeInASubmenuClosesTheSubmenuOnly()
+    {
+        HeadlessApp.Run(() =>
+        {
+            using var popup = new TrayPopup(new FakePointer(), new Clock());
+            popup.Show(TrayMenu.Build(State(), AppLanguage.English), _ => { });
+            popup.Click();
+            var parent = All(Shown(popup)).First(item => item.ItemsSource is not null);
+            parent.IsSubMenuOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            var child = parent.GetLogicalChildren().OfType<MenuItem>().First();
+
+            child.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+
+            Assert.False(parent.IsSubMenuOpen);
+            Assert.True(popup.IsOpen);
+            Assert.NotNull(popup.Window);
         });
     }
 
