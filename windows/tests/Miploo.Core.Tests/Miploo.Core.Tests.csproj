@@ -29,6 +29,22 @@
     <Content Include="../../../Tests/ScreenPetCoreTests/Fixtures/**/*"
              Link="Fixtures/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The pixel font the speech, greeting and tour lines must be drawable in (FontCharacters.Load). -->
+    <Content Include="../../../Sources/ScreenPet/Resources/PixelifySans.ttf"
+             Link="Resources/PixelifySans.ttf"
+             CopyToOutputDirectory="PreserveNewest" />
+    <!-- Sources of truth read at test time: the Swift prompt literals and the prototype grid prompt. -->
+    <Content Include="../../../Sources/ScreenPetCore/Prompts.swift"
+             Link="Swift/Prompts.swift"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../docs/prototype/prompt-grid-v2.txt"
+             Link="Prototype/prompt-grid-v2.txt"
+             CopyToOutputDirectory="PreserveNewest" />
+    <!-- The Windows sources and project files, scanned by ProductNameTests for the old product name. -->
+    <Content Include="../../src/**/*.cs;../../src/**/*.csproj;../../Directory.Build.props"
+             Exclude="../../src/**/bin/**;../../src/**/obj/**"
+             Link="WindowsSources/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

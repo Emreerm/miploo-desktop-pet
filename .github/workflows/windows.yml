@@ -5,10 +5,16 @@ on:
     paths:
       - "windows/**"
       - ".github/workflows/windows.yml"
+      - "Tests/ScreenPetCoreTests/Fixtures/**"
+      - "Sources/ScreenPet/Resources/**"
+      - "Sources/ScreenPetCore/Prompts.swift"
   pull_request:
     paths:
       - "windows/**"
       - ".github/workflows/windows.yml"
+      - "Tests/ScreenPetCoreTests/Fixtures/**"
+      - "Sources/ScreenPet/Resources/**"
+      - "Sources/ScreenPetCore/Prompts.swift"
 
 permissions:
   contents: read
