@@ -1,0 +1,83 @@
+# Miploo Windows: ilk deneme listesi
+
+Bu liste ilk deneme sürümü içindir. Bu sürümde yalnızca örnek pet Boncuk vardır: yürür, sevilir, kaldırılıp
+bırakılır. Konuşma balonları, iki petin selamlaşması, ayarlar, kendi petini içe aktarma ve tur henüz yoktur.
+
+## İndirme ve çalıştırma
+
+1. GitHub'da repoyu aç, **Actions** sekmesine gir, soldan **Windows edition** iş akışını seç.
+2. En üstteki yeşil tikli çalıştırmayı aç. Sayfanın altındaki **Artifacts** bölümünden indir:
+   - Intel ya da AMD işlemcili bilgisayar: `Miploo-windows-x64`
+   - ARM işlemcili bilgisayar (ör. Snapdragon): `Miploo-windows-arm64`
+3. İnen zip'e sağ tıkla, **Özellikler**'i aç, altta **Engellemeyi kaldır** kutusu varsa işaretle, **Tamam** de.
+4. Zip'i bir klasöre çıkar (ör. Masaüstü'nde `Miploo`). Zip'in içinden çalıştırma.
+5. `Miploo.exe`'ye çift tıkla. "Windows kişisel bilgisayarınızı korudu" uyarısı çıkarsa **Ek bilgi**, sonra
+   **Yine de çalıştır**. Bu sürüm imzasız olduğu için çıkar; mağaza sürümünde çıkmaz.
+
+Bilmen gerekenler:
+
+- Pencere açılmaz. Pet görev çubuğunun üstünde belirir, saatin yanında bir pati simgesi olur. Simge
+  görünmüyorsa saatin solundaki ok (^) işaretinin arkasındadır.
+- Çıkmak için pati simgesine sağ tıkla, **Miploo’dan Çık**.
+- Veriler: `%LOCALAPPDATA%\Miploo` (Gezgin'in adres çubuğuna aynen yaz). Kayıt dosyası: bu klasördeki
+  `miploo.log`.
+- Kaldırmak için: uygulamadan çık, çıkardığın klasörü ve `%LOCALAPPDATA%\Miploo` klasörünü sil.
+
+## Kontrol listesi
+
+Her madde için "tamam" ya da ne gördüğünü yaz. Sorunlu maddelerde, mümkünse yalnızca petin çevresini gösteren
+bir ekran görüntüsü ekle.
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 1 | Uygulamayı aç | Birkaç saniye içinde Boncuk görev çubuğunun üstünde belirir | Hiçbir şey çıkmaz; ya da pati simgesi var ama pet yok |
+| 2 | Petin arka planı | Saydam: arkasındaki pencere ya da masaüstü görünür | Petin çevresinde siyah ya da beyaz bir kutu |
+| 3 | Pikseller | Keskin, kare pikseller | Bulanık ya da yumuşatılmış kenarlar |
+| 4 | Ayaklar | Görev çubuğunun tam üst kenarında durur | Görev çubuğunun üstüne biner ya da arada boşluk kalır |
+| 5 | Yürüme | Akıcı yürür, kenara gelince döner, ara sıra durur, oturur, uyur | Takılarak ilerler, ekrandan çıkar, hiç kıpırdamaz |
+| 6 | Hareket değişimi | Yürümeden oturmaya geçerken yerinde kalır | Bir an için zıplar ya da yanlış boyutta görünür |
+| 7 | Petin yanına tıkla | Tıklama arkadaki pencereye geçer | Tıklama yutulur, arkadaki pencere tepki vermez |
+| 8 | Bir pencerede yazarken pete tıkla | Yazdığın pencere etkin kalır | Yazma odağı kaybolur |
+| 9 | Alt+Tab ve görev çubuğu | Miploo listede ve görev çubuğunda yoktur | Miploo ayrı bir pencere olarak görünür |
+| 10 | İmleci petin üstünde beklet | Yarım saniye sonra sevilme hareketi başlar, imleç gidince biter | Tepki vermez ya da hiç bitmez |
+| 11 | Peti sol tuşla tutup yukarı kaldır, bırak | İmleci izler, bırakınca düşer, kısa bir süre sonra yürümeye devam eder | İmlecin gerisinde kalır, bırakınca havada kalır ya da imlece yapışık kalır |
+| 12 | Sürüklerken Alt+Tab yap | Pet bırakılır ve düşer | Pet imlece yapışık kalır |
+| 13 | Pete sağ tıkla | Hiçbir şey olmaz | Pet sürüklenir ya da menü açılır |
+| 14 | Uygulamayı ikinci kez aç | İkinci kopya açılmaz, tek pet kalır | İki Boncuk görünür |
+| 15 | Pati simgesinden çık | Pet ve simge hemen kaybolur | Simge imleci üstüne getirene kadar kalır; pet ekranda kalır |
+| 16 | Çıkıp yeniden aç | Boncuk yeniden gelir, ikinci bir Boncuk eklenmez | İki Boncuk |
+
+Varsa şunları da dene:
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 17 | Ekran ölçeği %125 ya da %150 (Ayarlar, Sistem, Ekran) | 2, 3 ve 4. maddeler aynı kalır | Bulanıklık, ayaklarda 1 piksel kayma |
+| 18 | Görev çubuğunu otomatik gizle | Pet ekranın alt kenarında yürür | Havada kalır ya da ekranın altına iner |
+| 19 | İkinci ekran | Pet ana ekranda yürür; ikinci ekrana sürüklenince boyutu değişmez | Boyutu değişir, tutma noktası kayar |
+| 20 | Dokunmatik ekran ya da kalem | Parmakla tutup sürükleyebilirsin | Sürükleme hemen kesilir |
+
+## Bilinen eksikler
+
+- Pet tam ekran uygulamaların (video, oyun, sunum) üstünde kalır. Sonraki sürümde düzeltilecek.
+- Windows 11 yeni simgeleri çoğu zaman ok (^) işaretinin arkasına koyar.
+- Pet klasöründeki değişiklikler uygulama yeniden başlatılınca görülür.
+
+## Sorun çıkarsa
+
+1. Uygulamadan çık.
+2. `%LOCALAPPDATA%\Miploo\miploo.log` dosyasını kopyala.
+3. 2. ya da 7. madde yanlışsa şunu da dene. Çıkardığın klasörde adres çubuğuna `cmd` yazıp Enter'a bas, sonra:
+
+   ```
+   Miploo.exe --window-mode region
+   ```
+
+   Olmazsa çıkıp şunu dene:
+
+   ```
+   Miploo.exe --window-mode plain
+   ```
+
+   Her denemeden sonra `miploo.log` dosyasını ayrı bir adla sakla (ör. `miploo-region.log`).
+4. Hangi maddelerin yanlış olduğunu ve kayıt dosyalarını gönder. Kayıt dosyasında klasör yolları dışında
+   kişisel bilgi yoktur; yolda Windows kullanıcı adın geçer, istersen göndermeden önce sil.
