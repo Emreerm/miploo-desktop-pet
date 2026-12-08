@@ -19,6 +19,46 @@ public sealed class LaunchOptionsTests
         Assert.Null(options.WindowMode);
         Assert.Null(options.DumpFrame);
         Assert.Null(options.SpeechBubbles);
+        Assert.Null(options.DemoSpeech);
+        Assert.Null(options.DumpBubble);
+        Assert.Null(options.Scale);
+    }
+
+    [Fact]
+    public void ReadsTheBubbleDumpTextAndPath()
+    {
+        Assert.Equal(("Selam Boncuk!", "/tmp/b.png"),
+            LaunchOptions.Parse(["--dump-bubble", "Selam Boncuk!", "/tmp/b.png"]).DumpBubble);
+        Assert.Equal(("Hi", "/tmp/b.png"),
+            LaunchOptions.Parse(["--scale", "1.25", "--dump-bubble", "Hi", "/tmp/b.png", "--root", "/r"]).DumpBubble);
+        Assert.Null(LaunchOptions.Parse(["--dump-bubble", "Hi"]).DumpBubble);
+        Assert.Null(LaunchOptions.Parse(["--dump-bubble", "Hi", "--root", "/r"]).DumpBubble);
+        Assert.Null(LaunchOptions.Parse(["--dump-bubble"]).DumpBubble);
+    }
+
+    [Theory]
+    [InlineData("1.25", 1.25)]
+    [InlineData("2", 2.0)]
+    public void ReadsTheScale(string value, double expected)
+    {
+        Assert.Equal(expected, LaunchOptions.Parse(["--scale", value]).Scale);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("NaN")]
+    [InlineData("big")]
+    public void AScaleThatIsNotPositiveIsIgnored(string value)
+    {
+        Assert.Null(LaunchOptions.Parse(["--scale", value]).Scale);
+    }
+
+    [Fact]
+    public void ReadsTheDemoSpeechLine()
+    {
+        Assert.Equal("Merhaba!", LaunchOptions.Parse(["--demo-speech", "Merhaba!"]).DemoSpeech);
+        Assert.Null(LaunchOptions.Parse(["--demo-speech", "--root", "/r"]).DemoSpeech);
     }
 
     [Theory]

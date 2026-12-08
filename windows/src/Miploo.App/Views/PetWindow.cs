@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Media;
 using Miploo.App.Platform;
 using Miploo.App.Shell;
 
@@ -12,11 +11,11 @@ namespace Miploo.App.Views;
 /// fixed size. It shows the frames its <see cref="PetController"/> decides, and forwards left-button presses on the
 /// pet to it.</summary>
 /// <remarks>Follows the <see cref="IWindowStyler"/> contract: every Avalonia property is set in the constructor (before
-/// <c>Show</c>), <see cref="IWindowStyler.MakeOverlay"/> runs before <c>Show</c> and again on <c>Opened</c>.</remarks>
-public sealed class PetWindow : Window, IPetWindow
+/// <c>Show</c>, by <see cref="OverlayWindow"/>), <see cref="IWindowStyler.MakeOverlay"/> runs before <c>Show</c> and
+/// again on <c>Opened</c>.</remarks>
+public sealed class PetWindow : OverlayWindow, IPetWindow
 {
     private readonly PetController _controller;
-    private readonly IPlatform _platform;
     private readonly Action<Exception> _onFailure;
     private readonly Action<string>? _log;
     private readonly PetBitmaps _bitmaps;
@@ -34,29 +33,13 @@ public sealed class PetWindow : Window, IPetWindow
     /// (and the native rectangles where the platform has them). Null logs nothing.</param>
     public PetWindow(PetController controller, IPlatform platform, Action<Exception> onFailure,
                      Action<string>? log = null)
+        : base(platform)
     {
         ArgumentNullException.ThrowIfNull(controller);
-        ArgumentNullException.ThrowIfNull(platform);
         ArgumentNullException.ThrowIfNull(onFailure);
         _controller = controller;
-        _platform = platform;
         _onFailure = onFailure;
         _log = log;
-
-        WindowDecorations = WindowDecorations.None;
-        Background = Brushes.Transparent;
-        TransparencyBackgroundFallback = Brushes.Transparent;
-        TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-        Topmost = true;
-        ShowInTaskbar = false;
-        ShowActivated = false;
-        CanResize = false;
-        SizeToContent = SizeToContent.Manual;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        Focusable = false;
-        Title = "Miploo";
-        // No shadow or border: none come with WindowDecorations.None on Win32. Windows 11 rounds the corners of some
-        // windows; the platform's MakeOverlay turns that off for pet windows.
         Content = _view;
 
         try
@@ -71,7 +54,7 @@ public sealed class PetWindow : Window, IPetWindow
         }
         Opened += (_, _) => Guard(() =>
         {
-            _platform.Windows.MakeOverlay(this);
+            Platform.Windows.MakeOverlay(this);
             // The native window may have been rebuilt or restyled while opening: apply everything again.
             _applied = null;
             Apply(_controller.Frame);
@@ -85,10 +68,6 @@ public sealed class PetWindow : Window, IPetWindow
     public PointerType? HeldPointer => _held;
 
     internal PetController Controller => _controller;
-
-    /// <summary>The client area in physical pixels as Avalonia reports it (its DIP size at the window's scale).</summary>
-    public PixelSize ClientPixelSize =>
-        new((int)Math.Round(ClientSize.Width * RenderScaling), (int)Math.Round(ClientSize.Height * RenderScaling));
 
     public void DropStalePress()
     {
@@ -112,22 +91,14 @@ public sealed class PetWindow : Window, IPetWindow
         }
         _sizeLogged = true;
         LayoutUpdated -= OnLayoutUpdated;
-        Guard(() =>
-        {
-            var wanted = frame.WindowPixelSize;
-            var real = ClientPixelSize;
-            var verdict = wanted == real ? "ok" : "MISMATCH";
-            var native = _platform.Windows.DescribeNativeBounds(this) ?? "no native bounds";
-            _log(FormattableString.Invariant(
-                $"pet window {_controller.Pet.Id}: wanted {wanted.Width}x{wanted.Height} px, client {real.Width}x{real.Height} px at scale {RenderScaling} ({verdict}); {native}"));
-        });
+        Guard(() => _log(DescribeFirstLayout($"pet window {_controller.Pet.Id}", frame.WindowPixelSize)));
     }
 
     public void ShowPet()
     {
         // The overlay styles go on before the window shows (no taskbar flash, no activation), then the first frame
         // places and sizes it, so it appears where the pet stands.
-        _platform.Windows.MakeOverlay(this);
+        Platform.Windows.MakeOverlay(this);
         Apply(_controller.Frame);
         Show();
     }
@@ -155,9 +126,7 @@ public sealed class PetWindow : Window, IPetWindow
         var resized = all || previous!.Value.WindowPixelSize != frame.WindowPixelSize;
         if (resized)
         {
-            var scaling = RenderScaling > 0 ? RenderScaling : _controller.Space.Scale;
-            Width = WindowDips.ForPixels(pixels.Width, scaling);
-            Height = WindowDips.ForPixels(pixels.Height, scaling);
+            SizeToPixels(pixels, _controller.Space.Scale);
         }
         if (all || previous!.Value.WindowPosition != frame.WindowPosition)
         {
@@ -171,11 +140,11 @@ public sealed class PetWindow : Window, IPetWindow
         }
         if (all || previous!.Value.WindowRegion != frame.WindowRegion)
         {
-            _platform.Windows.SetHitArea(this, frame.WindowRegion);
+            Platform.Windows.SetHitArea(this, frame.WindowRegion);
         }
         if (all || previous!.Value.ClickThrough != frame.ClickThrough)
         {
-            _platform.Windows.SetClickThrough(this, frame.ClickThrough);
+            Platform.Windows.SetClickThrough(this, frame.ClickThrough);
         }
         _applied = frame;
     }
@@ -193,7 +162,7 @@ public sealed class PetWindow : Window, IPetWindow
             {
                 return;
             }
-            var cursor = _platform.Pointer.Position;
+            var cursor = Platform.Pointer.Position;
             // Only presses on the pet's opaque pixels count (on the Mac the window ignores the others); a region-shaped
             // window can receive presses on transparent pixels near the pet.
             if (!PetMetrics.Contains(_controller.HitRect, _controller.Space.CursorPoint(cursor)))
@@ -219,7 +188,7 @@ public sealed class PetWindow : Window, IPetWindow
                 return;
             }
             e.Handled = true;
-            Apply(_controller.PointerMoved(_platform.Pointer.Position));
+            Apply(_controller.PointerMoved(Platform.Pointer.Position));
         });
     }
 
@@ -236,7 +205,7 @@ public sealed class PetWindow : Window, IPetWindow
             _held = null;
             _captured = null;
             e.Handled = true;
-            Apply(_controller.PointerReleased(_platform.Pointer.Position));
+            Apply(_controller.PointerReleased(Platform.Pointer.Position));
             e.Pointer.Capture(null);
         });
     }
@@ -262,7 +231,7 @@ public sealed class PetWindow : Window, IPetWindow
     /// Windows the pointer is read from the system (<c>GetCursorPos</c>) and this does nothing.</summary>
     private void Observe(PointerEventArgs e)
     {
-        if (_platform.Pointer is not FallbackPointer fallback)
+        if (Platform.Pointer is not FallbackPointer fallback)
         {
             return;
         }

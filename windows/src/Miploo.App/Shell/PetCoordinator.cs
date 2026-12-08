@@ -44,7 +44,8 @@ public interface IScreenSource
 }
 
 /// <summary>Runs one <see cref="PetController"/> and one window per shown pet, all stepped by one shared
-/// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>, without encounters, presence, speech and the tour).</summary>
+/// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>, without encounters, presence and the tour), and each pet's
+/// speech and bubble window when <see cref="SpeechWiring"/> is given.</summary>
 /// <remarks>
 /// <para>Shown pets are the library's pets not marked hidden in <c>pets.json</c>, at most
 /// <see cref="PetLibrary.MaximumPets"/>, in library order. They are read once (<see cref="LoadShown"/>, off the UI
@@ -55,6 +56,11 @@ public interface IScreenSource
 /// <see cref="ErrorThrottle"/>: the first of each message at once, then at most once a minute with a count) and the
 /// pet goes on; after <see cref="FailureLimit"/> failures in a row without a good tick in between it is hidden (its
 /// window closed, its ticks stopped).</para>
+/// <para>Speech: one <see cref="SpeechFloor"/> for all pets. Each tick, after a pet's own tick, its
+/// <see cref="PetSpeech"/> ticks and its bubble window (made on the first bubble) shows the result. A pet that is
+/// hidden, fails or stops ends its line and frees the floor in the same tick. An exception from a pet's speech or bubble
+/// window is logged once (through the same <see cref="ErrorThrottle"/>) and turns speech off for that pet only; the pet
+/// itself goes on. Bad bubble resources turn speech off for every pet (<see cref="BubbleResources"/>).</para>
 /// <para>Not thread-safe except <see cref="LoadShown"/>: use it on the UI thread.</para>
 /// </remarks>
 public sealed class PetCoordinator
@@ -70,6 +76,8 @@ public sealed class PetCoordinator
     private IReadOnlyList<LoadedPet>? _pending;
     private ScreenSpace? _space;
     private readonly ErrorThrottle _errors;
+    private readonly SpeechWiring? _speech;
+    private readonly SpeechFloor _floor = new();
     private bool _started;
     private bool _stopped;
 
@@ -83,10 +91,11 @@ public sealed class PetCoordinator
     /// <param name="windows">Makes each pet's window.</param>
     /// <param name="screens">The primary screen and its changes.</param>
     /// <param name="log">Diagnostic log; null logs nothing.</param>
-    /// <param name="random">Each pet engine's random source; the system's by default.</param>
+    /// <param name="random">Each pet engine's (and speech rules') random source; the system's by default.</param>
+    /// <param name="speech">Speech bubbles; null for none.</param>
     public PetCoordinator(PetLibrary library, IPlatform platform, PetSize size, ITickSource ticks,
                           IPetWindowFactory windows, IScreenSource screens, AppLog? log = null,
-                          Func<IRandomSource>? random = null)
+                          Func<IRandomSource>? random = null, SpeechWiring? speech = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(platform);
@@ -101,6 +110,7 @@ public sealed class PetCoordinator
         _screens = screens;
         _log = log;
         _random = random ?? (() => new SystemRandomSource());
+        _speech = speech;
         _ticker = new PetTicker(platform.Clock, ticks);
         _errors = new ErrorThrottle(() => platform.Clock.Seconds, line => _log?.Write(line));
         // Steps catch their own exceptions; this hears anything else the ticker runs (later after-tick work).
@@ -115,6 +125,40 @@ public sealed class PetCoordinator
 
     /// <summary>The shared ticker (for later after-tick work: encounters, presence, the tour).</summary>
     public PetTicker Ticker => _ticker;
+
+    /// <summary>The one bubble across all pets.</summary>
+    public SpeechFloor Floor => _floor;
+
+    /// <summary>The running pets' speech, in library order; empty without <see cref="SpeechWiring"/> (and for a pet
+    /// whose speech was turned off after an error).</summary>
+    public IReadOnlyList<PetSpeech> Speeches =>
+        _entries.Where(entry => entry.Speech is not null).Select(entry => entry.Speech!).ToArray();
+
+    /// <summary>Says <paramref name="speechEvent"/> for pet <paramref name="petId"/> now, from outside its tick
+    /// (welcome, greetings; Swift <c>PetController.say</c>), and shows the bubble at once (Swift shows it inside
+    /// <c>say</c>, :121). Null when nothing was said.</summary>
+    public SpeechSession? Say(string petId, SpeechEvent speechEvent, IReadOnlyList<string>? pool = null,
+                              bool isFirstReturnToday = false)
+    {
+        if (_entries.FirstOrDefault(candidate => candidate.Id == petId) is not { Speech: { } speech } entry)
+        {
+            return null;
+        }
+        try
+        {
+            var session = speech.Say(speechEvent, _platform.Clock.Seconds, Context(entry), pool, isFirstReturnToday);
+            if (session is not null)
+            {
+                ShowBubble(entry, speech.Frame);
+            }
+            return session;
+        }
+        catch (Exception error)
+        {
+            SpeechFailed(entry, error);
+            return null;
+        }
+    }
 
     /// <summary>Reads the library and loads every shown pet (not hidden, at most <see cref="PetLibrary.MaximumPets"/>,
     /// library order). A pet that cannot be loaded is logged and left out. Slow (decodes every frame): call it off
@@ -205,6 +249,16 @@ public sealed class PetCoordinator
         {
             var controller = new PetController(pet, Size, space, startX, _random());
             entry = new Entry(pet.Id, controller);
+            if (_speech is { } wiring)
+            {
+                var now = _platform.Clock.Seconds;
+                entry.Speech = new PetSpeech(controller, _floor, new SpeechRules(now, _random()), wiring.Resources,
+                    line => Write($"pet {pet.Id}: {line}"));
+                if (wiring.DemoSpeech is { } demo)
+                {
+                    entry.Speech.ScheduleDemo(demo, now + PetSpeech.DemoSpeechDelay);
+                }
+            }
             var current = entry;
             entry.Window = _windows.Create(controller, error => Failed(current, error));
             _entries.Add(entry);
@@ -254,6 +308,86 @@ public sealed class PetCoordinator
         {
             Failed(entry, error);
         }
+        StepSpeech(entry, tick.Now);
+    }
+
+    /// <summary>Swift <c>updateSpeech</c>, run after the pet's own update: the pet's bubble for this tick. Never throws;
+    /// a failure turns this pet's speech off.</summary>
+    private void StepSpeech(Entry entry, double now)
+    {
+        if (entry.Failed || entry.Speech is not { } speech)
+        {
+            return;
+        }
+        try
+        {
+            ShowBubble(entry, speech.Tick(now, Context(entry)));
+        }
+        catch (Exception error)
+        {
+            SpeechFailed(entry, error);
+        }
+    }
+
+    /// <summary>What the pet's speech needs to know this tick.</summary>
+    private SpeechContext Context(Entry entry)
+    {
+        var wiring = _speech!;
+        return new SpeechContext(IsShown: entry.Window is not null && !entry.Failed, BubblesOn: wiring.BubblesOn(),
+            UserAway: false, Hour: wiring.Hour(), Language: wiring.Language());
+    }
+
+    /// <summary>Applies a bubble frame: the window is made on the first bubble and hidden, not closed, for none.</summary>
+    private void ShowBubble(Entry entry, BubbleFrame? frame)
+    {
+        if (frame is null)
+        {
+            entry.Bubble?.Apply(null);
+            return;
+        }
+        if (entry.Bubble is null)
+        {
+            var current = entry;
+            entry.Bubble = _speech!.Windows.Create(entry.Speech!, error => SpeechFailed(current, error));
+        }
+        entry.Bubble.Apply(frame);
+    }
+
+    /// <summary>A failure in a pet's speech or bubble window: logged once, the line ended and the floor freed, the
+    /// window closed, and speech turned off for this pet. The pet goes on walking.</summary>
+    private void SpeechFailed(Entry entry, Exception error)
+    {
+        if (entry.Speech is null)
+        {
+            return;
+        }
+        var what = $"{error.GetType().Name}: {error.Message}";
+        _errors.Report($"speech|{entry.Id}|{what}",
+            FormattableString.Invariant($"pet {entry.Id}: speech turned off after an error ({what})"));
+        EndSpeech(entry);
+        entry.Speech = null;
+    }
+
+    /// <summary>Ends the pet's line (freeing the floor) and closes its bubble window. Never throws.</summary>
+    private void EndSpeech(Entry entry)
+    {
+        try
+        {
+            entry.Speech?.End();
+        }
+        catch (Exception error)
+        {
+            Write($"pet {entry.Id}: ending its speech failed ({error.GetType().Name})");
+        }
+        try
+        {
+            entry.Bubble?.CloseBubble();
+        }
+        catch (Exception error)
+        {
+            Write($"pet {entry.Id}: closing its bubble window failed ({error.GetType().Name})");
+        }
+        entry.Bubble = null;
     }
 
     /// <summary>The button state a tick hands the controller. For a touch or pen press the window holds captured, the
@@ -329,6 +463,7 @@ public sealed class PetCoordinator
 
     private void Close(Entry entry)
     {
+        EndSpeech(entry);
         try
         {
             entry.Window?.ClosePet();
@@ -369,6 +504,8 @@ public sealed class PetCoordinator
         public string Id { get; } = id;
         public PetController Controller { get; } = controller;
         public IPetWindow? Window { get; set; }
+        public PetSpeech? Speech { get; set; }
+        public IBubbleWindow? Bubble { get; set; }
         public bool Failed { get; set; }
 
         /// <summary>Failures since the last good tick.</summary>

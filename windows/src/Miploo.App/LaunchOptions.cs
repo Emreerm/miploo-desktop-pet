@@ -20,6 +20,12 @@ namespace Miploo.App;
 /// write its current frame, drawn by the pet view at its window's pixel size, to this PNG file and quit.</param>
 /// <param name="SpeechBubbles"><c>--speech-bubbles on|off</c>: overrides the stored <c>speechBubbles</c> setting for
 /// this run (the Mac's <c>-speechBubbles YES|NO</c> argument-domain override).</param>
+/// <param name="DemoSpeech"><c>--demo-speech &lt;text&gt;</c> (Mac option): every pet tries to say this line a second
+/// after it starts; the floor lets one of them.</param>
+/// <param name="DumpBubble"><c>--dump-bubble &lt;text&gt; &lt;png&gt;</c> (development): write the bubble for the
+/// text, as a bubble window would show it, to the PNG and exit, without a window or the library.</param>
+/// <param name="Scale"><c>--scale &lt;n&gt;</c>: the display scale <c>--dump-bubble</c> draws for (1, 1.25, ...);
+/// 1 when absent (2 physical pixels per bubble pixel).</param>
 public sealed record LaunchOptions(
     string? Root = null,
     AppLanguage? Language = null,
@@ -28,7 +34,10 @@ public sealed record LaunchOptions(
     PetSize? Size = null,
     WindowMode? WindowMode = null,
     string? DumpFrame = null,
-    bool? SpeechBubbles = null)
+    bool? SpeechBubbles = null,
+    string? DemoSpeech = null,
+    (string Text, string Path)? DumpBubble = null,
+    double? Scale = null)
 {
     private const string OptionPrefix = "--";
 
@@ -49,6 +58,9 @@ public sealed record LaunchOptions(
                 "--window-mode" => options with { WindowMode = WindowModes.TryParse(value, out var mode) ? mode : null },
                 "--dump-frame" => options with { DumpFrame = string.IsNullOrEmpty(value) ? null : value },
                 "--speech-bubbles" => options with { SpeechBubbles = OnOff(value) },
+                "--demo-speech" => options with { DemoSpeech = value },
+                "--dump-bubble" => options with { DumpBubble = TextAndPath(value, ValueAfter(args, index + 1)) },
+                "--scale" => options with { Scale = Number(value) is > 0 and var scale ? scale : null },
                 _ => options,
             };
         }
@@ -76,6 +88,11 @@ public sealed record LaunchOptions(
         "off" => false,
         _ => null,
     };
+
+    /// <summary>Both values present and the path not empty (the text may be empty: the dump then reports why it is
+    /// not shown).</summary>
+    private static (string Text, string Path)? TextAndPath(string? text, string? path) =>
+        text is not null && !string.IsNullOrEmpty(path) ? (text, path) : null;
 
     private static double? Number(string? value) =>
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)

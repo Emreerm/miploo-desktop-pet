@@ -24,8 +24,7 @@ public readonly record struct SpeechContext(bool IsShown, bool BubblesOn, bool U
 /// characters or not drawable by the pixel font is not shown (the floor is released; the rules already counted it as
 /// spoken, as for the Mac's missing art). The line pools never contain such a line; this guards text from outside
 /// (encounter pools).</para>
-/// <para>Not in this class yet: the first-run tour (a later plan; it branches off where <see cref="Tick"/> says) and
-/// the <c>--demo-speech</c> option.</para>
+/// <para>Not in this class yet: the first-run tour (a later plan; it branches off where <see cref="Tick"/> says).</para>
 /// <para>Not thread-safe: UI thread only.</para>
 /// </remarks>
 public sealed class PetSpeech
@@ -34,14 +33,23 @@ public sealed class PetSpeech
     private readonly SpeechFloor _floor;
     private readonly SpeechRules _rules;
     private readonly BubbleResources _bubbles;
+    private readonly Action<string>? _log;
     private SpeechObservation? _lastObservation;
     private Shown? _speech;
+    private string? _demoText;
+    private double? _demoAt;
+
+    /// <summary>Seconds after the pet starts before <c>--demo-speech</c> speaks (Swift <c>demoSpeechDelay</c>,
+    /// :39).</summary>
+    public const double DemoSpeechDelay = 1;
 
     /// <param name="controller">The pet.</param>
     /// <param name="floor">The floor shared by every pet.</param>
     /// <param name="rules">This pet's rules (Swift makes them with the controller: <c>SpeechRules(now:)</c>).</param>
     /// <param name="bubbles">The shared sprite and font.</param>
-    public PetSpeech(PetController controller, SpeechFloor floor, SpeechRules rules, BubbleResources bubbles)
+    /// <param name="log">Hears a refused <c>--demo-speech</c> line.</param>
+    public PetSpeech(PetController controller, SpeechFloor floor, SpeechRules rules, BubbleResources bubbles,
+                     Action<string>? log = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(floor);
@@ -51,6 +59,21 @@ public sealed class PetSpeech
         _floor = floor;
         _rules = rules;
         _bubbles = bubbles;
+        _log = log;
+    }
+
+    /// <summary>The primary screen's scale the bubble is laid out for (physical pixels per DIP).</summary>
+    public double Scale => _controller.Space.Scale;
+
+    /// <summary><c>--demo-speech</c> (Swift <c>demoSpeechAt</c> / <c>demo.speechText</c>): <paramref name="text"/> is
+    /// tried once at <paramref name="at"/> or the first tick after, while no bubble shows. It skips the probability and
+    /// the gap and keeps the length limit, the floor and the settings; with bubbles off or the pet hidden then it is
+    /// dropped.</summary>
+    public void ScheduleDemo(string text, double at)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        _demoText = text;
+        _demoAt = at;
     }
 
     /// <summary>The floor label: the pet's library id (Swift <c>label</c>).</summary>
@@ -72,6 +95,10 @@ public sealed class PetSpeech
         if (_speech is null && !context.BubblesOn)
         {
             _lastObservation = null;
+            if (_demoAt is { } due && now >= due)
+            {
+                _demoAt = null;
+            }
             Frame = null;
             return null;
         }
@@ -94,11 +121,16 @@ public sealed class PetSpeech
         {
             End();
         }
-        // :71-73 (--demo-speech) not ported yet.
+        // :71-73 The demo line is due once, while no bubble shows; with bubbles off or the pet hidden it is dropped.
+        var demoDue = _speech is null && _demoAt is { } at && now >= at;
+        if (demoDue)
+        {
+            _demoAt = null;
+        }
         // :74-76
         if (isShown && context.BubblesOn)
         {
-            Start(events, observation, snapshot, now, context);
+            Start(events, observation, snapshot, now, context, demoDue);
         }
         // :77
         Frame = _speech is null ? null : Show(now);
@@ -151,8 +183,13 @@ public sealed class PetSpeech
     /// speaks. While the user is away only the falling-asleep line and the owner's own touch speak; a pet in an
     /// encounter makes no ambient remark.</summary>
     private void Start(IReadOnlyList<SpeechEvent> events, SpeechObservation observation, BehaviorSnapshot snapshot,
-                       double now, SpeechContext context)
+                       double now, SpeechContext context, bool demoDue)
     {
+        // :97
+        if (demoDue && _demoText is { } demo && StartDemo(demo, now))
+        {
+            return;
+        }
         if (context.UserAway)
         {
             foreach (var speechEvent in events)
@@ -212,6 +249,23 @@ public sealed class PetSpeech
             return false;
         }
         return Begin(new SpeechSession(line, speechEvent, now), now);
+    }
+
+    /// <summary>Swift <c>startDemoSpeech</c> (:158-165): skips probability and gap, keeps the length limit and the
+    /// floor.</summary>
+    private bool StartDemo(string text, double now)
+    {
+        if (text.Length == 0 || new StringInfo(text).LengthInTextElements > SpeechLines.MaxLength)
+        {
+            _log?.Invoke(FormattableString.Invariant(
+                $"speech: --demo-speech text is empty or longer than {SpeechLines.MaxLength} characters"));
+            return false;
+        }
+        if (!_floor.Arbiter.Claim(Label, now, now + SpeechSession.MaximumLife))
+        {
+            return false;
+        }
+        return Begin(new SpeechSession(text, SpeechEvent.Ambient, now), now);
     }
 
     /// <summary>Swift <c>begin</c> (:167-178): without the art (logged once by <see cref="BubbleResources"/>) the

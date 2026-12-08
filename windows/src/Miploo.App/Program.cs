@@ -29,6 +29,11 @@ public static class Program
     public static int Main(string[] args)
     {
         var options = LaunchOptions.Parse(args);
+        if (options.DumpBubble is { } dump)
+        {
+            // Development: no window, no library, no single-instance claim.
+            return Shell.BubbleDump.Write(dump.Text, dump.Path, options.Scale ?? 1, Console.Out, Console.Error);
+        }
         var log = new AppLog();
         var platform = PlatformFactory.Create(options.WindowMode ?? WindowMode.Auto, log);
 

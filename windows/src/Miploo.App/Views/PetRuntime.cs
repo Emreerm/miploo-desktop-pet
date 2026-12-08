@@ -25,6 +25,9 @@ internal sealed class PetRuntime
     private readonly PetLibrary _library;
     private readonly AvaloniaScreens _screens;
     private readonly PetCoordinator _coordinator;
+    private readonly BubbleResources _bubbles;
+    /// <summary>Read off the UI thread before the pets start (published by the dispatcher post); null until then.</summary>
+    private AppSettings? _settings;
     private bool _stopped;
 
     private PetRuntime(LaunchContext context, IClassicDesktopStyleApplicationLifetime desktop)
@@ -33,8 +36,18 @@ internal sealed class PetRuntime
         _desktop = desktop;
         _library = new PetLibrary(context.DataRoot, new NoRecycleBin(), new NoChangeSignal(), LockTimeout);
         _screens = new AvaloniaScreens();
+        _bubbles = BubbleResources.Bundled(line => context.Log.Write(line));
+        var speech = new SpeechWiring(
+            new BubbleWindowFactory(context.Platform, context.Log),
+            _bubbles,
+            BubblesOn: () => context.Options.SpeechBubbles ?? _settings?.SpeechBubbles ?? true,
+            // Task 5 brings presence and the day part; until then the hour comes from the local clock.
+            Hour: () => DateTime.Now.Hour,
+            Language: () => L10n.CurrentLanguage,
+            DemoSpeech: context.Options.DemoSpeech);
         _coordinator = new PetCoordinator(_library, context.Platform, context.Options.Size ?? DefaultSize,
-            new DispatcherTickSource(), new PetWindowFactory(context.Platform, context.Log), _screens, context.Log);
+            new DispatcherTickSource(), new PetWindowFactory(context.Platform, context.Log), _screens, context.Log,
+            speech: speech);
     }
 
     /// <summary>Starts loading; the pets appear once loaded. Call on the UI thread.</summary>
@@ -56,6 +69,8 @@ internal sealed class PetRuntime
         }
         _stopped = true;
         _coordinator.Stop();
+        // After every pet's speech has ended (Stop closes the bubbles).
+        _bubbles.Dispose();
         _screens.Dispose();
     }
 
@@ -80,6 +95,7 @@ internal sealed class PetRuntime
         try
         {
             var settings = AppSettings.Load(_context.DataRoot, line => Write($"{line}"));
+            _settings = settings;
             var outcome = SamplePet.InstallOnce(_library, settings);
             switch (outcome)
             {
@@ -106,6 +122,8 @@ internal sealed class PetRuntime
         {
             return;
         }
+        var bubblesOn = _context.Options.SpeechBubbles ?? _settings?.SpeechBubbles ?? true;
+        Write($"speech bubbles: {(bubblesOn ? "on" : "off")}{(_context.Options.SpeechBubbles is null ? "" : " (launch option)")}");
         try
         {
             _coordinator.Start(pets);
