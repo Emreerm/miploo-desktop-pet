@@ -5,6 +5,9 @@ public sealed class SplitMix64(ulong seed) : RandomSource
 {
     private ulong _state = seed;
 
+    /// <summary>A generator at the same point of the sequence (Swift copies the struct).</summary>
+    public SplitMix64 Clone() => new(_state);
+
     public override ulong NextUInt64()
     {
         unchecked
