@@ -52,14 +52,15 @@ public readonly record struct FullScreenReading(FullScreenCover Cover, long? Win
 {
     public static FullScreenReading Of(FullScreenCover cover) => new(cover);
 
-    /// <summary>The sample cannot see the screen: no cover, the foreground unknown, and the shell says nobody is
-    /// present or the session is locked (p3-6 re-review R1). While locked, Windows reports no foreground window and
-    /// "not present"; that says nothing about a full-screen app still running behind the lock, so it is neither a
-    /// cover nor an uncover.</summary>
-    /// <param name="locked">The session is locked (read only when needed).</param>
+    /// <summary>The sample cannot see the screen: no cover, and the shell says nobody is present or the session is
+    /// locked (p3-6 re-review R1, R2), whatever the foreground window is. While locked Windows reports no foreground
+    /// window, or the LockApp CoreWindow (a shell class, so no cover), and "not present"; that says nothing about a
+    /// full-screen app still running behind the lock, so it is neither a cover nor an uncover. Every such state is
+    /// one in which the pets cannot be seen (locked, screen saver, an inactive session, the secure desktop), and each
+    /// ends when the user is back; a real cover in the same sample still wins.</summary>
+    /// <param name="locked">The session is locked.</param>
     public bool SeesNothing(bool locked) =>
-        Cover == FullScreenCover.None && ForegroundUnknown
-        && (Notification == UserNotificationState.NotPresent || locked);
+        Cover == FullScreenCover.None && (Notification == UserNotificationState.NotPresent || locked);
 }
 
 /// <summary>Never covered: platforms without a source (the fallback platform, tests).</summary>

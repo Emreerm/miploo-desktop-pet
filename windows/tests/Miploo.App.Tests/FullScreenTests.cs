@@ -769,9 +769,11 @@ public sealed class FullScreenTests : IDisposable
     // "not present"; that is no information, not an uncover.
 
     /// <param name="shellSaysNotPresent">False: the shell's state is unknown and only the session lock tells.</param>
-    private void Lock(bool shellSaysNotPresent = true)
+    /// <param name="lockAppInFront">The LockApp CoreWindow is the foreground (a shell class: no cover) instead of
+    /// none (p3-6 re-review R2).</param>
+    private void Lock(bool shellSaysNotPresent = true, bool lockAppInFront = false)
     {
-        Watch.Locked();
+        Watch.Locked(lockAppInFront);
         if (!shellSaysNotPresent)
         {
             Watch.Notification = null;
@@ -790,9 +792,11 @@ public sealed class FullScreenTests : IDisposable
     /// show, the welcome is held while covered and said once when the cover really ends, and it is the morning one
     /// (not recorded early).</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ALockDuringACoverKeepsThePetsHiddenAndHoldsTheWelcome(bool shellSaysNotPresent)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void ALockDuringACoverKeepsThePetsHiddenAndHoldsTheWelcome(bool shellSaysNotPresent, bool lockAppInFront)
     {
         _wall.SetLocal(new DateTime(2026, 12, 8, 8, 0, 0));
         Start(2);
@@ -801,7 +805,7 @@ public sealed class FullScreenTests : IDisposable
         Cover();
         var shows = _windows.Created.Select(window => window.Shows).ToArray();
 
-        Lock(shellSaysNotPresent);
+        Lock(shellSaysNotPresent, lockAppInFront);
         for (var tick = 0; tick < 60 * 30; tick++)
         {
             Tick();
@@ -823,12 +827,14 @@ public sealed class FullScreenTests : IDisposable
 
     /// <summary>Not covered: a lock and an unlock leave the pets as they were, and the welcome comes after the unlock
     /// as before.</summary>
-    [Fact]
-    public void ALockWithoutACoverLeavesThePetsShownAndWelcomesAfterUnlock()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALockWithoutACoverLeavesThePetsShownAndWelcomesAfterUnlock(bool lockAppInFront)
     {
         Start(2);
         Run(2);
-        Lock();
+        Lock(lockAppInFront: lockAppInFront);
         Run(60);
         Assert.False(Coordinator.PetsHidden);
         Assert.All(_windows.Created, window => Assert.Equal(0, window.Hides));
@@ -869,6 +875,78 @@ public sealed class FullScreenTests : IDisposable
             Unlock();
         }
         Run(EncounterSession.FloorWait + 3);
+        Assert.Single(Welcomes);
+    }
+
+    /// <summary>p3-6 re-review P1: presence sampled half a second out of phase with the visibility (the pets started
+    /// when a screen appeared). Unlocking into a game right after a visibility sample: the return comes first, and its
+    /// forced visibility sample sees the game, so the welcome is held, not said and cut.</summary>
+    [Fact]
+    public void AReturnOutOfPhaseWithTheVisibilityStillSeesTheGame()
+    {
+        var usual = _screens.Primary!;
+        _screens.Primary = null;
+        Lock();
+        Start(2);
+        // No screen: no pets and no ticks yet; the screen comes half a second later.
+        _platform.Clock.Seconds += 0.5;
+        _screens.Change(usual);
+        Run(20);
+        Assert.True(Coordinator.Presence!.Current.IsAway);
+
+        TickUntilRead();
+        Unlock(FullScreenCover.ForegroundCoversMonitor, window: 9);
+        TickUntil(() => !Coordinator.Presence!.Current.IsAway);
+        TickUntil(() => Coordinator.PetsHidden);
+        Run(5);
+        Assert.Empty(Welcomes);
+        Uncover();
+        Run(EncounterSession.FloorWait + 3);
+        Assert.Single(Welcomes);
+    }
+
+    /// <summary>p3-6 re-review P2: two covering windows alternating every sample never hide the pets (the same-window
+    /// rule) and hold an owed welcome for at most <see cref="Visibility.HideAfterSameWindow"/> samples; then it is
+    /// said.</summary>
+    [Fact]
+    public void AlternatingCoversHoldTheWelcomeForAtMostTwoSamples()
+    {
+        Start(2);
+        GoAway();
+        Run(30);
+        Watch.Value = FullScreenCover.ForegroundCoversMonitor;
+        var reads = Watch.Reads;
+        void Step()
+        {
+            Tick();
+            if (Watch.Reads != reads)
+            {
+                reads = Watch.Reads;
+                Watch.Window = (Watch.Window ?? 0) + 1;
+            }
+            Assert.False(Coordinator.PetsHidden);
+        }
+        for (var tick = 0; tick < 3 * 30; tick++)
+        {
+            Step();
+        }
+        _platform.Idle.Seconds = 0;
+        while (Coordinator.Presence!.Current.IsAway)
+        {
+            Step();
+        }
+        var back = Now;
+        var readsAtReturn = Watch.Reads;
+        while (!Welcomes.Any())
+        {
+            Assert.True(Now - back < 10, "No welcome under alternating covers.");
+            Step();
+        }
+        Assert.InRange(Watch.Reads - readsAtReturn, Visibility.HideAfterSameWindow, Visibility.HideAfterSameWindow + 1);
+        for (var tick = 0; tick < 10 * 30; tick++)
+        {
+            Step();
+        }
         Assert.Single(Welcomes);
     }
 

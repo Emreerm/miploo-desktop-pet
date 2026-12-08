@@ -110,6 +110,9 @@ public sealed class PetCoordinator
     /// <c>Until</c> is pet time (<see cref="PetNow"/>); <c>Pet</c> is null when the user came back while the pets were
     /// hidden: the welcomer is chosen when they show.</summary>
     private (string? Pet, double Until)? _pendingWelcome;
+    /// <summary>The visibility sample count when an owed welcome began waiting on a pending cover (p3-6 re-review P2).
+    /// </summary>
+    private long? _pendingHoldFrom;
     /// <summary>When (UTC) a morning welcome was last said, so it comes once per local day (Swift
     /// <c>lastMorningWelcome</c>, in memory only).</summary>
     private DateTime? _lastMorningWelcome;
@@ -561,6 +564,10 @@ public sealed class PetCoordinator
         switch (reading.Change)
         {
             case PresenceRules.Change.CameBack:
+                // p3-6 re-review P1: the two samplers run on their own one-second phases; a fresh visibility sample
+                // makes the decision below see a full-screen app that appeared since the last one (unlocking into a
+                // game).
+                SampleVisibility(now, force: true);
                 if (_visibility.IsHidden || _visibility.CoverPending)
                 {
                     // No pet is shown to choose (or a full-screen app is about to hide them: unlocking into a game):
@@ -638,10 +645,22 @@ public sealed class PetCoordinator
         // While hidden no pet time passes: the welcome waits for the pets. An owed welcome also waits while a
         // full-screen app is about to hide them. A welcome whose pet was chosen before the cover keeps that pet and
         // the rest of its floor wait (the lead's ruling is about returns during a cover; not re-chosen on show).
-        if (_visibility.IsHidden || (welcome.Pet is null && _visibility.CoverPending))
+        if (_visibility.IsHidden)
         {
+            _pendingHoldFrom = null;
             return;
         }
+        // p3-6 re-review P2: a pending cover that never decides (two covering windows alternating) holds an owed
+        // welcome for at most as many samples as a cover needs to hide; then it goes on as if uncovered.
+        if (welcome.Pet is null && _visibility.CoverPending)
+        {
+            _pendingHoldFrom ??= _visibility.Samples;
+            if (_visibility.Samples - _pendingHoldFrom < Visibility.HideAfterSameWindow)
+            {
+                return;
+            }
+        }
+        _pendingHoldFrom = null;
         if (welcome.Pet is null)
         {
             // The pets show: the welcomer is chosen now and the floor wait starts now, in pet time.

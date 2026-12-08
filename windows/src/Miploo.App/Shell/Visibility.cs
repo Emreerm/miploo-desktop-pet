@@ -37,8 +37,10 @@ public sealed class Visibility
     private readonly Func<FullScreenReading, string?>? _describe;
     private double? _lastSample;
     private int _uncovered;
-    /// <summary>The foreground window that covered at the last sample, and how many samples in a row it did.</summary>
-    private (long? Window, int Count)? _covering;
+    /// <summary>The foreground window that covered at the last sample, how many samples in a row it did, and when it
+    /// was last counted.</summary>
+    private (long? Window, int Count, double CountedAt)? _covering;
+    private long _samples;
 
     /// <param name="watch">Reads the cover now; may throw.</param>
     /// <param name="onError">Hears a watch (or a lock or describe source) that threw.</param>
@@ -62,6 +64,9 @@ public sealed class Visibility
     /// enough to hide: the pets probably hide at the next sample. The held welcome waits on it.</summary>
     public bool CoverPending => !IsHidden && _covering is { Count: > 0 };
 
+    /// <summary>Samples read so far (the throttled ones not counted), to count samples across calls.</summary>
+    public long Samples => _samples;
+
     /// <summary>Why they hid; <see cref="FullScreenCover.None"/> while shown.</summary>
     public FullScreenCover Reason { get; private set; }
 
@@ -78,14 +83,21 @@ public sealed class Visibility
         // p3-6 re-review R1: a sample that cannot see (the lock) is no information: the state, the uncovered count
         // and the same-window count all stay as they are, so a lock during a cover neither shows the pets nor starts
         // the cover over; after the unlock the full-screen app's next sample continues the count.
-        if (reading.ForegroundUnknown && reading.SeesNothing(ReadLocked()))
+        _samples++;
+        if (reading.Cover == FullScreenCover.None && reading.SeesNothing(ReadLocked()))
         {
             return null;
         }
         var cover = reading.Cover;
+        // The same window counts again only a full interval after it was last counted, so a forced sample right after
+        // a sample (the return's fresh look) cannot confirm a passing window such as Alt-Tab.
         _covering = cover != FullScreenCover.ForegroundCoversMonitor
             ? null
-            : _covering is { } previous && previous.Window == reading.Window ? (reading.Window, previous.Count + 1) : (reading.Window, 1);
+            : _covering is not { } previous || previous.Window != reading.Window
+                ? (reading.Window, 1, now)
+                : now - previous.CountedAt >= Interval || now < previous.CountedAt
+                    ? (reading.Window, previous.Count + 1, now)
+                    : previous;
         if (cover != FullScreenCover.None)
         {
             _uncovered = 0;

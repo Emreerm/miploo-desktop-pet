@@ -119,34 +119,65 @@ public sealed class VisibilityTests
         Assert.False(visibility.IsHidden);
     }
 
-    /// <summary>"Not present" with a known foreground is not "cannot see": it counts as uncovered.</summary>
-    [Fact]
-    public void NotPresentWithAKnownForegroundIsUncovered()
+    /// <summary>p3-6 re-review R2: "not present" or the lock is no information whatever the foreground is (the
+    /// LockApp CoreWindow can be in front while locked, a shell class that reads as no cover).</summary>
+    [Theory]
+    [InlineData(UserNotificationState.NotPresent, false)]
+    [InlineData(UserNotificationState.AcceptsNotifications, true)]
+    [InlineData(null, true)]
+    public void NotPresentOrLockedWithAKnownForegroundKeepsTheState(UserNotificationState? state, bool locked)
     {
         var visibility = Make();
         _cover = FullScreenCover.NotificationState;
         visibility.Sample(0);
         _cover = FullScreenCover.None;
-        _notification = UserNotificationState.NotPresent;
-        visibility.Sample(1);
-        Assert.NotNull(visibility.Sample(2));
+        _notification = state;
+        _locked = locked;
+        for (var second = 1; second <= 30; second++)
+        {
+            Assert.Null(visibility.Sample(second));
+        }
+        Assert.True(visibility.IsHidden);
+
+        _notification = UserNotificationState.AcceptsNotifications;
+        _locked = false;
+        visibility.Sample(31);
+        Assert.NotNull(visibility.Sample(32));
+        _notification = state;
+        _locked = locked;
+        for (var second = 33; second <= 40; second++)
+        {
+            Assert.Null(visibility.Sample(second));
+        }
+        Assert.False(visibility.IsHidden);
     }
 
-    /// <summary>The lock is read only when the foreground is unknown.</summary>
+    /// <summary>A real cover in a locked sample still wins (a screen saver window covering the monitor).</summary>
     [Fact]
-    public void TheLockIsReadOnlyWhenTheForegroundIsUnknown()
+    public void ACoverInALockedSampleStillHides()
+    {
+        var visibility = Make();
+        _locked = true;
+        _notification = UserNotificationState.NotPresent;
+        _cover = FullScreenCover.NotificationState;
+        Assert.NotNull(visibility.Sample(0));
+        Assert.True(visibility.IsHidden);
+    }
+
+    /// <summary>The (cached) lock is read on every sample that has no cover, whatever the foreground; a cover
+    /// decides without it.</summary>
+    [Fact]
+    public void TheLockIsReadWhenNothingCovers()
     {
         var reads = 0;
-        var foregroundUnknown = false;
-        var visibility = new Visibility(
-            () => new FullScreenReading(FullScreenCover.None, ForegroundUnknown: foregroundUnknown),
-            locked: () => { reads++; return false; });
+        var cover = FullScreenCover.None;
+        var visibility = new Visibility(() => new FullScreenReading(cover), locked: () => { reads++; return false; });
         visibility.Sample(0);
         visibility.Sample(1);
-        Assert.Equal(0, reads);
-        foregroundUnknown = true;
+        Assert.Equal(2, reads);
+        cover = FullScreenCover.NotificationState;
         visibility.Sample(2);
-        Assert.Equal(1, reads);
+        Assert.Equal(2, reads);
     }
 
     /// <summary>A foreground cover seen once and not yet decided is "pending": the welcome waits on it (a return
@@ -172,6 +203,23 @@ public sealed class VisibilityTests
         _cover = FullScreenCover.None;
         visibility.Sample(5);
         Assert.False(visibility.CoverPending);
+    }
+
+    /// <summary>A forced sample right after a sample (the return's fresh look, P1) does not count the same window
+    /// twice: the same-window count advances only for samples at least <see cref="Visibility.Interval"/> apart.
+    /// </summary>
+    [Fact]
+    public void AForcedSampleDoesNotCountTheSameWindowTwice()
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        _window = 3;
+        Assert.Null(visibility.Sample(0));
+        Assert.Null(visibility.Sample(0, force: true));
+        Assert.Null(visibility.Sample(0.5, force: true));
+        Assert.True(visibility.CoverPending);
+        // A second after the window was first counted (forced, since the forced sample at 0.5 was the last read).
+        Assert.NotNull(visibility.Sample(1, force: true));
     }
 
     // p3-6 re-review (b): the detail (with the exe name) is asked for only when the pets hide.

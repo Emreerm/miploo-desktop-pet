@@ -91,7 +91,11 @@ public sealed class FullScreenWatchTests
         Assert.True(locked.SeesNothing(locked: false));
         Assert.True(FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.AcceptsNotifications)).SeesNothing(locked: true));
         Assert.False(FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.AcceptsNotifications)).SeesNothing(locked: false));
-        Assert.False(FullScreenRules.Read(new FullScreenSnapshot(Video with { IsMinimized = true }, UserNotificationState.NotPresent)).SeesNothing(locked: true));
+        // p3-6 re-review R2: whatever the foreground (here a known, uncovering window; while locked it may be LockApp).
+        Assert.True(FullScreenRules.Read(new FullScreenSnapshot(Video with { IsMinimized = true }, UserNotificationState.NotPresent)).SeesNothing(locked: false));
+        Assert.True(FullScreenRules.Read(new FullScreenSnapshot(Video with { ClassName = "Windows.UI.Core.CoreWindow" }, UserNotificationState.AcceptsNotifications)).SeesNothing(locked: true));
+        Assert.False(FullScreenRules.Read(new FullScreenSnapshot(Video with { ClassName = "Windows.UI.Core.CoreWindow" }, UserNotificationState.AcceptsNotifications)).SeesNothing(locked: false));
+        Assert.False(FullScreenRules.Read(new FullScreenSnapshot(Video, UserNotificationState.NotPresent)).SeesNothing(locked: true));
         Assert.False(FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.RunningD3DFullScreen)).SeesNothing(locked: true));
 
         var keepsCaption = FullScreenRules.Read(new FullScreenSnapshot(

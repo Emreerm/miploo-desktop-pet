@@ -85,11 +85,12 @@ internal sealed class FakeFullScreenWatch : IFullScreenWatch
         return reading.Detail;
     }
 
-    /// <summary>What Windows reports while the session is locked: no foreground window, nobody present.</summary>
-    public void Locked()
+    /// <summary>What Windows reports while the session is locked: no foreground window (or, with
+    /// <paramref name="lockAppInFront"/>, the LockApp CoreWindow: a shell class, so no cover), nobody present.</summary>
+    public void Locked(bool lockAppInFront = false)
     {
         Value = FullScreenCover.None;
-        ForegroundUnknown = true;
+        ForegroundUnknown = !lockAppInFront;
         Notification = UserNotificationState.NotPresent;
     }
 
