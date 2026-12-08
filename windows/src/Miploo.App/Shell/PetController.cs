@@ -40,7 +40,7 @@ public sealed class PetController
     private WindowPlacement _window;
     /// <summary>Opaque area of the drawn frame in core points (Swift <c>hitRect</c>).</summary>
     private RectD _hitRect;
-    private (PetAction Action, int Index, Facing Facing) _shown;
+    private (PetAction Action, LoadedAction? Loaded, int Index, Facing Facing) _shown;
 
     /// <param name="pet">The loaded pet; it must have walk (<see cref="PetLoader"/> guarantees it).</param>
     /// <param name="size">The Pet Size setting.</param>
@@ -161,6 +161,7 @@ public sealed class PetController
         IsPressed = false;
         IsDragging = false;
         _lastTickTime = null;
+        Frame = MakeFrame();
     }
 
     /// <summary>Swift <c>update(dt:)</c>: advances the engine by <paramref name="dt"/> (0 only re-lays out) and
@@ -217,7 +218,7 @@ public sealed class PetController
         }
         _window = placement;
         _hitRect = PetMetrics.HitRect(loaded, index, facing, placement.Frame);
-        _shown = (action, index, facing);
+        _shown = (action, loaded, index, facing);
         Frame = MakeFrame();
     }
 
@@ -228,7 +229,26 @@ public sealed class PetController
         var onHit = _cursor is { } cursor && PetMetrics.Contains(_hitRect, _space.CursorPoint(cursor));
         return new PetFrame(_shown.Action, _shown.Index, _shown.Facing == Facing.Left, _window.Position, _window.Size,
             ClickThrough: !IsDragging && !onHit,
-            HitArea: IsDragging ? null : _space.ToWindowPixels(_hitRect, _window));
+            WindowRegion: DrawnRegion());
+    }
+
+    /// <summary>The window region that shows everything the frame draws; null (the whole window) while pressed or
+    /// dragged, as the window must take every click then, and for a frame that draws nothing.</summary>
+    private Avalonia.PixelRect? DrawnRegion()
+    {
+        if (IsPressed || IsDragging || _shown.Loaded is not { } loaded)
+        {
+            return null;
+        }
+        var left = _shown.Facing == Facing.Left;
+        var bounds = left ? loaded.FlippedDrawnBounds : loaded.DrawnBounds;
+        if (_shown.Index < 0 || _shown.Index >= bounds.Count || bounds[_shown.Index] is not { } drawn)
+        {
+            return null;
+        }
+        var image = loaded.Frames[_shown.Index];
+        return ScreenSpace.DrawnRegion(drawn, image.Width, image.Height, _window.PixelSize.Width,
+            _window.PixelSize.Height);
     }
 
     // MARK: - Petting
@@ -258,6 +278,7 @@ public sealed class PetController
         _downPoint = _space.FromPixels(cursorPx);
         _grabOffset = null;
         IsPressed = true;
+        Frame = MakeFrame(); // The whole window takes input while pressed.
         return Frame;
     }
 
@@ -304,6 +325,7 @@ public sealed class PetController
         else if (wasPressed)
         {
             EndPress();
+            Frame = MakeFrame();
         }
         return Frame;
     }

@@ -174,6 +174,46 @@ public sealed class ScreenSpace
         return right > left && bottom > top ? new ScreenPixelRect(left, top, right - left, bottom - top) : default;
     }
 
+    /// <summary>The window region (physical pixels relative to the window's top-left corner) that covers every drawn
+    /// pixel of <paramref name="drawn"/> (a source-pixel rect on a canvas of <paramref name="canvasColumns"/> x
+    /// <paramref name="canvasRows"/>) when the canvas is stretched nearest-neighbour over the whole window
+    /// (<paramref name="windowColumns"/> x <paramref name="windowRows"/>), with the same pixel-centre sampling as
+    /// <see cref="InsetPixels"/>, expanded by one pixel on each side as a safety margin and clipped to the window.
+    /// Null (the whole window) when an input is unusable; never empty for a usable input.</summary>
+    /// <remarks>Destination index d shows source index floor((d + 0.5)·S/D), so source indices [a, b) are shown by
+    /// destination indices [ceil(a·D/S − 0.5), ceil(b·D/S − 0.5)), computed in integers as
+    /// ceil((2·a·D − S) / (2·S)).</remarks>
+    public static ScreenPixelRect? DrawnRegion(Miploo.Core.PixelRect drawn, int canvasColumns, int canvasRows,
+                                               int windowColumns, int windowRows)
+    {
+        if (canvasColumns <= 0 || canvasRows <= 0 || windowColumns <= 0 || windowRows <= 0
+            || drawn.Width <= 0 || drawn.Height <= 0)
+        {
+            return null;
+        }
+        var (left, right) = DrawnSpan(drawn.X, drawn.X + drawn.Width, canvasColumns, windowColumns);
+        var (top, bottom) = DrawnSpan(drawn.Y, drawn.Y + drawn.Height, canvasRows, windowRows);
+        return new ScreenPixelRect(left, top, right - left, bottom - top);
+    }
+
+    /// <summary>Destination indices showing source indices [start, end), one more on each side, within
+    /// [0, destination); at least one index.</summary>
+    private static (int Start, int End) DrawnSpan(int start, int end, int source, int destination)
+    {
+        long s = Math.Clamp(start, 0, source);
+        long e = Math.Clamp(end, 0, source);
+        var first = CeilingDivide(2 * s * destination - source, 2L * source) - 1;
+        var last = CeilingDivide(2 * e * destination - source, 2L * source) + 1;
+        var clampedFirst = (int)Math.Clamp(first, 0, destination - 1);
+        var clampedEnd = (int)Math.Clamp(last, clampedFirst + 1, destination);
+        return (clampedFirst, clampedEnd);
+    }
+
+    /// <summary>ceil(numerator / denominator) for a positive denominator (C# division truncates toward zero, which
+    /// is already the ceiling for a negative quotient).</summary>
+    private static long CeilingDivide(long numerator, long denominator) =>
+        numerator / denominator + (numerator % denominator > 0 ? 1 : 0);
+
     /// <summary>Window rows between the bottom edge and the lowest opaque drawn row when a canvas of
     /// <paramref name="canvasRows"/> source rows, <paramref name="insetRows"/> of them transparent at the bottom, is
     /// stretched nearest-neighbour over <paramref name="windowRows"/> rows.</summary>

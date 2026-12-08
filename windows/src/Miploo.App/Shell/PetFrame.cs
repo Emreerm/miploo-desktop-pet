@@ -15,9 +15,12 @@ namespace Miploo.App.Shell;
 /// it nearest-neighbour (see <see cref="ScreenSpace.InsetPixels"/>).</param>
 /// <param name="ClickThrough">Mouse input passes to whatever is below the window (Swift
 /// <c>ignoresMouseEvents = !isDragging &amp;&amp; !hitRect.contains(mouseLocation)</c>).</param>
-/// <param name="HitArea">The part of the window that takes mouse input, in physical pixels relative to its top-left
-/// corner, for <c>IWindowStyler.SetHitArea</c>: the drawn frame's opaque area, an empty rect when the frame has no
-/// opaque pixel, and null (the whole window) while the pet is dragged.</param>
+/// <param name="WindowRegion">For <c>IWindowStyler.SetHitArea</c>, whose region mode clips drawing as well as input:
+/// the bounds of every pixel the frame draws (alpha &gt; 0, both facings) after the nearest-neighbour stretch, in
+/// physical pixels relative to the window's top-left corner, one pixel wider on each side and clipped to the window
+/// (<see cref="ScreenSpace.DrawnRegion"/>). Null (the whole window) while the pet is pressed or dragged and for a
+/// fully transparent frame; never an empty rect, which would hide the pet. Click-through and hover use the opaque
+/// hit rect (alpha &gt;= 128), not this.</param>
 public readonly record struct PetFrame(
     PetAction Action,
     int FrameIndex,
@@ -25,4 +28,4 @@ public readonly record struct PetFrame(
     ScreenPixelPoint WindowPosition,
     DipSize WindowSize,
     bool ClickThrough,
-    ScreenPixelRect? HitArea);
+    ScreenPixelRect? WindowRegion);

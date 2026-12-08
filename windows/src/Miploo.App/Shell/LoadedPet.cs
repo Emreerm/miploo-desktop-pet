@@ -24,6 +24,8 @@ public sealed class LoadedAction
         Flipped = Frames.Select(frame => frame.FlippedHorizontally()).ToArray();
         OpaqueBounds = Frames.Select(frame => frame.OpaqueBounds()).ToArray();
         FlippedOpaqueBounds = Flipped.Select(frame => frame.OpaqueBounds()).ToArray();
+        DrawnBounds = Frames.Select(MeasureDrawnBounds).ToArray();
+        FlippedDrawnBounds = Flipped.Select(MeasureDrawnBounds).ToArray();
         Timing = timing;
         Loops = loops;
         Scale = scale;
@@ -44,6 +46,14 @@ public sealed class LoadedAction
 
     /// <summary>Opaque bounds of each mirrored frame.</summary>
     public IReadOnlyList<SpriteRect?> FlippedOpaqueBounds { get; }
+
+    /// <summary>Bounds of every pixel with alpha &gt; 0 (anything drawn at all, top-left origin, pixels) of each frame;
+    /// null for a fully transparent frame. Wider than <see cref="OpaqueBounds"/> when the sprite has soft edges: a
+    /// window region that clips drawing must cover these, while hit testing keeps the opaque bounds.</summary>
+    public IReadOnlyList<SpriteRect?> DrawnBounds { get; }
+
+    /// <summary><see cref="DrawnBounds"/> of each mirrored frame.</summary>
+    public IReadOnlyList<SpriteRect?> FlippedDrawnBounds { get; }
 
     public ActionTiming Timing { get; }
 
@@ -79,6 +89,29 @@ public sealed class LoadedAction
             }
         }
         return inset == int.MaxValue ? 0 : inset;
+    }
+
+    /// <summary>Bounds of the pixels with alpha &gt; 0, or null when there are none.</summary>
+    private static SpriteRect? MeasureDrawnBounds(RgbaImage image)
+    {
+        int minX = image.Width, minY = image.Height, maxX = -1, maxY = -1;
+        var pixels = image.Pixels;
+        for (var y = 0; y < image.Height; y++)
+        {
+            var row = y * image.Width * 4;
+            for (var x = 0; x < image.Width; x++)
+            {
+                if (pixels[row + x * 4 + 3] == 0)
+                {
+                    continue;
+                }
+                minX = Math.Min(minX, x);
+                maxX = Math.Max(maxX, x);
+                minY = Math.Min(minY, y);
+                maxY = Math.Max(maxY, y);
+            }
+        }
+        return maxX < 0 ? null : new SpriteRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
     }
 
     private static SpriteRect? Union(IReadOnlyList<SpriteRect?> bounds)

@@ -410,7 +410,7 @@ public sealed class PetControllerTests
             driver.Tick();
             Assert.Equal(start + (cursor - down), driver.Frame.WindowPosition);
             Assert.False(driver.Frame.ClickThrough);
-            Assert.Null(driver.Frame.HitArea);
+            Assert.Null(driver.Frame.WindowRegion);
         }
     }
 
@@ -569,7 +569,7 @@ public sealed class PetControllerTests
         driver.Tick();
         var frame = driver.Frame;
         var window = driver.WindowPixels();
-        var hit = Assert.NotNull(frame.HitArea);
+        var hit = driver.HitArea();
 
         // The block covers columns 4..15 of 20 and rows 4..13 of 16 (2 rows below it); mirrored it is the same.
         var columns = window.Width / (double)ControllerPets.CanvasWidth;

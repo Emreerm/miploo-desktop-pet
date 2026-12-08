@@ -100,11 +100,14 @@ internal sealed class ControllerDriver
     /// <summary>The middle pixel of the current frame's hit area, in screen pixels.</summary>
     public PixelPoint OnPet()
     {
-        var area = Frame.HitArea ?? throw new InvalidOperationException("No hit area while dragging.");
+        var area = HitArea();
         Assert.True(area.Width > 0 && area.Height > 0, "The frame has no opaque pixel.");
         return new PixelPoint(Frame.WindowPosition.X + area.X + area.Width / 2,
             Frame.WindowPosition.Y + area.Y + area.Height / 2);
     }
+
+    /// <summary>The opaque hit rect in window-relative physical pixels.</summary>
+    public ScreenRect HitArea() => Space.ToWindowPixels(Controller.HitRect, Controller.Window);
 
     /// <summary>The window in physical pixels.</summary>
     public ScreenRect WindowPixels() => WindowPixels(Frame, Space.Scale);
