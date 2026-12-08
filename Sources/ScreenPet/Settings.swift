@@ -125,8 +125,9 @@ final class Settings {
         guard !launchAtLoginFailed, Bundle.main.bundleURL.pathExtension == "app" else { return .unavailable }
         switch SMAppService.mainApp.status {
         case .enabled, .requiresApproval: return .on
-        case .notRegistered: return .off
-        case .notFound: return .unavailable
+        // `.notFound` is also what an app that has never registered reports (seen on an ad-hoc signed and on a
+        // sandboxed build), so the item stays available; a registration that throws turns it off below.
+        case .notRegistered, .notFound: return .off
         @unknown default: return .unavailable
         }
     }
