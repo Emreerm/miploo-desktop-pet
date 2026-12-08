@@ -24,6 +24,8 @@ public sealed class PetWindow : Window, IPetWindow
     private PetFrame? _applied;
     /// <summary>Set by a press this window accepted, until its release or the capture is lost.</summary>
     private bool _pressing;
+
+    public bool HoldsPress => _pressing;
     private bool _closed;
 
     public PetWindow(PetController controller, IPlatform platform, Action<Exception> onFailure)
@@ -73,14 +75,6 @@ public sealed class PetWindow : Window, IPetWindow
         Closed += (_, _) => ReleaseBitmaps();
     }
 
-    /// <summary>The frame's window size in physical pixels (it is a whole number of pixels divided by the scale).</summary>
-    private PixelSize PixelSizeOf(PetFrame frame)
-    {
-        var scale = _controller.Space.Scale;
-        return new PixelSize(Math.Max((int)Math.Round(frame.WindowSize.Width * scale), 1),
-            Math.Max((int)Math.Round(frame.WindowSize.Height * scale), 1));
-    }
-
     public void ShowPet()
     {
         // The overlay styles go on before the window shows (no taskbar flash, no activation), then the first frame
@@ -108,8 +102,9 @@ public sealed class PetWindow : Window, IPetWindow
         }
         var previous = _applied;
         var all = previous is null;
-        var pixels = PixelSizeOf(frame);
-        var resized = all || previous!.Value.WindowSize != frame.WindowSize;
+        // Physical pixels, the same on every monitor; the DIPs Avalonia wants depend on the monitor the window is on.
+        var pixels = new PixelSize(Math.Max(frame.WindowPixelSize.Width, 1), Math.Max(frame.WindowPixelSize.Height, 1));
+        var resized = all || previous!.Value.WindowPixelSize != frame.WindowPixelSize;
         if (resized)
         {
             var scaling = RenderScaling > 0 ? RenderScaling : _controller.Space.Scale;

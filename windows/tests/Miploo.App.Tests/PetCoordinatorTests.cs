@@ -156,8 +156,20 @@ public sealed class PetCoordinatorTests : IDisposable
         Assert.Equal(coordinator.Controllers[0].Frame, window.Applied[^1]);
     }
 
+    private void FireTicks(int count, double from = 1)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            _platform.Clock.Seconds = from + i / 30.0;
+            _ticks.Fire();
+        }
+    }
+
+    private int LinesContaining(string text) =>
+        Log.Split('\n').Count(line => line.Contains(text, StringComparison.Ordinal));
+
     [Fact]
-    public void APetThatThrowsIsHiddenOnceAndTheOthersGoOn()
+    public void APetWhoseTickKeepsFailingIsHiddenAndTheOthersGoOn()
     {
         var first = AddPet("Ada");
         AddPet("Bob");
@@ -166,31 +178,111 @@ public sealed class PetCoordinatorTests : IDisposable
         var failing = _windows.Created[0];
         failing.ThrowOnApply = true;
 
-        _platform.Clock.Seconds = 1;
-        _ticks.Fire();
-        _platform.Clock.Seconds = 1.1;
-        _ticks.Fire();
+        FireTicks(PetCoordinator.FailureLimit - 1);
+        Assert.False(failing.Closed);
+        Assert.Equal(2, coordinator.Controllers.Count);
+
+        FireTicks(1, from: 5);
 
         Assert.True(failing.Closed);
         Assert.Single(coordinator.Controllers);
-        Assert.Equal(3, _windows.Created[1].Applied.Count);
-        Assert.Single(Log.Split('\n'), line => line.Contains($"pet {first}: hidden after an error", StringComparison.Ordinal));
+        Assert.Equal(1 + PetCoordinator.FailureLimit, _windows.Created[1].Applied.Count);
+        // Thirty failures in one second: one error line, one hidden line.
+        Assert.Equal(1, LinesContaining($"pet {first}: error (InvalidOperationException: window gone)"));
+        Assert.Equal(1, LinesContaining($"pet {first}: hidden after an error"));
         Assert.True(_ticks.IsRunning);
     }
 
     [Fact]
-    public void AWindowsInputFailureHidesThatPet()
+    public void AGoodTickClearsTheFailureCount()
     {
         AddPet("Ada");
+        var coordinator = Coordinator();
+        coordinator.Start(coordinator.LoadShown());
+        var window = _windows.Created[0];
+
+        for (var round = 0; round < 3; round++)
+        {
+            window.ThrowOnApply = true;
+            FireTicks(PetCoordinator.FailureLimit - 1, from: 1 + round);
+            window.ThrowOnApply = false;
+            _platform.Pointer.Position = new PixelPoint(round, 0); // A new frame, so the window applies it.
+            FireTicks(1, from: 1.99 + round);
+        }
+
+        Assert.False(window.Closed);
+        Assert.Single(coordinator.Controllers);
+    }
+
+    [Fact]
+    public void AnInputFailureIsLoggedAndThePetStays()
+    {
+        var id = AddPet("Ada");
         var coordinator = Coordinator();
         coordinator.Start(coordinator.LoadShown());
 
         _windows.Created[0].OnFailure(new InvalidOperationException("boom"));
 
+        Assert.False(_windows.Created[0].Closed);
+        Assert.Single(coordinator.Controllers);
+        Assert.Contains($"pet {id}: error (InvalidOperationException: boom)", Log);
+    }
+
+    [Fact]
+    public void RepeatedInputFailuresHideThePet()
+    {
+        AddPet("Ada");
+        var coordinator = Coordinator();
+        coordinator.Start(coordinator.LoadShown());
+
+        for (var i = 0; i < PetCoordinator.FailureLimit; i++)
+        {
+            _windows.Created[0].OnFailure(new InvalidOperationException("boom"));
+        }
+
         Assert.True(_windows.Created[0].Closed);
         Assert.Empty(coordinator.Controllers);
         Assert.False(_ticks.IsRunning);
         Assert.Contains("hidden after an error (InvalidOperationException: boom)", Log);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void ACapturedPressCountsAsAButtonDown(bool holdsPress, bool polled, bool expected) =>
+        Assert.Equal(expected, PetCoordinator.ButtonDownForTick(holdsPress, polled));
+
+    /// <summary>Touch and pen: Windows can poll the left button as up while a finger drags the pet. While the window
+    /// holds the captured press, ticks keep the drag going; once it no longer does, the polled "up" ends it.</summary>
+    [Fact]
+    public void ADragHeldByTheWindowSurvivesAPolledButtonUp()
+    {
+        AddPet("Ada");
+        var coordinator = Coordinator();
+        coordinator.Start(coordinator.LoadShown());
+        var controller = coordinator.Controllers[0];
+        var window = _windows.Created[0];
+        FireTicks(1);
+        var area = Space.ToWindowPixels(controller.HitRect, controller.Window);
+        var down = new PixelPoint(controller.Frame.WindowPosition.X + area.X + area.Width / 2,
+            controller.Frame.WindowPosition.Y + area.Y + area.Height / 2);
+        _platform.Pointer.Position = down;
+        controller.PointerPressed(down);
+        window.HoldsPress = true;
+        var moved = new PixelPoint(down.X + 20, down.Y - 20);
+        _platform.Pointer.Position = moved;
+        controller.PointerMoved(moved);
+        Assert.True(controller.IsDragging);
+
+        _platform.Pointer.AnyButtonDown = false; // What GetAsyncKeyState may say during a touch drag.
+        FireTicks(5, from: 2);
+        Assert.True(controller.IsDragging);
+
+        window.HoldsPress = false;
+        FireTicks(1, from: 3);
+        Assert.False(controller.IsDragging);
     }
 
     [Fact]
@@ -328,6 +420,7 @@ public sealed class PetCoordinatorTests : IDisposable
         public bool Shown { get; private set; }
         public bool Closed { get; private set; }
         public bool ThrowOnApply { get; set; }
+        public bool HoldsPress { get; set; }
 
         public void ShowPet()
         {

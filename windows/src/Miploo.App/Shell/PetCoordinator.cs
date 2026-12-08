@@ -15,6 +15,10 @@ public interface IPetWindow
 
     /// <summary>Closes the window for good and releases its bitmaps.</summary>
     void ClosePet();
+
+    /// <summary>True while the window holds pointer capture for a press it forwarded to the controller, until the
+    /// release or the capture is lost.</summary>
+    bool HoldsPress { get; }
 }
 
 public interface IPetWindowFactory
@@ -41,8 +45,11 @@ public interface IScreenSource
 /// <see cref="PetLibrary.MaximumPets"/>, in library order. They are read once (<see cref="LoadShown"/>, off the UI
 /// thread) and started once (<see cref="Start"/>, on the UI thread): changes to the library made while the app runs
 /// are seen at the next launch.</para>
-/// <para>Nothing a pet does stops the app or the other pets: a pet that fails to load is logged and left out, and a
-/// pet whose tick or input handling throws is logged once and hidden (its window closed, its ticks stopped).</para>
+/// <para>Nothing a pet does stops the app or the other pets: a pet that fails to load or to start is logged and left
+/// out. An exception from a pet's tick, input handling or screen change is logged (through an
+/// <see cref="ErrorThrottle"/>: the first of each message at once, then at most once a minute with a count) and the
+/// pet goes on; after <see cref="FailureLimit"/> failures in a row without a good tick in between it is hidden (its
+/// window closed, its ticks stopped).</para>
 /// <para>Not thread-safe except <see cref="LoadShown"/>: use it on the UI thread.</para>
 /// </remarks>
 public sealed class PetCoordinator
@@ -57,8 +64,12 @@ public sealed class PetCoordinator
     private readonly List<Entry> _entries = [];
     private IReadOnlyList<LoadedPet>? _pending;
     private ScreenSpace? _space;
+    private readonly ErrorThrottle _errors;
     private bool _started;
     private bool _stopped;
+
+    /// <summary>Failures in a row (about one second of ticks) after which a pet is hidden.</summary>
+    public const int FailureLimit = 30;
 
     /// <param name="library">The pet library, read by <see cref="LoadShown"/>.</param>
     /// <param name="platform">Clock, pointer and window styles.</param>
@@ -86,6 +97,10 @@ public sealed class PetCoordinator
         _log = log;
         _random = random ?? (() => new SystemRandomSource());
         _ticker = new PetTicker(platform.Clock, ticks);
+        _errors = new ErrorThrottle(() => platform.Clock.Seconds, line => _log?.Write(line));
+        // Steps catch their own exceptions; this hears anything else the ticker runs (later after-tick work).
+        _ticker.OnError = error => _errors.Report($"ticker|{error.GetType().Name}|{error.Message}",
+            FormattableString.Invariant($"ticker: {error.GetType().Name}: {error.Message}"));
     }
 
     public PetSize Size { get; }
@@ -186,7 +201,7 @@ public sealed class PetCoordinator
             var controller = new PetController(pet, Size, space, startX, _random());
             entry = new Entry(pet.Id, controller);
             var current = entry;
-            entry.Window = _windows.Create(controller, error => Fail(current, error));
+            entry.Window = _windows.Create(controller, error => Failed(current, error));
             _entries.Add(entry);
             entry.Window.ShowPet();
             _ticker.Add(entry, tick => Step(current, tick));
@@ -220,14 +235,24 @@ public sealed class PetCoordinator
                 entry.Controller.ResetClock();
             }
             var pointer = _platform.Pointer;
-            var frame = entry.Controller.Tick(tick.Now, pointer.Position, pointer.AnyButtonDown);
+            var down = ButtonDownForTick(entry.Window?.HoldsPress == true, pointer.AnyButtonDown);
+            var frame = entry.Controller.Tick(tick.Now, pointer.Position, down);
             entry.Window?.Apply(frame);
+            entry.Failures = 0;
         }
         catch (Exception error)
         {
-            Fail(entry, error);
+            Failed(entry, error);
         }
     }
+
+    /// <summary>The button state a tick hands the controller. While the window holds capture for a press it forwarded,
+    /// the press is still on, whatever the poll says: on Windows <c>GetAsyncKeyState(VK_LBUTTON)</c> can read "up"
+    /// while a finger or pen is down, which would end every touch drag after one tick. The window's release and
+    /// capture-lost events end such a press. Without a captured press the polled state decides, so a mouse-up lost
+    /// to another window still ends a drag.</summary>
+    internal static bool ButtonDownForTick(bool windowHoldsPress, bool polledButtonDown) =>
+        windowHoldsPress || polledButtonDown;
 
     private void OnScreensChanged(object? sender, EventArgs e)
     {
@@ -254,13 +279,30 @@ public sealed class PetCoordinator
             }
             catch (Exception error)
             {
-                Fail(entry, error);
+                Failed(entry, error);
             }
         }
         StartPending();
     }
 
-    /// <summary>Hides a pet that threw: logs once, stops its ticks and closes its window. The other pets go on.</summary>
+    /// <summary>One failure of a running pet: logged (throttled per pet and message); the pet is hidden once
+    /// <see cref="FailureLimit"/> failures came in a row.</summary>
+    private void Failed(Entry entry, Exception error)
+    {
+        if (entry.Failed)
+        {
+            return;
+        }
+        var what = $"{error.GetType().Name}: {error.Message}";
+        _errors.Report($"pet|{entry.Id}|{what}", FormattableString.Invariant($"pet {entry.Id}: error ({what})"));
+        entry.Failures++;
+        if (entry.Failures >= FailureLimit)
+        {
+            Fail(entry, error);
+        }
+    }
+
+    /// <summary>Hides a pet: logs once, stops its ticks and closes its window. The other pets go on.</summary>
     private void Fail(Entry entry, Exception error)
     {
         if (entry.Failed)
@@ -317,5 +359,8 @@ public sealed class PetCoordinator
         public PetController Controller { get; } = controller;
         public IPetWindow? Window { get; set; }
         public bool Failed { get; set; }
+
+        /// <summary>Failures since the last good tick.</summary>
+        public int Failures { get; set; }
     }
 }
