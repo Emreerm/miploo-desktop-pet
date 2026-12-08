@@ -86,6 +86,11 @@ public sealed class GridSavePreparation
 /// <summary>Saves the rows of a grid sheet, for the import window (and a CLI, if any): each action with frame-count
 /// hint <c>PetAction.GridFrameCount</c> and its row crop as the source, at the size it was drawn (scale 1.0) when
 /// the walk drawn with it is saved too. Never modifies the rows or images it is given.</summary>
+/// <remarks>Stateless and thread-safe; what blocks is the store (see the <see cref="PetStore"/> remarks): run
+/// <see cref="Prepare"/> off the lock and off the UI thread, then <see cref="Save"/> inside
+/// <see cref="PetLibrary.Writing{T}"/>. The write methods refuse a read-only store (<see cref="PetStore.IsReadOnly"/>)
+/// up front with <see cref="InvalidOperationException"/>, so a store from <see cref="PetLibrary.Store"/> passed by
+/// mistake is reported as the misuse it is, not as rows that failed to save.</remarks>
 public static class GridImporter
 {
     private static readonly IReadOnlyCollection<int> NoFrames = [];
@@ -109,11 +114,18 @@ public static class GridImporter
     /// <exception cref="SpriteSheetException">The row failed (its own error).</exception>
     /// <exception cref="PetStoreException"><c>TooFewFrames</c> when fewer than
     /// <see cref="PetStore.MinimumKeptFrames"/> stay visible.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="store"/> is read-only (checked first).</exception>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ImageError"><c>Unwritable</c>: an image cannot be encoded as PNG.</exception>
+    /// <exception cref="IOException">The save failed on disk (see the <see cref="PetStore"/> save
+    /// methods).</exception>
+    /// <exception cref="UnauthorizedAccessException">The save was denied access.</exception>
     public static void SaveRow(GridRow row, IReadOnlyCollection<int> excluded, PetStore store, double scale = 1.0,
                                PetStore.EncodedFrames? encoded = null)
     {
         ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(store);
+        RequireWritable(store);
         var sheet = row.Result.Get();
         if (encoded is not null)
         {
@@ -128,7 +140,10 @@ public static class GridImporter
     /// <summary>The slow parts of <see cref="Save"/>, done ahead so they run before a lock is taken: every row's
     /// PNG bytes, the stored walk, and the re-estimated scale of each stored action against the new walk. A row
     /// that fails to encode is left out (<see cref="Save"/> encodes it itself); an action stored after this ran is
-    /// estimated by <see cref="Save"/>.</summary>
+    /// estimated by <see cref="Save"/>. Only reads: <paramref name="store"/> may be read-only (from
+    /// <see cref="PetLibrary.Store"/>). Every read or encode error is absorbed (the row or action is left to
+    /// <see cref="Save"/>).</summary>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static GridSavePreparation Prepare(IReadOnlyList<GridRow> rows,
                                               IReadOnlyDictionary<PetAction, IReadOnlyCollection<int>> excluded,
                                               PetStore store)
@@ -174,7 +189,11 @@ public static class GridImporter
     /// <paramref name="onSaveError"/> gets each write error (the row is also reported as <c>SaveFailed</c>).
     /// Does not post the change signal: the caller posts it once when anything was saved.
     /// <paramref name="prepared"/> (from <see cref="Prepare"/>) supplies the encoded rows, the stored walk and the
-    /// kept actions' new scales, so only cheap reads and the writes happen here.</summary>
+    /// kept actions' new scales, so only cheap reads and the writes happen here. A row whose write throws is
+    /// reported, never rethrown; only <see cref="OutOfMemoryException"/> escapes a row.</summary>
+    /// <exception cref="InvalidOperationException"><paramref name="store"/> is read-only (checked before anything is
+    /// read or written).</exception>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static GridSaveOutcome Save(IReadOnlyList<GridRow> rows,
                                        IReadOnlyDictionary<PetAction, IReadOnlyCollection<int>> excluded,
                                        PetStore store, GridSavePreparation? prepared = null,
@@ -183,6 +202,7 @@ public static class GridImporter
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(excluded);
         ArgumentNullException.ThrowIfNull(store);
+        RequireWritable(store);
         var storedBefore = StoredActions(store);
         var storedWalk = prepared is not null ? prepared.StoredWalk : NonEmpty(TryLoadFrames(store, PetAction.Walk));
         var encoded = prepared?.Encoded ?? new Dictionary<PetAction, PetStore.EncodedFrames>();
@@ -229,6 +249,17 @@ public static class GridImporter
             skipped: rows.Where(row => skipReasons.ContainsKey(row.Action))
                 .Select(row => new GridSkip(row.Action, skipReasons[row.Action])).ToList(),
             kept: kept);
+    }
+
+    /// <summary>Refuses a store that cannot write, which every row would otherwise report as a failed save.</summary>
+    /// <exception cref="InvalidOperationException"><paramref name="store"/> is read-only.</exception>
+    private static void RequireWritable(PetStore store)
+    {
+        if (store.IsReadOnly)
+        {
+            throw new InvalidOperationException(
+                $"The pet store for {store.Root} is read-only; save the grid inside PetLibrary.Writing with the store it hands out.");
+        }
     }
 
     private static IReadOnlyCollection<int> Excluded(IReadOnlyDictionary<PetAction, IReadOnlyCollection<int>> excluded,

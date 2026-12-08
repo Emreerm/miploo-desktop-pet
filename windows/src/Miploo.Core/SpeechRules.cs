@@ -2,7 +2,9 @@ namespace Miploo.Core;
 
 /// <summary>One pet's talk state. <c>now</c> is a monotonic time in seconds. A mutable Swift struct, so a class here.
 /// Draws from the random source in the Swift order: the first ambient time in the constructor; per line the
-/// probability roll, then the line, then the next ambient time.</summary>
+/// probability roll, then the line, then the next ambient time.
+/// <para>Not thread-safe: mutable state and no locking (the Swift value type was never shared). Create, step and
+/// read it on one thread, the UI thread in the app.</para></summary>
 public sealed class SpeechRules
 {
     /// <summary>Least time between two of this pet's lines.</summary>

@@ -7,7 +7,10 @@ namespace Miploo.Core;
 /// most recent half deck goes to the back of the new round, so the first card after a reshuffle is never the last one
 /// dealt and no exchange comes back within half a deck.</para>
 /// A mutable Swift struct, so a class here. One draw per deal (<see cref="IRandomSource.NextIndex"/> over the
-/// candidates in table order), as Swift's <c>randomElement(using:)</c>.</summary>
+/// candidates in table order), as Swift's <c>randomElement(using:)</c>.
+/// <para>Not thread-safe: mutable state and no locking (the Swift value type was never shared). Create, step and
+/// read it on one thread, the UI thread in the app; the one deck every pet draws from is used on that thread
+/// only.</para></summary>
 public sealed class GreetingDeck
 {
     /// <summary>One language's state, by exchange id.</summary>

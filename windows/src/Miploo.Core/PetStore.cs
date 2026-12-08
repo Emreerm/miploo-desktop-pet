@@ -135,7 +135,26 @@ internal interface IPetStoreFaults
 /// after it returned.</item>
 /// <item><see cref="WithCallerLocking"/> is the explicit opt-in for a folder outside any library, or a caller that
 /// excludes every other writer itself.</item>
-/// </list></remarks>
+/// </list>
+/// <para>One process per pet folder. Every load runs crash recovery (<see cref="PetRecovery"/>) without any lock,
+/// and recovery tells a save in progress from a dead one only by the claims this process keeps in memory. A load in a
+/// second process can therefore roll this process's save back or forward in the middle of its folder swap, and a
+/// write there treats it as dead. Only one process may use a library root (or a caller-locked folder) at a time;
+/// the Windows app enforces that with a named mutex keyed by the root (see the <see cref="PetLibrary"/>
+/// remarks).</para>
+/// <para>Threads. A store holds no mutable state of its own, and its in-process claims are thread-safe: loads may run
+/// on any thread, at the same time as each other and as a save in this process. Writes run one at a time per pet
+/// folder: a library store writes on the thread running the <see cref="PetLibrary.Writing{T}"/> or
+/// <see cref="PetLibrary.AddPetIfEmpty"/> body, not on another thread it hands the store to. Every load and write
+/// blocks on disk; a load can also wait up to 2 s for a save in this process to move an action folder back in, and a
+/// write up to 1.91 s per file operation on the Windows retry pauses. Keep them off the UI thread.
+/// <see cref="Fingerprint"/> only reads <c>pet.json</c>; <see cref="PostChanged"/> runs the signal on the calling
+/// thread.</para>
+/// <para>Errors. File-system errors from writes come through unwrapped: <see cref="IOException"/> and
+/// <see cref="UnauthorizedAccessException"/> (which is not an <see cref="IOException"/>). Loads wrap them: a manifest
+/// that cannot be read is <see cref="PetStoreErrorKind.CorruptManifest"/>, an image that cannot be read is
+/// <see cref="ImageErrorKind.Unreadable"/>. No <c>JsonException</c> escapes (it becomes
+/// <see cref="PetStoreErrorKind.CorruptManifest"/>). Callers should catch <see cref="Exception"/>.</para></remarks>
 public sealed class PetStore
 {
     /// <summary>Every stored action keeps at least this many visible frames; one frame is not an animation.</summary>
@@ -180,6 +199,8 @@ public sealed class PetStore
     /// <param name="changeSignal">Posted by <see cref="PostChanged"/>; null posts nothing.</param>
     /// <param name="signalFailed">Receives an exception thrown by <paramref name="changeSignal"/>, which
     /// <see cref="PostChanged"/> never rethrows; null ignores it.</param>
+    /// <exception cref="ArgumentException"><paramref name="root"/> is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="root"/> is null.</exception>
     public static PetStore WithCallerLocking(string root, IChangeSignal? changeSignal = null,
                                              Action<Exception>? signalFailed = null) =>
         new(root, PetStoreAccess.CallerLocking, changeSignal, signalFailed: signalFailed);
@@ -212,7 +233,8 @@ public sealed class PetStore
     }
 
     /// <summary>Returns an empty manifest when <c>pet.json</c> does not exist yet.</summary>
-    /// <exception cref="PetStoreException"><c>CorruptManifest</c> when it cannot be read or decoded.</exception>
+    /// <exception cref="PetStoreException"><c>CorruptManifest</c> when it cannot be read (the file-system error is the
+    /// inner exception) or decoded.</exception>
     public PetManifest LoadManifest()
     {
         Recover();
@@ -224,6 +246,14 @@ public sealed class PetStore
     /// again repairs the store. Throws <c>TooFewFrames</c> before writing anything when fewer than
     /// <see cref="MinimumKeptFrames"/> stay visible. Walk's scale is always stored as 1.0, fps as the action's
     /// default. The caller's images are only read.</summary>
+    /// <exception cref="PetStoreException"><c>TooFewFrames</c>, before anything is written.</exception>
+    /// <exception cref="ImageError"><c>Unwritable</c>: an image cannot be encoded as PNG.</exception>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="InvalidOperationException">The store is read-only (<see cref="IsReadOnly"/>).</exception>
+    /// <exception cref="IOException">An interrupted earlier save could not be repaired yet ("try again"), or a file
+    /// write, flush, move or delete failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the folder or a file in it was denied (also a
+    /// read-only <c>pet.json</c>).</exception>
     public void SaveAction(PetAction action, RgbaImage source, IReadOnlyList<RgbaImage> frames,
                            IReadOnlyCollection<int> excluded, double scale, int? frameCountHint)
     {
@@ -258,6 +288,7 @@ public sealed class PetStore
 
     /// <summary>Encodes the source and every frame as PNG. Slow; run it before taking any lock.</summary>
     /// <exception cref="ImageError">An image cannot be encoded (for example an empty one).</exception>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static EncodedFrames Encode(RgbaImage source, IReadOnlyList<RgbaImage> frames)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -267,6 +298,13 @@ public sealed class PetStore
 
     /// <summary><see cref="SaveAction(PetAction, RgbaImage, IReadOnlyList{RgbaImage}, IReadOnlyCollection{int}, double, int?)"/>
     /// with frames already encoded: writes the bytes, swaps the folder in and updates the manifest.</summary>
+    /// <exception cref="PetStoreException"><c>TooFewFrames</c>, before anything is written.</exception>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="InvalidOperationException">The store is read-only (<see cref="IsReadOnly"/>).</exception>
+    /// <exception cref="IOException">An interrupted earlier save could not be repaired yet ("try again"), or a file
+    /// write, flush, move or delete failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the folder or a file in it was denied (also a
+    /// read-only <c>pet.json</c>).</exception>
     public void SaveAction(PetAction action, EncodedFrames encoded, IReadOnlyCollection<int> excluded, double scale,
                            int? frameCountHint)
     {
@@ -284,6 +322,12 @@ public sealed class PetStore
 
     /// <summary>Rewrites only the stored scale of <paramref name="action"/> (walk stays 1.0); does nothing when it
     /// was never saved. A scale that is not finite or not positive is stored as 1.0 (<see cref="StoredScale"/>).</summary>
+    /// <exception cref="PetStoreException"><c>CorruptManifest</c>: <c>pet.json</c> cannot be read or decoded.</exception>
+    /// <exception cref="InvalidOperationException">The store is read-only (<see cref="IsReadOnly"/>).</exception>
+    /// <exception cref="IOException">An interrupted earlier save could not be repaired yet ("try again"), or a file
+    /// write, flush, move or delete failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the folder or a file in it was denied (also a
+    /// read-only <c>pet.json</c>).</exception>
     public void SetScale(double scale, PetAction action)
     {
         EnsureWritable();
@@ -299,6 +343,14 @@ public sealed class PetStore
     /// <summary>Rewrites only which frames of <paramref name="action"/> are left out; its frames, scale and hint
     /// stay. Throws <c>TooFewFrames</c> before writing when fewer than <see cref="MinimumKeptFrames"/> would stay
     /// visible; does nothing when it was never saved.</summary>
+    /// <exception cref="PetStoreException"><c>TooFewFrames</c>, before anything is written; <c>CorruptManifest</c>:
+    /// <c>pet.json</c> cannot be read or decoded.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="excluded"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The store is read-only (<see cref="IsReadOnly"/>).</exception>
+    /// <exception cref="IOException">An interrupted earlier save could not be repaired yet ("try again"), or a file
+    /// write, flush, move or delete failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the folder or a file in it was denied (also a
+    /// read-only <c>pet.json</c>).</exception>
     public void SetExcludedFrames(IReadOnlyCollection<int> excluded, PetAction action)
     {
         EnsureWritable();
@@ -317,6 +369,10 @@ public sealed class PetStore
     }
 
     /// <summary>Frames for playback, with excluded frames removed. Empty when the action was never saved.</summary>
+    /// <exception cref="PetStoreException"><c>CorruptManifest</c>: <c>pet.json</c> cannot be read or decoded;
+    /// <c>MissingFrame</c>: the manifest lists a frame whose file is gone.</exception>
+    /// <exception cref="ImageError"><c>Unreadable</c>: a frame file cannot be read (the file-system error is the
+    /// inner exception) or decoded.</exception>
     public IReadOnlyList<RgbaImage> LoadFrames(PetAction action)
     {
         if (!LoadManifest().Actions.TryGetValue(action.RawValue, out var entry))
@@ -330,6 +386,10 @@ public sealed class PetStore
 
     /// <summary>The first frame played (excluded frames skipped), for a thumbnail; null when the action was never
     /// saved. Reads one image, not the whole animation.</summary>
+    /// <exception cref="PetStoreException"><c>CorruptManifest</c>: <c>pet.json</c> cannot be read or decoded;
+    /// <c>MissingFrame</c>: the manifest lists a frame whose file is gone.</exception>
+    /// <exception cref="ImageError"><c>Unreadable</c>: a frame file cannot be read (the file-system error is the
+    /// inner exception) or decoded.</exception>
     public RgbaImage? LoadFirstFrame(PetAction action)
     {
         if (!LoadManifest().Actions.TryGetValue(action.RawValue, out var entry))
@@ -343,6 +403,10 @@ public sealed class PetStore
     }
 
     /// <summary>Every saved frame, including excluded ones. Empty when the action was never saved.</summary>
+    /// <exception cref="PetStoreException"><c>CorruptManifest</c>: <c>pet.json</c> cannot be read or decoded;
+    /// <c>MissingFrame</c>: the manifest lists a frame whose file is gone.</exception>
+    /// <exception cref="ImageError"><c>Unreadable</c>: a frame file cannot be read (the file-system error is the
+    /// inner exception) or decoded.</exception>
     public IReadOnlyList<RgbaImage> LoadAllFrames(PetAction action)
     {
         if (!LoadManifest().Actions.TryGetValue(action.RawValue, out var entry))
@@ -352,6 +416,10 @@ public sealed class PetStore
         return FrameIndices(entry).Select(index => LoadImage(action, FrameName(index))).ToList();
     }
 
+    /// <summary>The row crop or sheet the action was cut from (<c>source.png</c>).</summary>
+    /// <exception cref="PetStoreException"><c>MissingFrame</c>: <c>source.png</c> is missing (also for an action that
+    /// was never saved).</exception>
+    /// <exception cref="ImageError"><c>Unreadable</c>: it cannot be read or decoded.</exception>
     public RgbaImage LoadSource(PetAction action)
     {
         Recover();
@@ -361,6 +429,13 @@ public sealed class PetStore
     /// <summary>Reads the manifest first, so a corrupt manifest throws before anything is deleted. The folder is
     /// renamed aside in one step and then deleted, so a file held open on Windows cannot leave half an action.
     /// Set-aside <c>-old-</c> folders of this action are retired too, so none can be restored afterwards.</summary>
+    /// <exception cref="PetStoreException"><c>CorruptManifest</c>: <c>pet.json</c> cannot be read or decoded
+    /// (nothing is deleted).</exception>
+    /// <exception cref="InvalidOperationException">The store is read-only (<see cref="IsReadOnly"/>).</exception>
+    /// <exception cref="IOException">An interrupted earlier save could not be repaired yet ("try again"), or a file
+    /// write, flush, move or delete failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the folder or a file in it was denied (also a
+    /// read-only <c>pet.json</c>).</exception>
     public void RemoveAction(PetAction action)
     {
         EnsureWritable();

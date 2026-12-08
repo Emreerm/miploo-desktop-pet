@@ -129,7 +129,9 @@ public static class SpeechTriggers
     }
 }
 
-/// <summary>One bubble at a time across pets. A mutable Swift struct, so a class here; the app keeps one.</summary>
+/// <summary>One bubble at a time across pets. A mutable Swift struct, so a class here; the app keeps one.
+/// <para>Not thread-safe: mutable state and no locking (the Swift value type was never shared). Create, step and
+/// read it on one thread, the UI thread in the app; every pet claims through it on that thread.</para></summary>
 public sealed class SpeechArbiter
 {
     private string? _holder;

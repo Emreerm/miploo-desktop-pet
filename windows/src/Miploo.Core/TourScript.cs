@@ -38,7 +38,9 @@ public enum TourStep
 /// <see cref="TourStep.MakeYourOwn"/> limit, each with <see cref="Command.CloseCard"/>.</item>
 /// </list>
 /// A mutable Swift struct, so a class here; <see cref="Clone"/> stands in for the struct copy a test makes. The
-/// Swift <c>step</c> property is <see cref="CurrentStep"/>, since <see cref="Step"/> is the method.</summary>
+/// Swift <c>step</c> property is <see cref="CurrentStep"/>, since <see cref="Step"/> is the method.
+/// <para>Not thread-safe: mutable state and no locking (the Swift value type was never shared). Create, step and
+/// read it on one thread, the UI thread in the app.</para></summary>
 public sealed class TourScript
 {
     /// <summary>What the app carries out. Value equality, like the Swift enum.</summary>

@@ -6,7 +6,9 @@ namespace Miploo.Core;
 /// has stayed within <see cref="RestTolerance"/> of that point since. A pet walking under a cursor that has not moved
 /// never counts, and a cursor travelling across the pet restarts the dwell on every movement. Once the pet is petted,
 /// being on it is enough, so stroking it keeps the petting going.
-/// A class because the Swift struct is mutated in place and no test compares two values.</summary>
+/// A class because the Swift struct is mutated in place and no test compares two values.
+/// <para>Not thread-safe: mutable state and no locking (the Swift value type was never shared). Create, step and
+/// read it on one thread, the UI thread in the app.</para></summary>
 public sealed class HoverRules
 {
     /// <summary>Points (DIPs on Windows) the cursor may drift from where it came to rest and still count as

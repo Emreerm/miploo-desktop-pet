@@ -82,14 +82,18 @@ public sealed class RgbaImage : IEquatable<RgbaImage>
     /// <summary>Swift <c>init(contentsOf:)</c>: loads any file the codec reads and converts it to straight-alpha
     /// sRGB RGBA8. Like ImageIO drawing into a premultiplied sRGB context, the file is decoded premultiplied
     /// into sRGB (embedded colour profiles are converted) and then un-premultiplied with the Swift rounding,
-    /// so fully transparent pixels come out as (0, 0, 0, 0).</summary>
+    /// so fully transparent pixels come out as (0, 0, 0, 0). The file is opened with read, write and delete
+    /// sharing (<see cref="PetFolder.OpenShared"/>).</summary>
+    /// <exception cref="ImageError"><c>Unreadable</c>: the file cannot be opened or read (every file-system error is
+    /// wrapped, with the original as the inner exception), or does not decode.</exception>
     public static RgbaImage Load(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
         byte[] encoded;
         try
         {
-            encoded = File.ReadAllBytes(path);
+            // Shared for delete and write, so reading a pet's frame never blocks a save renaming its folder.
+            encoded = PetFolder.ReadShared(path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
                                           or NotSupportedException or ArgumentException or SecurityException)

@@ -91,7 +91,7 @@ public sealed class PetStoreDiskTests : IDisposable
     [Fact]
     public void ReadsFractionalWholeNumbersNullHintsAndABom()
     {
-        WriteManifestText("﻿{ \"version\": 1.0, \"actions\": { \"run\": { \"excludedFrames\": [1.0], \"fps\": 12.0,"
+        WriteManifestText("\uFEFF{ \"version\": 1.0, \"actions\": { \"run\": { \"excludedFrames\": [1.0], \"fps\": 12.0,"
                           + " \"frameCount\": 6.0, \"frameCountHint\": null, \"scale\": 0.5 } } }");
 
         Assert.Equal(new ActionManifest(6, [1], 0.5, 12, null), _store.LoadManifest().Actions["run"]);

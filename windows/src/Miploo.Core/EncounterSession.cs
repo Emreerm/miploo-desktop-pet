@@ -5,7 +5,9 @@ namespace Miploo.Core;
 /// replies, then both leave, each away from the other. A bubble waits at most <see cref="FloorWait"/> for a free floor
 /// and is skipped after that or when bubbles are off; the pets still stand facing for <see cref="QuietHold"/> at least.
 /// A side that stops being present ends it at once; nothing outlives <c>start + MaxHold</c>.</para>
-/// A mutable Swift struct, so a class here; the app keeps one per meeting and steps it in place.</summary>
+/// A mutable Swift struct, so a class here; the app keeps one per meeting and steps it in place.
+/// <para>Not thread-safe: mutable state and no locking (the Swift value type was never shared). Create, step and
+/// read it on one thread, the UI thread in the app.</para></summary>
 public sealed class EncounterSession
 {
     /// <summary>The whole session, from <c>start</c>: settling, the greeting and the reply.</summary>

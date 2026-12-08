@@ -135,11 +135,18 @@ internal static class PetFolder
     /// <summary>All bytes of a file, opened so that a writer can still replace or delete it meanwhile.</summary>
     internal static byte[] ReadShared(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = OpenShared(path);
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);
         return buffer.ToArray();
     }
+
+    /// <summary>Opens a file for reading with every sharing flag a writer needs: on Windows a file open without
+    /// <see cref="FileShare.Delete"/> blocks renaming or deleting it, and also renaming its folder, so a read made
+    /// this way never makes a save's folder swap fail (final review M5). Every read of a pet's manifest, index or
+    /// image goes through here.</summary>
+    internal static FileStream OpenShared(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     /// <summary>Renames a folder that is no longer wanted to a <c>-removed-</c> name, then deletes it. Best effort:
     /// false when even the rename failed (the folder keeps its name). A failed delete leaves a <c>-removed-</c>

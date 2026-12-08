@@ -5,8 +5,9 @@ namespace Miploo.Core;
 /// <remarks>
 /// <para>An entry is considered only when it carries one of the hidden names <see cref="PetFolder"/> makes (a known
 /// action and a GUID), this process holds no claim on it, and it was created or last written no later than the
-/// start of the current operation ("stale"). Within one process the claims make this exact; across processes it
-/// relies on the library lock serialising every writer (no second writer process exists on Windows).</para>
+/// start of the current operation ("stale"). Within one process the claims make this exact. Across processes it is
+/// not: recovery runs on every read without the lock, so it relies on one process per library root, which the app
+/// enforces (see the <see cref="PetLibrary"/> remarks).</para>
 /// <para>A writer that holds the library lock (<c>unclaimedAreDead</c>) drops the time test: no other save can be
 /// in progress, so every unclaimed entry belongs to a save that died. Otherwise a save dated in the future (the clock
 /// was set back after the crash) would not stop the writer, and would be rolled forward over its work once the clock

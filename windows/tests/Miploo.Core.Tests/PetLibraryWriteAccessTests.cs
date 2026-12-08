@@ -278,4 +278,151 @@ public sealed class PetLibraryWriteAccessTests : IDisposable
         var pet = library.AddPet("Kedi");
         Assert.Equal([pet], library.Pets());
     }
+
+    // Final review M3: an async body is refused as soon as it returns
+
+    /// <summary>A context of the caller's own (as a UI thread has), to check that the library puts it back.</summary>
+    private sealed class CallerContext : SynchronizationContext;
+
+    private static void WithCallerContext(Action test)
+    {
+        var before = SynchronizationContext.Current;
+        var caller = new CallerContext();
+        SynchronizationContext.SetSynchronizationContext(caller);
+        try
+        {
+            test();
+            Assert.Same(caller, SynchronizationContext.Current);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+    }
+
+    [Fact]
+    public void AnAsyncWritingBodyThrowsWhenItReturns()
+    {
+        var library = MakeLibrary();
+        var pet = library.AddPet("Kedi");
+        WithCallerContext(() =>
+        {
+            // Binds as Writing<Task>: the lock would be released at the await. The task is never awaited here, since
+            // the call throws before returning it.
+            var error = Assert.Throws<InvalidOperationException>(() =>
+            {
+                _ = library.Writing(pet.Id, async store => await Task.Yield());
+            });
+            Assert.Contains("must be synchronous", error.Message, StringComparison.Ordinal);
+
+            Assert.Throws<InvalidOperationException>(() =>
+            {
+                _ = library.Writing(pet.Id, async store =>
+                {
+                    await Task.Yield();
+                    return 1;
+                });
+            });
+            Assert.Throws<InvalidOperationException>(() =>
+            {
+                _ = library.Writing(pet.Id, store => new ValueTask<int>(1));
+            });
+            Assert.Throws<InvalidOperationException>(() =>
+            {
+                _ = library.Writing(pet.Id, store => ValueTask.CompletedTask);
+            });
+        });
+        Assert.Equal([pet], library.Pets());
+    }
+
+    [Fact]
+    public void AnAsyncVoidWritingBodyThrowsWhenItReturns()
+    {
+        var library = MakeLibrary();
+        var pet = library.AddPet("Kedi");
+        WithCallerContext(() =>
+        {
+            Action<PetStore> body = async store => await Task.Yield();
+            var error = Assert.Throws<InvalidOperationException>(() => library.Writing(pet.Id, body));
+            Assert.Contains("must be synchronous", error.Message, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void AnAsyncFillingThrowsAndAddsNothing()
+    {
+        var library = MakeLibrary();
+        WithCallerContext(() =>
+        {
+            // Action<PetStore>: the lambda becomes async void.
+            Assert.Throws<InvalidOperationException>(() => library.AddPetIfEmpty("Kedi", async store => await Task.Yield()));
+        });
+        Assert.Empty(library.Pets());
+        Assert.All(Directory.EnumerateFileSystemEntries(Root), path =>
+            Assert.False(Path.GetFileName(path).StartsWith(".adding-", StringComparison.Ordinal), path));
+    }
+
+    [Fact]
+    public void ASynchronousBodyStillWorksAndTheCallersContextComesBack()
+    {
+        var library = MakeLibrary();
+        var pet = library.AddPet("Kedi");
+        WithCallerContext(() =>
+        {
+            Assert.Equal(3, library.Writing(pet.Id, store =>
+            {
+                SaveWalk(store);
+                return store.LoadFrames(PetAction.Walk).Count;
+            }));
+            Assert.Throws<IOException>(() => library.Writing(pet.Id, _ => throw new IOException("body failed")));
+        });
+        Assert.Equal(3, library.Store(pet.Id).LoadFrames(PetAction.Walk).Count);
+    }
+
+    // Final review M2: GridImporter refuses a read-only store loudly
+
+    private static GridRow Row(PetAction action, int frames, byte marker)
+    {
+        var sheet = new ProcessedSheet(Frames(frames, marker), detectedCount: frames, usedEqualSplit: false);
+        return new GridRow(action, Frame((byte)(marker + 100)), SheetResult.Success(sheet));
+    }
+
+    [Fact]
+    public void GridImporterRefusesAReadOnlyStoreInsteadOfReportingFailedRows()
+    {
+        var library = MakeLibrary();
+        var pet = library.AddPet("Kedi");
+        library.Writing(pet.Id, SaveWalk);
+        var kept = library.Writing(pet.Id, store => store);
+        var before = Entries(library.Store(pet.Id).Root);
+        GridRow[] rows = [Row(PetAction.Walk, 4, marker: 10), Row(PetAction.Sit, 3, marker: 40)];
+        Dictionary<PetAction, IReadOnlyCollection<int>> none = [];
+
+        foreach (var store in new[] { library.Store(pet.Id), kept })
+        {
+            var errors = new List<Exception>();
+            var error = Assert.Throws<InvalidOperationException>(
+                () => GridImporter.Save(rows, none, store, onSaveError: (_, failure) => errors.Add(failure)));
+            Assert.Contains("read-only", error.Message, StringComparison.Ordinal);
+            Assert.Empty(errors);
+            Assert.Throws<InvalidOperationException>(() => GridImporter.SaveRow(rows[1], [], store));
+        }
+        Assert.Equal(before, Entries(library.Store(pet.Id).Root));
+        Assert.Equal(["walk"], library.Store(pet.Id).LoadManifest().Actions.Keys);
+    }
+
+    [Fact]
+    public void GridImporterPreparesFromAReadOnlyStoreAndSavesInsideWriting()
+    {
+        var library = MakeLibrary();
+        var pet = library.AddPet("Kedi");
+        GridRow[] rows = [Row(PetAction.Walk, 4, marker: 10), Row(PetAction.Sit, 3, marker: 40)];
+        Dictionary<PetAction, IReadOnlyCollection<int>> none = [];
+
+        var prepared = GridImporter.Prepare(rows, none, library.Store(pet.Id));
+        var outcome = library.Writing(pet.Id, store => GridImporter.Save(rows, none, store, prepared));
+
+        Assert.Equal([PetAction.Walk, PetAction.Sit], outcome.Saved);
+        Assert.Empty(outcome.Skipped);
+    }
 }

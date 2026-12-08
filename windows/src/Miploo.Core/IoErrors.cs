@@ -14,8 +14,10 @@ internal static class IoErrors
     /// EWOULDBLOCK is 35 on Apple/BSD and 11 on Linux.</summary>
     private static readonly int UnixWouldBlock = OperatingSystem.IsLinux() || OperatingSystem.IsAndroid() ? 11 : 35;
 
-    /// <summary>Pauses between attempts of <see cref="Retrying"/>: 5 attempts, about 0.3 s in all.</summary>
-    private static readonly int[] RetryDelaysMs = [10, 20, 40, 80, 160];
+    /// <summary>Pauses between attempts of <see cref="Retrying(Action)"/>: 9 attempts, 1.91 s of pauses in all, so one
+    /// file operation never waits 2 s. Long enough to outlast a thumbnail extraction, a sync client or an antivirus
+    /// scan of a freshly written PNG (final review M5); writers run off the UI thread, under the library lock.</summary>
+    internal static readonly IReadOnlyList<int> RetryDelaysMs = Array.AsReadOnly([10, 20, 40, 80, 160, 320, 640, 640]);
 
     /// <summary>True when the file is held open by someone else (a sharing or lock violation): a transient state.</summary>
     internal static bool IsSharingViolation(IOException error)
@@ -33,9 +35,16 @@ internal static class IoErrors
     /// times with short pauses while it fails because something holds the file or folder open (sharing
     /// violation, or access denied, which Windows also reports for a folder in use or a delete still pending).
     /// Any other failure, and the last one, propagates.</summary>
-    internal static void Retrying(Action operation)
+    internal static void Retrying(Action operation) => Retrying(operation, IsTransientOnWindows, Thread.Sleep);
+
+    /// <summary><see cref="Retrying(Action)"/> with the transient test and the pause injectable (tests): pauses
+    /// <see cref="RetryDelaysMs"/> in turn while <paramref name="isTransient"/> accepts the failure, then lets the
+    /// last failure propagate.</summary>
+    internal static void Retrying(Action operation, Func<Exception, bool> isTransient, Action<int> sleep)
     {
         ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(isTransient);
+        ArgumentNullException.ThrowIfNull(sleep);
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -43,9 +52,9 @@ internal static class IoErrors
                 operation();
                 return;
             }
-            catch (Exception error) when (attempt < RetryDelaysMs.Length && IsTransientOnWindows(error))
+            catch (Exception error) when (attempt < RetryDelaysMs.Count && isTransient(error))
             {
-                Thread.Sleep(RetryDelaysMs[attempt]);
+                sleep(RetryDelaysMs[attempt]);
             }
         }
     }

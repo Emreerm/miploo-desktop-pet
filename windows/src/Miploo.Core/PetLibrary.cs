@@ -19,6 +19,31 @@ namespace Miploo.Core;
 /// Swift's <c>flock</c> would wait for itself until the timeout; allowing it would let the inner change be lost when
 /// the outer one writes its own copy of the index. A clean <see cref="Pets"/> read needs no lock and works there.
 /// The check is per thread: a body that waits for another thread making a locked call times out instead.</para>
+/// <para>One process per library root. Reads (<see cref="Pets"/> and every <see cref="PetStore"/> load) run crash
+/// recovery on disk without taking the lock, and recovery tells a live save from a dead one only by the claims this
+/// process keeps in memory (<see cref="PetRecovery"/>). A second process on the same root has none of them: its reads
+/// can roll the first process's save back or forward in the middle of the folder swap, and its locked writers treat
+/// that save as dead whatever its date. The lock serialises writers, not readers, so it cannot prevent this, and the
+/// core does not enforce the rule. The Windows app enforces it: before its first call on a library it takes a named
+/// mutex keyed by the normalised library root (the same name for every build of the app), always, never skipped
+/// because of an environment variable (<see cref="SingleInstanceRule"/> is not that mechanism). A second copy started
+/// for verification must use a different root. Several instances on one root inside one process are fine: the claims
+/// are per process.</para>
+/// <para>Threads. Thread-safe: every field is immutable, the lock is taken per call and the re-entrancy check is per
+/// thread, so any method may be called from any thread, and several instances on one root may be used at once.
+/// Every method except <see cref="Store"/> and <see cref="Root"/> can block: on disk I/O, on the Windows retry pauses
+/// of a file move or delete (up to 1.91 s per operation), and on the lock for up to the lock timeout whenever it
+/// changes something, including a read that finds something to repair (an unindexed pet folder, a corrupt index).
+/// Call them off the UI thread; the tray menu's <see cref="Pets"/> included. <see cref="IChangeSignal.Post"/> and
+/// <see cref="SignalFailed"/> run on the thread that made the change, so the app marshals them to the UI thread
+/// itself.</para>
+/// <para>Errors. Every public method lets file-system errors through unwrapped: <see cref="IOException"/> and
+/// <see cref="UnauthorizedAccessException"/>, which is not an <see cref="IOException"/> (access denied, Controlled
+/// Folder Access, a read-only file). Callers should catch <see cref="Exception"/> and map it:
+/// <see cref="FileLockException"/> with <see cref="FileLockError.TimedOut"/> means the library is busy,
+/// <see cref="PetLibraryException"/> with <see cref="PetLibraryErrorKind.UnknownPet"/> means the pet is gone, anything
+/// else means the operation failed. No <c>JsonException</c> escapes: an undecodable index is repaired, an
+/// undecodable manifest is <see cref="PetStoreErrorKind.CorruptManifest"/>.</para>
 /// <para>Not ported: the legacy <c>&lt;root&gt;/pet</c> migration and the tombstone file (no pre-library data exists
 /// on Windows), and <c>defaultRoot</c> (the app chooses the folder).</para>
 /// </remarks>
@@ -91,7 +116,17 @@ public sealed partial class PetLibrary
     private static StringComparer PathComparer =>
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    /// <summary>The index in order, after repair. Never creates a pet; a clean read writes nothing.</summary>
+    /// <summary>The index in order, after repair. Never creates a pet; a clean read writes nothing and takes no
+    /// lock. A read that finds something to repair takes the lock and writes the repaired index, so it can wait for
+    /// up to the lock timeout.</summary>
+    /// <exception cref="PetLibraryException"><c>UnsupportedVersion</c>: the index was written by a newer version.</exception>
+    /// <exception cref="IOException">Reading <c>pets.json</c> or listing <c>pets/</c> failed, or a repair failed to
+    /// write.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the index or <c>pets/</c> was denied.</exception>
+    /// <exception cref="FileLockException">Only when the read needs a repair (which takes the lock): <c>TimedOut</c>
+    /// or <c>OpenFailed</c>.</exception>
+    /// <exception cref="InvalidOperationException">Only when the read needs a repair and this thread already holds this
+    /// library's lock.</exception>
     public IReadOnlyList<PetRecord> Pets()
     {
         var index = ReadIndex();
@@ -114,7 +149,13 @@ public sealed partial class PetLibrary
 
     /// <summary>The pet <paramref name="name"/> refers to by <see cref="PetName.Match"/>: the exact name first,
     /// otherwise the one pet whose name matches ignoring case.</summary>
-    /// <exception cref="PetLibraryException"><c>AmbiguousName</c> when several match ignoring case and none exactly.</exception>
+    /// <exception cref="PetLibraryException"><c>AmbiguousName</c> when several match ignoring case and none exactly;
+    /// <c>UnsupportedVersion</c> as <see cref="Pets"/>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="IOException">As <see cref="Pets"/>.</exception>
+    /// <exception cref="UnauthorizedAccessException">As <see cref="Pets"/>.</exception>
+    /// <exception cref="FileLockException">As <see cref="Pets"/>.</exception>
+    /// <exception cref="InvalidOperationException">As <see cref="Pets"/>.</exception>
     public PetRecord? PetNamed(string name)
     {
         var records = Pets();
@@ -129,6 +170,14 @@ public sealed partial class PetLibrary
 
     /// <summary>The first pet in the index. With <paramref name="createIfNone"/>, an empty library gets an empty
     /// "Pet 1".</summary>
+    /// <exception cref="PetLibraryException"><c>UnsupportedVersion</c>: the index was written by a newer version.</exception>
+    /// <exception cref="IOException">Reading <c>pets.json</c> or listing <c>pets/</c> failed, or a repair failed to
+    /// write.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the index or <c>pets/</c> was denied.</exception>
+    /// <exception cref="FileLockException">When the read needs a repair, or a pet is created: <c>TimedOut</c>
+    /// or <c>OpenFailed</c>.</exception>
+    /// <exception cref="InvalidOperationException">When the lock is needed and this thread already holds this
+    /// library's lock.</exception>
     public PetRecord? DefaultPet(bool createIfNone)
     {
         if (Pets() is [var first, ..])
@@ -150,6 +199,15 @@ public sealed partial class PetLibrary
     }
 
     /// <summary>Adds an empty pet (no folder yet). Null takes the first free "Pet N".</summary>
+    /// <exception cref="PetLibraryException"><c>LimitReached</c> at <see cref="MaximumPets"/> pets;
+    /// <c>InvalidName</c> for a name <see cref="PetName.Problem"/> refuses; <c>UnsupportedVersion</c>.</exception>
+    /// <exception cref="FileLockException"><c>TimedOut</c>: another holder kept the lock past the lock timeout (busy);
+    /// <c>OpenFailed</c>: <c>pets.lock</c> cannot be opened or created.</exception>
+    /// <exception cref="InvalidOperationException">This thread already holds this library's lock (a locked call
+    /// inside <see cref="Writing{T}"/> or an <see cref="AddPetIfEmpty"/> filling).</exception>
+    /// <exception cref="IOException">Creating the root, reading, writing or replacing <c>pets.json</c>, or listing
+    /// <c>pets/</c> failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the root, the index or <c>pets/</c> was denied.</exception>
     public PetRecord AddPet(string? name) => WithLockedIndex(records =>
     {
         if (records.Count >= MaximumPets)
@@ -175,6 +233,17 @@ public sealed partial class PetLibrary
         return record;
     }).Value;
 
+    /// <summary>Renames pet <paramref name="id"/> to <paramref name="name"/>, normalised.</summary>
+    /// <exception cref="PetLibraryException"><c>UnknownPet</c> when the index does not list <paramref name="id"/>;
+    /// <c>InvalidName</c> for a name <see cref="PetName.Problem"/> refuses; <c>UnsupportedVersion</c>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="name"/> is null.</exception>
+    /// <exception cref="FileLockException"><c>TimedOut</c>: another holder kept the lock past the lock timeout (busy);
+    /// <c>OpenFailed</c>: <c>pets.lock</c> cannot be opened or created.</exception>
+    /// <exception cref="InvalidOperationException">This thread already holds this library's lock (a locked call
+    /// inside <see cref="Writing{T}"/> or an <see cref="AddPetIfEmpty"/> filling).</exception>
+    /// <exception cref="IOException">Creating the root, reading, writing or replacing <c>pets.json</c>, or listing
+    /// <c>pets/</c> failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the root, the index or <c>pets/</c> was denied.</exception>
     public void Rename(string id, string name) => WithLockedIndex(records =>
     {
         var index = Position(id, records);
@@ -187,6 +256,17 @@ public sealed partial class PetLibrary
         return true;
     });
 
+    /// <summary>Hides or shows pet <paramref name="id"/>.</summary>
+    /// <exception cref="PetLibraryException"><c>UnknownPet</c> when the index does not list <paramref name="id"/>;
+    /// <c>UnsupportedVersion</c>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+    /// <exception cref="FileLockException"><c>TimedOut</c>: another holder kept the lock past the lock timeout (busy);
+    /// <c>OpenFailed</c>: <c>pets.lock</c> cannot be opened or created.</exception>
+    /// <exception cref="InvalidOperationException">This thread already holds this library's lock (a locked call
+    /// inside <see cref="Writing{T}"/> or an <see cref="AddPetIfEmpty"/> filling).</exception>
+    /// <exception cref="IOException">Creating the root, reading, writing or replacing <c>pets.json</c>, or listing
+    /// <c>pets/</c> failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the root, the index or <c>pets/</c> was denied.</exception>
     public void SetHidden(bool hidden, string id) => WithLockedIndex(records =>
     {
         var index = Position(id, records);
@@ -196,7 +276,16 @@ public sealed partial class PetLibrary
 
     /// <summary>Moves the pet's folder to the recycle bin, then drops its record. A pet without a folder just loses
     /// its record.</summary>
-    /// <exception cref="PetLibraryException"><c>TrashFailed</c> when the recycle bin refuses; nothing changed.</exception>
+    /// <exception cref="PetLibraryException"><c>TrashFailed</c> when the recycle bin throws (its exception is the inner
+    /// exception); <c>UnknownPet</c> when the index does not list <paramref name="id"/>; <c>UnsupportedVersion</c>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+    /// <exception cref="FileLockException"><c>TimedOut</c>: another holder kept the lock past the lock timeout (busy);
+    /// <c>OpenFailed</c>: <c>pets.lock</c> cannot be opened or created.</exception>
+    /// <exception cref="InvalidOperationException">This thread already holds this library's lock (a locked call
+    /// inside <see cref="Writing{T}"/> or an <see cref="AddPetIfEmpty"/> filling).</exception>
+    /// <exception cref="IOException">Creating the root, reading, writing or replacing <c>pets.json</c>, or listing
+    /// <c>pets/</c> failed (disk full, a sharing violation that outlasted the retries).</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the root, the index or <c>pets/</c> was denied.</exception>
     public void Remove(string id) => WithLockedIndex(records =>
     {
         var index = Position(id, records);
@@ -221,14 +310,38 @@ public sealed partial class PetLibrary
     /// <c>UnknownPet</c> and runs nothing, so a save never recreates a removed pet or lands in another one. The store
     /// counts as a lock holder (see <see cref="PetRecovery"/>) only until this call returns; kept past it, it is
     /// read-only (its write methods throw <see cref="InvalidOperationException"/>).</summary>
+    /// <remarks><paramref name="body"/> must be synchronous. The lock is released when <paramref name="body"/>
+    /// returns, so an async body would go on writing after its first <c>await</c> without it. Encode first, off the
+    /// lock (<see cref="PetStore.Encode"/>, <see cref="GridImporter.Prepare"/>), then write inside this call. An async
+    /// body throws <see cref="InvalidOperationException"/> as soon as it returns to this call: one that returns a
+    /// <see cref="Task"/> or <see cref="ValueTask"/> (an async lambda binds here with <c>T = Task</c>), and an
+    /// <c>async void</c> one (detected through a <see cref="SynchronizationContext"/> installed on the calling thread
+    /// while <paramref name="body"/> runs; the previous one is put back afterwards). The rest of such a body still
+    /// runs later, on the thread pool, where the store's writes throw. Blocks (see the class remarks): run it off the
+    /// UI thread.</remarks>
+    /// <exception cref="PetLibraryException"><c>UnknownPet</c> when the index no longer lists <paramref name="id"/>
+    /// (<paramref name="body"/> does not run); <c>UnsupportedVersion</c>.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> or <paramref name="body"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">This thread already holds this library's lock; or
+    /// <paramref name="body"/> was async.</exception>
+    /// <exception cref="FileLockException"><c>TimedOut</c>: another holder kept the lock past the lock timeout (busy);
+    /// <c>OpenFailed</c>: <c>pets.lock</c> cannot be opened or created.</exception>
+    /// <exception cref="IOException">From the index, or from <paramref name="body"/>'s store calls (see
+    /// <see cref="PetStore"/>).</exception>
+    /// <exception cref="UnauthorizedAccessException">From the index, or from <paramref name="body"/>'s store
+    /// calls.</exception>
+    /// <exception cref="Exception">Whatever else <paramref name="body"/> throws, unchanged: with
+    /// <see cref="PetStore"/> writes that is <see cref="PetStoreException"/> and <see cref="ImageError"/>.</exception>
     public T Writing<T>(string id, Func<PetStore, T> body)
     {
+        ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(body);
         return WithLockedIndex(records =>
         {
             Position(id, records);
             using var hold = new LibraryLockHold();
-            return body(new PetStore(FolderOf(id), PetStoreAccess.LibraryLock, _storeSignal, faults: null, hold));
+            var store = new PetStore(FolderOf(id), PetStoreAccess.LibraryLock, _storeSignal, faults: null, hold);
+            return RunSynchronousBody(() => body(store), nameof(Writing));
         }).Value;
     }
 
@@ -241,6 +354,45 @@ public sealed partial class PetLibrary
             body(store);
             return true;
         });
+    }
+
+    private const string AsyncBodyMessage =
+        "The body must be synchronous: the library lock is released at its first await. Encode first (PetStore.Encode / GridImporter.Prepare), then write inside the call.";
+
+    /// <summary>Runs a caller's body that writes under the lock and throws when it turned out to be async (it
+    /// returned a task, or an <c>async void</c> lambda started): the rest of it would write without the lock.</summary>
+    /// <exception cref="InvalidOperationException">The body was async.</exception>
+    private static T RunSynchronousBody<T>(Func<T> body, string method)
+    {
+        var previous = SynchronizationContext.Current;
+        var detector = new AsyncVoidDetector();
+        SynchronizationContext.SetSynchronizationContext(detector);
+        T value;
+        try
+        {
+            value = body();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+        if (detector.Started || value is Task or ValueTask
+            || (value is not null && value.GetType() is { IsGenericType: true } type
+                && type.GetGenericTypeDefinition() == typeof(ValueTask<>)))
+        {
+            throw new InvalidOperationException($"{method}: {AsyncBodyMessage}");
+        }
+        return value;
+    }
+
+    /// <summary>An <c>async void</c> method calls <see cref="SynchronizationContext.OperationStarted"/> on the current
+    /// context when it starts; that is all this records. Everything else (posting continuations to the thread pool)
+    /// is the default context's behaviour.</summary>
+    private sealed class AsyncVoidDetector : SynchronizationContext
+    {
+        public bool Started { get; private set; }
+
+        public override void OperationStarted() => Started = true;
     }
 
     // Layout

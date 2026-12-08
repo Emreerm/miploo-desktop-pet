@@ -4,7 +4,9 @@ namespace Miploo.Core;
 /// No timers, no UI. Positions are 1-D: <see cref="BehaviorSnapshot.X"/> is the pet's centre and heights are
 /// above the floor (y up), in points (DIPs on Windows).
 /// A class (Swift: a generic mutating struct); the random source is part of its state, so draws happen in the
-/// Swift order and count.</summary>
+/// Swift order and count.
+/// <para>Not thread-safe: mutable state and no locking (the Swift value type was never shared). Create, step and
+/// read it on one thread, the UI thread in the app; its random source is drawn from on that thread too.</para></summary>
 public sealed partial class BehaviorEngine
 {
     /// <summary>Seconds of ticked time after a nap ends before another nap can begin (outside the night).</summary>
