@@ -128,9 +128,10 @@ aynı yerde geri gelir.
 | 41 | Alt+Tab, Başlat menüsü, Win+Tab, Win+Shift+S | Petler görünür kalır | Bir an kaybolup geri gelirler |
 | 42 | Görev çubuğunu otomatik gizle, sonra 40 ve 41'i yinele | Petler görünür kalır | Petler kaybolur |
 | 43 | İkinci ekranda tam ekran video (varsa) | Ana ekrandaki petler görünür kalır | Petler kaybolur |
+| 45 | Tam ekran video ya da oyun öndeyken Win+L, 30 saniye bekle, kilidi aç | Petler görünmez; selam ancak tam ekrandan çıkınca, bir kez gelir | Kilidi açınca selam videonun üstünde görünüp kesilir |
 | 44 | Gündelik kullanım | Petler hiç nedensiz kaybolmaz | Belirli bir programı açınca kaybolurlar |
 
-44. madde en önemlisi. Petler nedensiz kaybolursa hangi program öndeyken olduğunu yaz ve `miploo.log`
+44. madde en önemlisi. 45. madde için `0b85f98` ve sonrası bir sürüm gerekir; tam düzeltme `711e74c` sürümündedir. Petler nedensiz kaybolursa hangi program öndeyken olduğunu yaz ve `miploo.log`
 dosyasını gönder; kayıtta "full screen: pets hidden" satırı nedeni gösterir (program dosya adı ve pencere
 türü yazılır, pencere başlığı yazılmaz).
 
