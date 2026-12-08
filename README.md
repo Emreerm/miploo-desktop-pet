@@ -193,6 +193,24 @@ mkdir -p ~/.claude/skills && cp -R screen-pet-skill/skill/screen-pet ~/.claude/s
 
 Or download the repository and copy the `skill/screen-pet` folder to `~/.claude/skills/` by hand. Start a new Claude Code session to pick it up.
 
+## Mac App Store edition
+
+A Mac App Store edition of Miploo is built from the same code. The app itself is meant to work the same way (first-launch tour, *Copy Prompt*, the import window, every pet behavior, both languages, *Launch at Login*), with these differences:
+
+- **No command-line tool.** The bundle has no `screenpet-cli`, so the [Command line](#command-line) section does not apply.
+- **No Claude Code skill.** The [skill](#claude-code-skill) needs the command-line tool; with the store edition you make pets in the app (*Copy Prompt*, then *Import Sprite Sheet…*).
+- **Pets live in the app's container.** The store edition runs in the App Sandbox, so its pets and settings are in `~/Library/Containers/com.emreerim.ScreenPet` instead of `~/Library/Application Support/ScreenPet`. The two editions do not see each other's pets.
+
+**Install only one edition.** Both editions have the same bundle identifier and only one copy runs at a time; with both installed, *Launch at Login* and Finder may open the wrong one, and your pets seem to vanish when the other edition opens. To switch, quit the one you have (paw menu, *Quit*), turn off *Launch at Login* in it first if you use it, and move it to the Trash before installing the other.
+
+To build the store edition locally, ad-hoc signed but sandboxed:
+
+```sh
+EDITION=store scripts/build-app.sh   # dist/Miploo.app without screenpet-cli, sandbox entitlements
+```
+
+Add `BUNDLE_ID=com.emreerim.ScreenPet.storecheck OUT_DIR=<folder>` to try it without touching the real container. The signed package for App Store Connect comes from `scripts/store-package.sh <version>` (needs `SIGN_IDENTITY`, `INSTALLER_IDENTITY` and `PROFILE`; it never uploads). The listing texts, privacy policy, review notes and the submission checklist are in [`docs/app-store/`](docs/app-store/).
+
 ## Building from source
 
 Requires macOS 14 or later and Xcode (or the Swift toolchain) with Swift 5.10 or later.
