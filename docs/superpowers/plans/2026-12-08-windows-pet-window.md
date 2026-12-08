@@ -22,6 +22,7 @@
 - Pet windows never take focus, never appear in the taskbar or Alt-Tab, and pass clicks through outside the pet's opaque pixels.
 - Data root: `%LOCALAPPDATA%\Miploo` on Windows; on macOS (development only) a folder under the system temp directory unless `--root <dir>` is given. Tests and manual runs on the Mac must always pass `--root` to a temporary directory. Never touch `~/Library/Application Support/ScreenPet`.
 - Every pet write goes through `PetLibrary.Writing(...)` / `AddPetIfEmpty(...)`. `PetStore.WithCallerLocking` is not used by the app.
+- One process per library: before the library is opened, the app takes a named mutex derived from the data root (`Local\Miploo-<hash of the full root path>`); a second copy exits at once. This is a storage safety rule (crash recovery runs on reads without the lock), not a convenience, and it has no environment-variable bypass. The fallback platform uses an exclusively opened lock file in the root.
 - No network access, no telemetry. No P/Invoke outside `Miploo.App/Platform/Windows`.
 - Nullable enabled, warnings as errors. Implementers do not commit, push or create issues.
 - Tests must pass on macOS and on Windows CI. Tests never open a real window unless they use Avalonia's headless platform.
@@ -41,14 +42,16 @@
 **Files:** Create `windows/src/Miploo.App/{Miploo.App.csproj, Program.cs, App.axaml, App.axaml.cs, app.manifest}`, `windows/src/Miploo.App/Platform/{IPlatform.cs, FallbackPlatform.cs}`, `windows/src/Miploo.App/Platform/Windows/WindowsPlatform.cs`, `windows/src/Miploo.App/LaunchOptions.cs`, `windows/src/Miploo.App/AppPaths.cs`, `windows/tests/Miploo.App.Tests/{Miploo.App.Tests.csproj, LaunchOptionsTests.cs, AppPathsTests.cs}`; modify `windows/Miploo.sln`, `.github/workflows/windows.yml`.
 
 **Interfaces (produces):**
-- `IPlatform { IWindowStyler Windows; IPointer Pointer; IMonotonicClock Clock; }`
+- `IPlatform { IWindowStyler Windows; IPointer Pointer; IMonotonicClock Clock; ISingleInstance SingleInstance; }`
+- `ISingleInstance { IDisposable? TryAcquire(string dataRoot); }` (null when another copy holds the root)
 - `IWindowStyler { void MakeOverlay(Window w); void SetClickThrough(Window w, bool passThrough); }` (overlay = tool window, no activate, layered, topmost)
 - `IPointer { PixelPoint Position { get; } bool AnyButtonDown { get; } }` (global cursor in physical pixels)
 - `IMonotonicClock { double Seconds { get; } }`
 - `LaunchOptions.Parse(string[] args)` with `Root`, `Language`, `DemoDrop`, `DemoHover`, `Size` (others come in later plans); unknown arguments are ignored.
 - `AppPaths.DataRoot(LaunchOptions, isWindows)`.
 
-- [ ] Tests first: `LaunchOptions` parsing (each option, missing value, unknown option, repeated option keeps the last); `AppPaths` (Windows → `%LOCALAPPDATA%\Miploo` from an injected environment lookup, `--root` wins, macOS without `--root` → a path under the temp directory, never under Application Support).
+- [ ] Build hygiene from the final core review: `windows/global.json` pinning SDK 11.0.100 (roll forward latest feature), `IsAotCompatible` analysis on in `Miploo.Core` (fix or justify any warning; JSON already must not rely on reflection under trimming), a `win-arm64` publish in CI next to `win-x64`, and `L10n.SetSystemLanguages` called once at startup from the OS UI languages.
+- [ ] Tests first: single instance (two acquires on the same root → second is null; different roots → both succeed; released on dispose; root spelled with different case or a trailing separator is the same root); `LaunchOptions` parsing (each option, missing value, unknown option, repeated option keeps the last); `AppPaths` (Windows → `%LOCALAPPDATA%\Miploo` from an injected environment lookup, `--root` wins, macOS without `--root` → a path under the temp directory, never under Application Support).
 - [ ] App: `ShutdownMode.OnExplicitShutdown`, no main window; app manifest with per-monitor-v2 DPI awareness; `WindowsPlatform` implements the three interfaces with `SetWindowLongPtr` (`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED`, plus `WS_EX_TRANSPARENT` toggled for click-through), `GetCursorPos`, `GetAsyncKeyState` for left/right/middle, `Stopwatch`; `FallbackPlatform` uses Avalonia where it can and does nothing for styles.
 - [ ] A tray icon (`TrayIcon` + `NativeMenu`) with one item, "Quit Miploo" (text from `L10n`), that shuts the app down. The paw icon is drawn at runtime from a small embedded PNG; an `.ico` comes in the packaging plan.
 - [ ] CI: keep the test job; add a job on `windows-latest` that runs `dotnet publish windows/src/Miploo.App -c Release -r win-x64 --self-contained` and uploads the folder as artifact `Miploo-windows-x64` (zip). No trimming, no AOT in this plan.
@@ -91,7 +94,7 @@
 
 - [ ] Tests first: the sample pet installs into an empty temp library with all eight actions and is not installed twice; coordinator with a fake window factory shows one controller per shown pet, skips hidden pets and pets that fail to load, and spreads start positions; bitmaps keep exact pixel colours for both facings.
 - [ ] `PetWindow`: borderless, transparent background, topmost, not in taskbar, not activated on show, `IWindowStyler.MakeOverlay` on open; `PetView` draws the current bitmap with nearest-neighbour interpolation; pointer pressed/moved/released forwarded to the controller with pointer capture; each tick applies `PetFrame` (position, size, bitmap, click-through).
-- [ ] `Program`: single instance is out of scope here; parse options, build the library at the data root, install the sample pet when the library is empty, start the coordinator, show the tray icon.
+- [ ] `Program`: parse options, acquire the single-instance guard for the data root (exit quietly if taken), build the library at the data root, install the sample pet when the library is empty, start the coordinator, show the tray icon.
 - [ ] Run on the Mac with `--root <temp dir>` and capture one screenshot of the pet window region only, to check drawing and the walk (the fallback platform cannot pass clicks through; that is checked on Windows by the owner).
 - [ ] `dotnet test`; CI artifact contains `Miploo.exe` and the SkiaSharp native library for win-x64.
 
