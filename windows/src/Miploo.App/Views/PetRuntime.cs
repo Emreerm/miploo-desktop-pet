@@ -27,8 +27,9 @@ internal sealed class PetRuntime
     private readonly AvaloniaScreens _screens;
     private readonly PetCoordinator _coordinator;
     private readonly BubbleResources _bubbles;
-    /// <summary>Read off the UI thread before the pets start (published by the dispatcher post); null until then.</summary>
-    private AppSettings? _settings;
+    /// <summary>Read off the UI thread before the pets start (published by the dispatcher post); null until then.
+    /// Launch options override its values for this run.</summary>
+    private SettingsStore? _settings;
     private bool _stopped;
 
     private PetRuntime(LaunchContext context, IClassicDesktopStyleApplicationLifetime desktop)
@@ -41,7 +42,7 @@ internal sealed class PetRuntime
         var speech = new SpeechWiring(
             new BubbleWindowFactory(context.Platform, context.Log),
             _bubbles,
-            BubblesOn: () => context.Options.SpeechBubbles ?? _settings?.SpeechBubbles ?? true,
+            BubblesOn: () => _settings?.SpeechBubbles ?? context.Options.SpeechBubbles ?? true,
             Language: () => L10n.CurrentLanguage,
             DemoSpeech: context.Options.DemoSpeech);
         _coordinator = new PetCoordinator(_library, context.Platform, context.Options.Size ?? DefaultSize,
@@ -96,7 +97,7 @@ internal sealed class PetRuntime
     {
         try
         {
-            var settings = AppSettings.Load(_context.DataRoot, line => Write($"{line}"));
+            var settings = SettingsStore.Open(_context.DataRoot, _context.Options, line => Write($"{line}"));
             _settings = settings;
             var count = _context.Options.DemoPets ?? 1;
             var outcome = SamplePet.InstallOnce(_library, settings, count);
@@ -107,7 +108,7 @@ internal sealed class PetRuntime
                     Write($"sample pet: installed {string.Join(", ", SamplePet.DemoNames.Take(count))}{demo}");
                     break;
                 case SamplePet.Outcome.InstalledBefore:
-                    Write($"sample pet: installed before ({AppSettings.SamplePetInstalledKey}), not installed again{demo}");
+                    Write($"sample pet: installed before ({SettingsStore.SamplePetInstalledKey}), not installed again{demo}");
                     break;
                 default:
                     if (count > 1)
@@ -133,8 +134,9 @@ internal sealed class PetRuntime
         {
             return;
         }
-        var bubblesOn = _context.Options.SpeechBubbles ?? _settings?.SpeechBubbles ?? true;
-        Write($"speech bubbles: {(bubblesOn ? "on" : "off")}{(_context.Options.SpeechBubbles is null ? "" : " (launch option)")}");
+        var bubblesOn = _settings?.SpeechBubbles ?? _context.Options.SpeechBubbles ?? true;
+        var forced = _settings?.IsOverridden(SettingsStore.SpeechBubblesKey) ?? _context.Options.SpeechBubbles is not null;
+        Write($"speech bubbles: {(bubblesOn ? "on" : "off")}{(forced ? " (launch option)" : "")}");
         try
         {
             _coordinator.Start(pets);

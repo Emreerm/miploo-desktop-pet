@@ -57,6 +57,12 @@ public static class AppLanguageExtensions
                 : language.RawValue;
         }
 
+        /// <summary>The language strings are built in for this choice: <see cref="AppLanguage.Turkish"/> or
+        /// <see cref="AppLanguage.English"/>, by the rule every localized table uses on <see cref="Code"/>
+        /// ("tr…" is Turkish, anything else English).</summary>
+        public AppLanguage Resolve(IReadOnlyList<string> systemLanguages) =>
+            L10n.IsTurkish(language.Code(systemLanguages)) ? AppLanguage.Turkish : AppLanguage.English;
+
         /// <summary>The menu title. Each language is named in itself, so someone who cannot read the current
         /// language still finds their own; only <see cref="AppLanguage.System"/> is translated.
         /// <paramref name="displayLanguage"/> <c>null</c> means <see cref="L10n.CurrentLanguage"/>.</summary>

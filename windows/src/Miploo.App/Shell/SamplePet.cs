@@ -46,15 +46,15 @@ public static class SamplePet
 
     /// <summary>Adds Boncuk to an empty library unless <paramref name="settings"/> says it was installed before; on
     /// success sets <c>samplePetInstalled</c>. The setting cannot make this fail: if it is not saved, the settings
-    /// report it through their warning callback, the result is still <see cref="Outcome.Installed"/>, and Boncuk may
-    /// be offered again at the next launch (only if the library is empty then).</summary>
+    /// report it through their warning callback, the result is still <see cref="Outcome.Installed"/>, the flag holds
+    /// for this run, and Boncuk may be offered again at the next launch (only if the library is empty then).</summary>
     /// <exception cref="Exception">As <see cref="InstallIfLibraryEmpty(PetLibrary)"/>; the setting is not written.</exception>
     /// <param name="count">How many copies (<c>--demo-pets</c>): 1 normally; 2 to 4 install Boncuk and the next
     /// <see cref="DemoNames"/>, each its own pet, all or none.</param>
-    public static Outcome InstallOnce(PetLibrary library, AppSettings settings, int count = 1) =>
+    public static Outcome InstallOnce(PetLibrary library, SettingsStore settings, int count = 1) =>
         InstallOnce(library, settings, OpenSheet, count);
 
-    internal static Outcome InstallOnce(PetLibrary library, AppSettings settings, Func<Stream?> openSheet, int count = 1)
+    internal static Outcome InstallOnce(PetLibrary library, SettingsStore settings, Func<Stream?> openSheet, int count = 1)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(settings);
@@ -74,7 +74,7 @@ public static class SamplePet
         {
             return Outcome.LibraryHasPets;
         }
-        _ = settings.SetSamplePetInstalled(true);
+        settings.SamplePetInstalled = true;
         return Outcome.Installed;
     }
 

@@ -43,7 +43,7 @@ public sealed class SamplePetTests
         using var library = new TestLibrary("miploo-sample-demo");
         using var root = new TempDirectory("miploo-sample-demo-settings");
         Directory.CreateDirectory(root.Path);
-        var settings = AppSettings.Load(root.Path, _ => { });
+        var settings = TestSettings.Open(root.Path);
 
         Assert.Equal(SamplePet.Outcome.Installed, SamplePet.InstallOnce(library.Library, settings, count));
 
@@ -58,7 +58,7 @@ public sealed class SamplePetTests
             Assert.Equal(8, pet!.Actions.Count);
         });
         Assert.True(settings.SamplePetInstalled);
-        Assert.True(AppSettings.Load(root.Path, _ => { }).SamplePetInstalled);
+        Assert.True(TestSettings.Open(root.Path).SamplePetInstalled);
         // A second launch with the option: the library has pets, which is what is reported; nothing changes.
         Assert.Equal(SamplePet.Outcome.LibraryHasPets, SamplePet.InstallOnce(library.Library, settings, count));
         Assert.Equal(records, library.Library.Pets());
@@ -72,7 +72,7 @@ public sealed class SamplePetTests
         Directory.CreateDirectory(root.Path);
         library.Library.AddPet("Ada");
         var before = library.Library.Pets();
-        var settings = AppSettings.Load(root.Path, _ => { });
+        var settings = TestSettings.Open(root.Path);
         var opened = false;
 
         var outcome = SamplePet.InstallOnce(library.Library, settings, () =>
@@ -171,7 +171,7 @@ public sealed class SamplePetOnceTests : IDisposable
 
     public void Dispose() => _library.Dispose();
 
-    private AppSettings Settings() => AppSettings.Load(_library.Library.Root);
+    private SettingsStore Settings() => TestSettings.Open(_library.Library.Root);
 
     [Fact]
     public void TheFirstInstallIsRecorded()
@@ -224,11 +224,18 @@ public sealed class SamplePetOnceTests : IDisposable
         // A folder where settings.json goes: refused on every OS (IOException on macOS, access denied on Windows).
         var warnings = new List<string>();
 
-        var outcome = SamplePet.InstallOnce(_library.Library, AppSettings.Load(_library.Library.Root, warnings.Add));
+        var outcome = SamplePet.InstallOnce(_library.Library, TestSettings.Open(_library.Library.Root, warnings.Add));
 
         Assert.Equal(SamplePet.Outcome.Installed, outcome);
         Assert.Contains(warnings, line => line.StartsWith("settings: samplePetInstalled not saved", StringComparison.Ordinal));
         Assert.Single(_library.Library.Pets());
-        Assert.False(AppSettings.Load(_library.Library.Root).SamplePetInstalled);
+        Assert.False(TestSettings.Open(_library.Library.Root).SamplePetInstalled);
     }
+}
+
+/// <summary>A settings store on a test folder, without launch options.</summary>
+internal static class TestSettings
+{
+    public static SettingsStore Open(string dataRoot, Action<string>? warn = null) =>
+        SettingsStore.Open(dataRoot, new LaunchOptions(), warn ?? (_ => { }));
 }

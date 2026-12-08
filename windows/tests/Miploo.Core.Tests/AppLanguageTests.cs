@@ -54,6 +54,35 @@ public sealed class AppLanguageTests : IDisposable
         Assert.Equal("en", AppLanguage.English.Code([]));
     }
 
+    /// <summary>The language strings are actually built in, by the same "tr…" rule as every table.</summary>
+    [Fact]
+    public void ResolveGivesTheLanguageTheStringsUse()
+    {
+        Assert.Equal(AppLanguage.Turkish, AppLanguage.System.Resolve(["tr-TR", "en-US"]));
+        Assert.Equal(AppLanguage.Turkish, AppLanguage.System.Resolve(["TR"]));
+        Assert.Equal(AppLanguage.English, AppLanguage.System.Resolve(["de-DE", "tr-TR"]));
+        Assert.Equal(AppLanguage.English, AppLanguage.System.Resolve([]));
+        Assert.Equal(AppLanguage.Turkish, AppLanguage.Turkish.Resolve(["en-US"]));
+        Assert.Equal(AppLanguage.English, AppLanguage.English.Resolve(["tr-TR"]));
+    }
+
+    /// <summary>A Turkish process culture (dotless i) does not change the rule.</summary>
+    [Fact]
+    public void ResolveIgnoresTheProcessCulture()
+    {
+        var saved = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+            Assert.Equal(AppLanguage.Turkish, AppLanguage.System.Resolve(["TR-tr"]));
+            Assert.Equal(AppLanguage.English, AppLanguage.System.Resolve(["IT-it"]));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = saved;
+        }
+    }
+
     [Fact]
     public void RawValuesAreStableForStoredPreferences()
     {

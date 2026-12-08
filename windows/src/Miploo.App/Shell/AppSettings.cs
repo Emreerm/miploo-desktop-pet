@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Miploo.App.Shell;
 
 /// <summary>The app's settings file, <c>settings.json</c> in the data root (the Mac keeps these in UserDefaults; key
-/// names are the Mac's). For now it holds <c>samplePetInstalled</c> and reads <c>speechBubbles</c>.</summary>
+/// names are the Mac's): the file layer under <see cref="SettingsStore"/>, the one writer of the file.</summary>
 /// <remarks>
 /// <para>Reading is tolerant: a missing, unreadable or corrupt file, or a key of the wrong type, reads as the default
 /// (and is reported through the warning callback). Keys this version does not know are kept when the file is
@@ -18,7 +18,7 @@ namespace Miploo.App.Shell;
 /// <para>Not thread-safe; one instance per process. The data root is claimed by this process (single instance), so
 /// no other writer is expected.</para>
 /// </remarks>
-public sealed class AppSettings
+internal sealed class AppSettings
 {
     public const string FileName = "settings.json";
 
@@ -55,8 +55,15 @@ public sealed class AppSettings
     internal static AppSettings Load(string dataRoot, Action<string>? warn, Action<string, string>? move)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataRoot);
-        var path = Path.Combine(dataRoot, FileName);
-        return new AppSettings(path, Read(path, warn), warn, move);
+        return LoadFile(Path.Combine(dataRoot, FileName), warn, move);
+    }
+
+    /// <summary>As <see cref="Load(string, Action{string}?)"/>, for the settings file at <paramref name="filePath"/>
+    /// (<see cref="SettingsStore"/>).</summary>
+    internal static AppSettings LoadFile(string filePath, Action<string>? warn, Action<string, string>? move)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(filePath);
+        return new AppSettings(filePath, Read(filePath, warn), warn, move);
     }
 
     private static JsonObject Read(string path, Action<string>? warn)
@@ -101,29 +108,58 @@ public sealed class AppSettings
     public bool SpeechBubbles =>
         !(_values[SpeechBubblesKey] is JsonValue value && value.TryGetValue<bool>(out var result)) || result;
 
-    private bool GetBool(string key) =>
-        _values[key] is JsonValue value && value.TryGetValue<bool>(out var result) && result;
+    /// <summary>The stored JSON boolean of <paramref name="key"/>; null when absent or not a boolean.</summary>
+    internal bool? Bool(string key) =>
+        _values[key] is JsonValue value && value.TryGetValue<bool>(out var result) ? result : null;
 
-    private bool SetBool(string key, bool value)
+    /// <summary>The stored JSON string of <paramref name="key"/>; null when absent or not a string.</summary>
+    internal string? String(string key) =>
+        _values[key] is JsonValue value && value.TryGetValue<string>(out var result) ? result : null;
+
+    private bool GetBool(string key) => Bool(key) ?? false;
+
+    private bool SetBool(string key, bool value) =>
+        TrySet(new Dictionary<string, JsonNode?>(StringComparer.Ordinal) { [key] = JsonValue.Create(value) });
+
+    /// <summary>Stores every value of <paramref name="changes"/> in one atomic write (a null value removes its key);
+    /// writes nothing when the file already holds them all. Returns false when the file could not be written for a
+    /// file-system reason: one warning line naming the keys is reported, and the file and the values read here are
+    /// unchanged. Never throws for a file-system failure.</summary>
+    internal bool TrySet(IReadOnlyDictionary<string, JsonNode?> changes)
     {
-        if (_values[key] is JsonValue current && current.TryGetValue<bool>(out var stored) && stored == value)
+        ArgumentNullException.ThrowIfNull(changes);
+        if (changes.All(change => Holds(change.Key, change.Value)))
         {
             return true;
         }
         var updated = (JsonObject)_values.DeepClone();
-        updated[key] = value;
+        foreach (var (key, value) in changes)
+        {
+            if (value is null)
+            {
+                updated.Remove(key);
+            }
+            else
+            {
+                updated[key] = value.DeepClone();
+            }
+        }
         try
         {
             Write(updated);
         }
         catch (Exception error) when (FileErrors.IsFileSystem(error))
         {
-            _warn?.Invoke($"settings: {key} not saved ({error.GetType().Name}: {error.Message})");
+            var keys = string.Join(", ", changes.Keys.Order(StringComparer.Ordinal));
+            _warn?.Invoke($"settings: {keys} not saved ({error.GetType().Name}: {error.Message})");
             return false;
         }
         _values = updated;
         return true;
     }
+
+    private bool Holds(string key, JsonNode? value) =>
+        value is null ? !_values.ContainsKey(key) : _values.ContainsKey(key) && JsonNode.DeepEquals(_values[key], value);
 
     private void Write(JsonObject values)
     {
@@ -155,7 +191,7 @@ public sealed class AppSettings
 
     /// <summary>Moves the temp file over the settings file, retrying briefly while another program (an indexer, an
     /// antivirus scanner) holds it open on Windows (sharing violation: IOException; delete pending: access denied).
-    /// The last failure is rethrown to <see cref="SetBool"/>.</summary>
+    /// The last failure is rethrown to <see cref="TrySet"/>.</summary>
     private void Replace(string temp)
     {
         for (var attempt = 0; ; attempt++)
