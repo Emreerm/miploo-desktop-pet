@@ -137,11 +137,12 @@ türü yazılır, pencere başlığı yazılmaz).
 
 ## Pati menüsü
 
-Saat yanındaki pati ikonuna **sağ tıkla**. (Sol tık henüz menü açmıyor; sonraki sürümde açacak.)
+Saat yanındaki pati ikonuna sol ya da sağ tıkla; ikisi de aynı menüyü açar.
 
 | # | Bak | Doğru | Yanlış neye benzer |
 |---|---|---|---|
 | 46 | Patiye sağ tıkla | Menü açılır: Prompt Kopyala, Pet Boyutu, Konuşma Balonları, Language / Dil, Peti Gizle, Windows ile Başlat, Miploo’dan Çık | Menü açılmaz ya da yalnızca "Çık" görünür |
+| 46a | Patiye **sol** tıkla; sonra Esc'ye bas, yeniden aç, başka bir yere tıkla, yeniden aç, patiye bir daha tıkla | Menü imlecin yanında, ekranın içinde açılır; Esc, dışarı tıklama ve ikinci tık kapatır; ok tuşları ve Enter çalışır | Menü açılmaz, ekran dışına taşar, kapanmaz ya da görev çubuğunda yeni bir simge belirir |
 | 47 | Pet Boyutu › Küçük, sonra Büyük | Pet hemen küçülür ve büyür, ayakları yerde kalır | Değişmez ya da havada kalır |
 | 48 | Konuşma Balonları tikini kaldır | Görünen balon hemen kapanır, yenisi çıkmaz | Balonlar sürer |
 | 49 | Language / Dil › English, sonra Türkçe | Menü ve sonraki balonlar o dile geçer | Menü eski dilde kalır |
@@ -152,6 +153,15 @@ Saat yanındaki pati ikonuna **sağ tıkla**. (Sol tık henüz menü açmıyor; 
 | 54 | Uygulamayı kapatıp aç | Boyut, dil ve balon seçimlerin hatırlanır | Varsayılana döner |
 
 "Sprite Sayfası İçe Aktar…" ve "Tanıtım Turu" gri görünür; sonraki aşamada açılacaklar.
+
+## Pet klasörü
+
+Pet klasörü `%LOCALAPPDATA%\Miploo\pets` altındadır (`--root` verdiysen o klasörün altında).
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 55 | Uygulama açıkken bir pet klasörünü Dosya Gezgini'nde sil | Pet birkaç saniye içinde ekrandan kaybolur, diğerleri sürer | Ekranda kalır ya da uygulama kapanır |
+| 56 | Geri Dönüşüm Kutusu'ndan geri yükle | Pet birkaç saniye içinde geri gelir | Yeniden başlatmadan gelmez |
 
 ## Bilinen eksikler
 
