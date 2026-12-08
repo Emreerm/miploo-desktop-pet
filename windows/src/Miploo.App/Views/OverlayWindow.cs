@@ -34,6 +34,12 @@ public abstract class OverlayWindow : Window
 
     protected IPlatform Platform { get; }
 
+    /// <summary>Pet or bubble: how the styler lets clicks through.</summary>
+    protected abstract OverlayKind Kind { get; }
+
+    /// <summary><see cref="IWindowStyler.MakeOverlay"/> for this window's <see cref="Kind"/>.</summary>
+    protected void MakeOverlay() => Platform.Windows.MakeOverlay(this, Kind);
+
     /// <summary>The client area in physical pixels as Avalonia reports it (its DIP size at the window's scale).</summary>
     public PixelSize ClientPixelSize =>
         new((int)Math.Round(ClientSize.Width * RenderScaling), (int)Math.Round(ClientSize.Height * RenderScaling));

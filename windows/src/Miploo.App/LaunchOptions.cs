@@ -26,6 +26,8 @@ namespace Miploo.App;
 /// text, as a bubble window would show it, to the PNG and exit, without a window or the library.</param>
 /// <param name="DemoMeet"><c>--demo-meet</c> (Mac option): the first two shown pets start 300 points apart around the
 /// middle of the primary work area, facing each other, so they soon meet and greet.</param>
+/// <param name="DumpBubbleRequested"><c>--dump-bubble</c> was given, with or without usable values: the app then
+/// never starts (a malformed dump exits with a usage error).</param>
 /// <param name="Scale"><c>--scale &lt;n&gt;</c>: the display scale <c>--dump-bubble</c> draws for (1, 1.25, ...);
 /// 1 when absent (2 physical pixels per bubble pixel).</param>
 public sealed record LaunchOptions(
@@ -40,7 +42,8 @@ public sealed record LaunchOptions(
     string? DemoSpeech = null,
     (string Text, string Path)? DumpBubble = null,
     double? Scale = null,
-    bool DemoMeet = false)
+    bool DemoMeet = false,
+    bool DumpBubbleRequested = false)
 {
     private const string OptionPrefix = "--";
 
@@ -62,7 +65,11 @@ public sealed record LaunchOptions(
                 "--dump-frame" => options with { DumpFrame = string.IsNullOrEmpty(value) ? null : value },
                 "--speech-bubbles" => options with { SpeechBubbles = OnOff(value) },
                 "--demo-speech" => options with { DemoSpeech = value },
-                "--dump-bubble" => options with { DumpBubble = TextAndPath(value, ValueAfter(args, index + 1)) },
+                "--dump-bubble" => options with
+                {
+                    DumpBubble = TextAndPath(value, ValueAfter(args, index + 1)),
+                    DumpBubbleRequested = true,
+                },
                 "--demo-meet" => options with { DemoMeet = true },
                 "--scale" => options with { Scale = Number(value) is > 0 and var scale ? scale : null },
                 _ => options,

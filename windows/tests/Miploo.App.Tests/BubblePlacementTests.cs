@@ -31,7 +31,11 @@ public sealed class BubblePlacementTests
     [InlineData(3.0, 6)]
     [InlineData(0.5, 1)]
     [InlineData(0.1, 1)]
-    [InlineData(100.0, 64)]
+    [InlineData(3.24, 6)]
+    [InlineData(3.25, 6)]
+    [InlineData(3.5, 6)]
+    [InlineData(5.0, 6)]
+    [InlineData(100.0, 6)]
     [InlineData(double.NaN, 1)]
     [InlineData(double.PositiveInfinity, 1)]
     public void PixelsPerBubblePixelIsTwoPointsRoundedToWholePixels(double scale, int expected)

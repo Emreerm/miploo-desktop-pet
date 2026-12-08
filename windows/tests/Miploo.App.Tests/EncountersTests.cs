@@ -544,7 +544,7 @@ public sealed class EncountersTests : IDisposable
 
     private sealed class FakeStyler : IWindowStyler
     {
-        public void MakeOverlay(Window window)
+        public void MakeOverlay(Window window, OverlayKind kind)
         {
         }
 

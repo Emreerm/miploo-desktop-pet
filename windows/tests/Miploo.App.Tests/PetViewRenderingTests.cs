@@ -77,9 +77,15 @@ public sealed class PetViewRenderingTests
         {
             var shown = facingLeft ? image.FlippedHorizontally() : image;
             using var bitmap = FrameBitmaps.ToBitmap(preScaled ? FrameBitmaps.Scaled(shown, columns, rows) : shown);
-            var frame = path == Path.Window
-                ? Rendering.Capture(bitmap, columns, rows, scaling)
-                : Offscreen(bitmap, columns, rows, scaling);
+            // The app's view never stretches (it draws one to one); Skia's own stretch is measured with a plain
+            // stretching control.
+            var frame = (path, preScaled) switch
+            {
+                (Path.Window, true) => Rendering.Capture(bitmap, columns, rows, scaling),
+                (Path.Window, false) => Rendering.Capture(bitmap, columns, rows, scaling, new StretchingView(bitmap)),
+                (_, true) => Offscreen(bitmap, columns, rows, scaling),
+                _ => StretchedOffscreen(bitmap, columns, rows, scaling),
+            };
             Assert.Equal(columns, frame.Width);
             Assert.Equal(rows, frame.Height);
             var map = RowMap(frame);
@@ -120,6 +126,36 @@ public sealed class PetViewRenderingTests
     {
         using var target = PetView.RenderOffscreen(bitmap, new PixelSize(columns, rows), scaling);
         return new ReadBack(target);
+    }
+
+    private static ReadBack StretchedOffscreen(Avalonia.Media.Imaging.Bitmap bitmap, int columns, int rows, double scaling)
+    {
+        var view = new StretchingView(bitmap) { UseLayoutRounding = false };
+        var size = new Size(columns / scaling, rows / scaling);
+        view.Measure(size);
+        view.Arrange(new Rect(size));
+        using var target = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(columns, rows),
+            new Vector(96 * scaling, 96 * scaling));
+        target.Render(view);
+        return new ReadBack(target);
+    }
+
+    /// <summary>The whole bitmap over the whole control, nearest-neighbour: how the pet view drew before it drew one to
+    /// one only, kept to measure Skia's own stretch.</summary>
+    private sealed class StretchingView : Avalonia.Controls.Control
+    {
+        private readonly Avalonia.Media.Imaging.Bitmap _bitmap;
+
+        public StretchingView(Avalonia.Media.Imaging.Bitmap bitmap)
+        {
+            _bitmap = bitmap;
+            Avalonia.Media.RenderOptions.SetBitmapInterpolationMode(this,
+                Avalonia.Media.Imaging.BitmapInterpolationMode.None);
+            ClipToBounds = true;
+        }
+
+        public override void Render(Avalonia.Media.DrawingContext context) =>
+            context.DrawImage(_bitmap, new Rect(_bitmap.Size), new Rect(Bounds.Size));
     }
 
     /// <summary>The review's example: 64 rows, 3 transparent under the feet, drawn 53 rows tall leaves 2 rows under
@@ -212,5 +248,61 @@ public sealed class PetViewRenderingTests
             Check(Coded(16, 12, 2), 2, 11, 10, scaling, facingLeft: true, preScaled: false, path);
             Check(Coded(20, 16, 2), 2, 30, 24, scaling, facingLeft: false, preScaled: false, path);
         }
+    }
+
+    /// <summary>The view draws one bitmap pixel per physical pixel: the whole control when the sizes agree, else the
+    /// bitmap's own size bottom-centred on whole pixels (pixels, then DIPs at the scale).</summary>
+    [Theory]
+    [InlineData(250, 52, 250, 52, 1.25, 0, 0, 250, 52)]
+    [InlineData(251, 53, 250, 52, 1.25, 0, 1, 250, 52)]
+    [InlineData(252, 52, 250, 52, 1.5, 1, 0, 250, 52)]
+    [InlineData(249, 51, 250, 52, 1.75, -1, -1, 250, 52)]
+    [InlineData(161, 108, 160, 108, 1.0, 0, 0, 160, 108)]
+    public void TheDestinationIsOneToOneAndBottomCentred(int clientWidth, int clientHeight, int bitmapWidth,
+        int bitmapHeight, double scaling, int left, int top, int width, int height)
+    {
+        var bounds = new Size(clientWidth / scaling, clientHeight / scaling);
+
+        var rect = PetView.Destination(bounds, new PixelSize(bitmapWidth, bitmapHeight), scaling);
+
+        if (clientWidth == bitmapWidth && clientHeight == bitmapHeight)
+        {
+            Assert.Equal(new Rect(bounds), rect);
+            return;
+        }
+        Assert.Equal(left, (int)Math.Round(rect.X * scaling));
+        Assert.Equal(top, (int)Math.Round(rect.Y * scaling));
+        Assert.Equal(width, (int)Math.Round(rect.Width * scaling));
+        Assert.Equal(height, (int)Math.Round(rect.Height * scaling));
+    }
+
+    /// <summary>A window one pixel wider and taller than its bitmap shows the bitmap unstretched: the extra column on
+    /// the right and the extra row on top stay transparent.</summary>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.75)]
+    public void AClientLargerThanTheBitmapLeavesTransparentPixelsInsteadOfStretching(double scaling)
+    {
+        HeadlessApp.Run(() =>
+        {
+            var image = Coded(10, 8, 0);
+            using var bitmap = FrameBitmaps.ToBitmap(image);
+            var frame = Rendering.Capture(bitmap, 11, 9, scaling);
+            for (var y = 0; y < 9; y++)
+            {
+                for (var x = 0; x < 11; x++)
+                {
+                    var pixel = frame[x, y];
+                    if (y == 0 || x == 10)
+                    {
+                        Assert.True(pixel.A == 0, $"({x},{y}) at {scaling} should be clear, is {pixel.R},{pixel.G},{pixel.A}");
+                        continue;
+                    }
+                    Assert.True(pixel.A == 255 && pixel.R == y - 1 && pixel.G == x,
+                        $"({x},{y}) at {scaling} shows R={pixel.R} G={pixel.G} A={pixel.A}, expected row {y - 1} column {x}");
+                }
+            }
+        });
     }
 }

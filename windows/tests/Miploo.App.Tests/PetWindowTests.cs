@@ -259,7 +259,7 @@ public sealed class PetWindowTests : IDisposable
             ClickThroughs.Clear();
         }
 
-        public void MakeOverlay(Window window)
+        public void MakeOverlay(Window window, OverlayKind kind)
         {
         }
 

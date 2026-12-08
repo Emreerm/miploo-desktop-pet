@@ -34,6 +34,9 @@ public sealed class LaunchOptionsTests
         Assert.Null(LaunchOptions.Parse(["--dump-bubble", "Hi"]).DumpBubble);
         Assert.Null(LaunchOptions.Parse(["--dump-bubble", "Hi", "--root", "/r"]).DumpBubble);
         Assert.Null(LaunchOptions.Parse(["--dump-bubble"]).DumpBubble);
+        Assert.True(LaunchOptions.Parse(["--dump-bubble"]).DumpBubbleRequested);
+        Assert.True(LaunchOptions.Parse(["--dump-bubble", "Hi", "/tmp/b.png"]).DumpBubbleRequested);
+        Assert.False(LaunchOptions.Parse(["--root", "/r"]).DumpBubbleRequested);
     }
 
     [Theory]

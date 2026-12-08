@@ -37,13 +37,18 @@ public sealed class BubbleResources : IDisposable
                 return _raster;
             }
             _tried = true;
+            BubbleRaster? loaded = null;
             try
             {
-                _raster = _load();
+                loaded = _load();
+                CheckForColourKey(loaded);
+                _raster = loaded;
             }
             catch (Exception error)
             {
-                // Any failure (a missing resource, a font Skia cannot read) means no bubbles, never a crash.
+                // Any failure (a missing resource, a font Skia cannot read, art the colour key cannot show) means no
+                // bubbles, never a crash.
+                loaded?.Dispose();
                 _raster = null;
                 _log?.Invoke($"speech: bubble art or font unavailable ({error.GetType().Name}: {error.Message}); no speech bubbles");
             }
@@ -51,12 +56,45 @@ public sealed class BubbleResources : IDisposable
         }
     }
 
-    /// <summary>Disposes the raster; from then on <see cref="Raster"/> is null ("no bubbles"), so a late tick never
-    /// draws with a disposed font. Dispose only after every pet's speech has ended.</summary>
+    /// <summary>The bubble windows on Windows' redirection-surface path remove their background with a colour key
+    /// (<see cref="Platform.OverlayStyles"/>): that is exact only when every bubble pixel is fully opaque or fully clear
+    /// and none of the art's colours, nor the ink, is the key. Checked on the art as composed (both caps, the middle
+    /// and the tail) at scale 1; larger scales and the pop-in repeat these pixels, and the text is drawn opaque in the
+    /// ink colour.</summary>
+    /// <exception cref="InvalidDataException">The art has a partly transparent pixel or uses the key colour.</exception>
+    internal static void CheckForColourKey(BubbleRaster raster)
+    {
+        var art = raster.Art;
+        var key = Platform.OverlayStyles.BubbleKey;
+        var width = art.MinimumWidth + 4;
+        var image = art.Compose(width, (width - art.TailWidth) / 2);
+        for (var y = 0; y < image.Height; y++)
+        {
+            for (var x = 0; x < image.Width; x++)
+            {
+                var pixel = image.Pixel(x, y);
+                if (pixel.A is not (0 or 255))
+                {
+                    throw new InvalidDataException($"The bubble art has a partly transparent pixel at ({x},{y}).");
+                }
+                if (pixel.A == 255 && pixel.R == key.R && pixel.G == key.G && pixel.B == key.B)
+                {
+                    throw new InvalidDataException($"The bubble art uses the colour key at ({x},{y}).");
+                }
+            }
+        }
+        if (art.Ink.R == key.R && art.Ink.G == key.G && art.Ink.B == key.B)
+        {
+            throw new InvalidDataException("The bubble ink is the colour key.");
+        }
+    }
+
     /// <summary>Whether the bubble font draws every scalar of <paramref name="text"/> (Swift
     /// <c>PetController.canDraw</c>): false while the resources are missing or failed.</summary>
     public bool CanDraw(string text) => Raster is { } raster && raster.CanDraw(text);
 
+    /// <summary>Disposes the raster; from then on <see cref="Raster"/> is null ("no bubbles"), so a late tick never
+    /// draws with a disposed font. Dispose only after every pet's speech has ended.</summary>
     public void Dispose()
     {
         var raster = _raster;

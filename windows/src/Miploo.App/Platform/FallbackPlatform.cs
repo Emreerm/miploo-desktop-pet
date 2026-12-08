@@ -27,7 +27,7 @@ public sealed class FallbackPlatform : IPlatform
     /// else: there is no portable click-through.</summary>
     private sealed class AvaloniaOnlyWindowStyler : IWindowStyler
     {
-        public void MakeOverlay(Window window)
+        public void MakeOverlay(Window window, OverlayKind kind)
         {
             ArgumentNullException.ThrowIfNull(window);
             if (window.IsVisible)

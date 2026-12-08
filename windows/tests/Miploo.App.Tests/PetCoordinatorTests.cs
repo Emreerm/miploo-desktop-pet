@@ -414,7 +414,7 @@ public sealed class PetCoordinatorTests : IDisposable
 
     private sealed class FakeStyler : IWindowStyler
     {
-        public void MakeOverlay(Window window)
+        public void MakeOverlay(Window window, OverlayKind kind)
         {
         }
 

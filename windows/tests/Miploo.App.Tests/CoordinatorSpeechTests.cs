@@ -32,6 +32,11 @@ public sealed class CoordinatorSpeechTests : IDisposable
 
     public bool BubblesOn { get; set; } = true;
 
+    /// <summary>The language input throws: a speech failure with no line showing.</summary>
+    public bool LanguageThrows { get; set; }
+
+    private string Language() => LanguageThrows ? throw new InvalidOperationException("languages broke") : "en";
+
     public void Dispose()
     {
         _bubbles.Dispose();
@@ -54,7 +59,7 @@ public sealed class CoordinatorSpeechTests : IDisposable
                 TestFrames.Save(store, PetAction.Idle, [TestFrames.Canvas(20, 16, new Miploo.Core.PixelRect(4, 4, 12, 10)), TestFrames.Canvas(20, 16, new Miploo.Core.PixelRect(4, 3, 12, 11))]);
             });
         }
-        var speech = new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, () => 15, () => "en", demo);
+        var speech = new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, () => 15, Language, demo);
         var coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens,
             _log, () => new SplitMix64(3), speech);
         coordinator.Start(coordinator.LoadShown());
@@ -201,6 +206,24 @@ public sealed class CoordinatorSpeechTests : IDisposable
     }
 
     [Fact]
+    public void ASpeechFailureFreesAFloorClaimTheLineNeverShowedInTheSameTick()
+    {
+        var coordinator = Start(1, demo: null);
+        Tick(0.2);
+        var label = coordinator.Speeches[0].Label;
+        // As a failure between the floor's Claim and the bubble showing leaves it (PetSpeech.Begin): claimed, no line.
+        Assert.True(coordinator.Floor.Arbiter.Claim(label, _platform.Clock.Seconds, _platform.Clock.Seconds + 5));
+        Assert.Null(coordinator.Speeches[0].Session);
+
+        LanguageThrows = true;
+        Tick(1.0 / 30);
+
+        Assert.Empty(coordinator.Speeches);
+        Assert.False(coordinator.Floor.Arbiter.Holds(label, _platform.Clock.Seconds));
+        Assert.True(coordinator.Floor.Arbiter.Claim("other", _platform.Clock.Seconds, _platform.Clock.Seconds + 1));
+    }
+
+    [Fact]
     public void StoppingClosesTheBubblesAndFreesTheFloor()
     {
         var coordinator = Start(1);
@@ -249,7 +272,7 @@ public sealed class CoordinatorSpeechTests : IDisposable
 
     private sealed class FakeStyler : IWindowStyler
     {
-        public void MakeOverlay(Window window)
+        public void MakeOverlay(Window window, OverlayKind kind)
         {
         }
 

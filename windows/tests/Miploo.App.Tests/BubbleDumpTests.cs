@@ -56,6 +56,33 @@ public sealed class BubbleDumpTests : IDisposable
         Assert.False(File.Exists(path));
     }
 
+    [Theory]
+    [InlineData("--dump-bubble Hi")]
+    [InlineData("--dump-bubble Hi --root /r")]
+    [InlineData("--dump-bubble")]
+    [InlineData("--dump-bubble --scale 2")]
+    public void AMalformedDumpIsAUsageErrorAndNeverStartsTheApp(string line)
+    {
+        var args = line.Split(' ');
+        var error = new StringWriter();
+
+        var code = BubbleDump.Run(LaunchOptions.Parse(args), TextWriter.Null, error);
+
+        Assert.Equal(BubbleDump.Failed, code);
+        Assert.Equal(BubbleDump.Usage, error.ToString().TrimEnd());
+    }
+
+    [Fact]
+    public void RunWritesAWellFormedDumpAndIsNullWithoutOne()
+    {
+        var path = Path.Combine(_root.Path, "run.png");
+        Assert.Null(BubbleDump.Run(LaunchOptions.Parse(["--root", "/r"]), TextWriter.Null, TextWriter.Null));
+
+        Assert.Equal(0, BubbleDump.Run(LaunchOptions.Parse(["--dump-bubble", "Hi", path, "--scale", "1.5"]),
+            TextWriter.Null, TextWriter.Null));
+        Assert.Equal(3 * 26, RgbaImage.Load(path).Height);
+    }
+
     [Fact]
     public void AnUnwritablePathOrMissingArtFailsWithoutThrowing()
     {

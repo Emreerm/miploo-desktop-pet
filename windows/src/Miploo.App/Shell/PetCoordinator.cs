@@ -452,6 +452,9 @@ public sealed class PetCoordinator
         {
             Write($"pet {entry.Id}: ending its speech failed ({error.GetType().Name})");
         }
+        // A failure between the floor's Claim and the bubble showing leaves a claim End() does not know about: free
+        // it now rather than when it runs out (Release does nothing when another pet holds the floor).
+        _floor.Arbiter.Release(entry.Id);
         try
         {
             entry.Bubble?.CloseBubble();

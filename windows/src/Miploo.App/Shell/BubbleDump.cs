@@ -13,6 +13,29 @@ public static class BubbleDump
     /// <summary>Exit code when the bubble cannot be drawn or written.</summary>
     public const int Failed = 3;
 
+    /// <summary>The usage line for a malformed <c>--dump-bubble</c>.</summary>
+    public const string Usage =
+        "usage: Miploo --dump-bubble <text> <png> [--scale <n>] (the text and the path must not start with --)";
+
+    /// <summary><c>--dump-bubble</c> as <c>Main</c> runs it: null when it was not asked for (the app starts);
+    /// otherwise the exit code, after writing the PNG, or <see cref="Failed"/> with <see cref="Usage"/> when the text
+    /// or the path is missing. Never throws.</summary>
+    public static int? Run(LaunchOptions options, TextWriter output, TextWriter error, Func<BubbleRaster>? load = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(error);
+        if (!options.DumpBubbleRequested)
+        {
+            return null;
+        }
+        if (options.DumpBubble is not { } dump)
+        {
+            error.WriteLine(Usage);
+            return Failed;
+        }
+        return Write(dump.Text, dump.Path, options.Scale ?? 1, output, error, load);
+    }
+
     /// <summary>Writes the PNG; returns 0, or <see cref="Failed"/> with the reason on <paramref name="error"/>. The
     /// line must be one the app would show (not empty, at most <see cref="SpeechLines.MaxLength"/> characters, every
     /// scalar in the pixel font). Never throws.</summary>

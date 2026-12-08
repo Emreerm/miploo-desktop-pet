@@ -69,8 +69,9 @@ public static class BubblePlacement
     /// zero to a whole number, at least 1. 100 % → 2, 125 % → 3, 150 % → 3, 175 % → 4, 200 % → 4. Whole, so every
     /// bubble pixel is a square of whole physical pixels and the text is rasterized at that scale directly, never
     /// stretched; the nearest whole number keeps the bubble within half a physical pixel per bubble pixel of the
-    /// Mac's size, ties (125 %) going to the larger, more legible size. Capped at 64 (a display scale of 32, far past
-    /// any real one) so an absurd scale cannot ask for a huge bitmap.</summary>
+    /// Mac's size, ties (125 %) going to the larger, more legible size. Capped at
+    /// <see cref="MaxPixelsPerBubblePixel"/> (6, a display scale of 300 %): the Mac fixtures prove the text pixel for
+    /// pixel at 1 to 6 only, so at 350 % and above the bubble stays at 6 and is a little smaller than the Mac's.</summary>
     public static int PixelsPerBubblePixel(double scale)
     {
         var exact = BubbleRaster.PointsPerPixel * scale;
@@ -78,8 +79,11 @@ public static class BubblePlacement
         {
             return 1;
         }
-        return (int)Math.Min(Math.Round(exact, MidpointRounding.AwayFromZero), 64);
+        return (int)Math.Min(Math.Round(exact, MidpointRounding.AwayFromZero), MaxPixelsPerBubblePixel);
     }
+
+    /// <summary>The largest <see cref="PixelsPerBubblePixel"/>: the largest scale the Mac fixtures cover.</summary>
+    public const int MaxPixelsPerBubblePixel = 6;
 
     /// <summary>Places a bubble <paramref name="width"/> × <paramref name="height"/> bubble pixels above the head half
     /// of <paramref name="poseRect"/> (core points; Swift <c>BubbleLayout.headArea(of: poseRect, facing:)</c>),

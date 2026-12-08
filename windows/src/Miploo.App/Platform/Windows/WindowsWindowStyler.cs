@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 
 namespace Miploo.App.Platform.Windows;
 
@@ -25,7 +26,13 @@ namespace Miploo.App.Platform.Windows;
 /// composition alpha is not verified. <see cref="WindowMode.Region"/> avoids the layered style and cuts the window
 /// to the hit rectangle instead. <see cref="WindowMode.Auto"/> picks layered on composition windows and region on
 /// redirection-surface windows, where a layered window with a constant alpha is expected to lose the per-pixel
-/// alpha that blur-behind gives.</summary>
+/// alpha that blur-behind gives.
+///
+/// Bubble windows (<see cref="OverlayKind.Bubble"/>) never take a click in any mode: they are always layered and
+/// transparent to the mouse, with a constant alpha on composition windows and a colour key on redirection-surface
+/// windows (the styles are <see cref="OverlayStyles.Plan"/>, a pure function with a table test). On the colour-key
+/// path this class paints the bubble window's background in <see cref="OverlayStyles.BubbleKey"/> and turns off
+/// Avalonia's transparency for that window only; the composition path keeps the transparent background.</summary>
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsWindowStyler : IWindowStyler
 {
@@ -34,7 +41,8 @@ internal sealed class WindowsWindowStyler : IWindowStyler
     private readonly WindowMode _requestedMode;
     private readonly AppLog _log;
     private readonly ConditionalWeakTable<Window, State> _states = new();
-    private int _loggedStyles;
+    private int _loggedPetStyles;
+    private int _loggedBubbleStyles;
 
     public WindowsWindowStyler(WindowMode requestedMode, AppLog log)
     {
@@ -45,21 +53,37 @@ internal sealed class WindowsWindowStyler : IWindowStyler
     private sealed class State
     {
         public WindowMode Mode;
+        public OverlayKind Kind;
+        public bool Composed;
         public bool PassThrough;
+        public LayeredAttributes? AppliedAttributes;
+        public bool KeyBackgroundSet;
         public bool HitAreaApplied;
         public PixelRect? HitArea;
         public Win32Properties.CustomWindowStylesCallback? Callback;
     }
 
-    public void MakeOverlay(Window window)
+    public void MakeOverlay(Window window, OverlayKind kind)
     {
         if (Handle(window) is not { } hwnd)
         {
             return;
         }
-        var state = StateFor(window, hwnd);
+        var state = StateFor(window, hwnd, kind);
         var style = NativeMethods.GetExStyle(hwnd);
-        var wanted = Overlay(state, style);
+        var plan = Plan(state, style);
+        if (plan.NeedsKeyBackground && !state.KeyBackgroundSet)
+        {
+            // The colour-key path: transparent pixels are drawn in the key colour, which the key removes. Only this
+            // window, only on a redirection surface (OverlayStyles.Plan decides); set before Show by the contract.
+            state.KeyBackgroundSet = true;
+            var key = new SolidColorBrush(Color.FromRgb(OverlayStyles.BubbleKey.R, OverlayStyles.BubbleKey.G,
+                OverlayStyles.BubbleKey.B));
+            window.TransparencyLevelHint = [WindowTransparencyLevel.None];
+            window.Background = key;
+            window.TransparencyBackgroundFallback = key;
+        }
+        var wanted = plan.ExStyle;
         if (wanted != style)
         {
             // Windows only re-evaluates the taskbar button of a hidden window.
@@ -72,12 +96,17 @@ internal sealed class WindowsWindowStyler : IWindowStyler
             if ((style & NativeMethods.WS_EX_LAYERED) == 0 && (wanted & NativeMethods.WS_EX_LAYERED) != 0)
             {
                 // A window that has just become layered is not drawn until its attributes are set.
-                NativeMethods.SetLayeredWindowAttributes(hwnd, 0, 255, NativeMethods.LWA_ALPHA);
+                state.AppliedAttributes = null;
             }
             if (hideFirst)
             {
                 NativeMethods.ShowWindow(hwnd, NativeMethods.SW_SHOWNOACTIVATE);
             }
+        }
+        if (plan.Layered is { } attributes && state.AppliedAttributes != attributes)
+        {
+            NativeMethods.SetLayeredWindowAttributes(hwnd, attributes.ColorKey, attributes.Alpha, attributes.Flags);
+            state.AppliedAttributes = attributes;
         }
         // Windows 11 rounds the corners of some top-level windows; a pet's pixels can reach its window's corners.
         // Set on every call (before Show and again once open), in case the first one came too early. Refused on
@@ -87,24 +116,34 @@ internal sealed class WindowsWindowStyler : IWindowStyler
         NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_FRAMECHANGED);
 
-        if (NativeMethods.IsWindowVisible(hwnd) && Interlocked.Exchange(ref _loggedStyles, 1) == 0)
+        if (NativeMethods.IsWindowVisible(hwnd)
+            && Interlocked.Exchange(ref kind == OverlayKind.Bubble ? ref _loggedBubbleStyles : ref _loggedPetStyles, 1) == 0)
         {
             var final = NativeMethods.GetExStyle(hwnd);
+            var layered = plan.Layered switch
+            {
+                { Flags: OverlayStyles.LWA_COLORKEY } key => $"colour key 0x{key.ColorKey:X6}",
+                { } alpha => $"alpha {alpha.Alpha}",
+                null => "no",
+            };
             _log.Write(string.Create(CultureInfo.InvariantCulture,
                 $"overlay window: mode={state.Mode} (requested {_requestedMode}); ex-style=0x{final:X8}; " +
-                $"composition={((final & NativeMethods.WS_EX_NOREDIRECTIONBITMAP) != 0 ? "WinUI or DirectComposition" : "redirection surface")}"));
+                $"composition={((final & NativeMethods.WS_EX_NOREDIRECTIONBITMAP) != 0 ? "WinUI or DirectComposition" : "redirection surface")}; " +
+                $"kind={(kind == OverlayKind.Bubble ? "bubble" : "pet")}; layered={layered}"));
         }
     }
 
     public void SetClickThrough(Window window, bool passThrough)
     {
-        if (Handle(window) is not { } hwnd || !_states.TryGetValue(window, out var state) || state.Mode == WindowMode.Region)
+        // Region-mode pets use the region; bubbles always pass clicks through.
+        if (Handle(window) is not { } hwnd || !_states.TryGetValue(window, out var state)
+            || state.Kind == OverlayKind.Bubble || state.Mode == WindowMode.Region)
         {
             return;
         }
         state.PassThrough = passThrough;
         var style = NativeMethods.GetExStyle(hwnd);
-        var wanted = Overlay(state, style);
+        var wanted = Plan(state, style).ExStyle;
         if (wanted != style)
         {
             // Called every tick: only write when the state changes.
@@ -114,7 +153,8 @@ internal sealed class WindowsWindowStyler : IWindowStyler
 
     public void SetHitArea(Window window, PixelRect? area)
     {
-        if (Handle(window) is not { } hwnd || !_states.TryGetValue(window, out var state) || state.Mode != WindowMode.Region)
+        if (Handle(window) is not { } hwnd || !_states.TryGetValue(window, out var state)
+            || !Plan(state, NativeMethods.GetExStyle(hwnd)).UsesRegion)
         {
             return;
         }
@@ -145,32 +185,23 @@ internal sealed class WindowsWindowStyler : IWindowStyler
 
     /// <summary>The window's state, created on first use: the mode is fixed then (auto looks at the style Avalonia
     /// created the window with), and the styles hook is registered so Avalonia's own style rewrites keep it.</summary>
-    private State StateFor(Window window, nint hwnd)
+    private State StateFor(Window window, nint hwnd, OverlayKind kind)
     {
         if (_states.TryGetValue(window, out var existing))
         {
             return existing;
         }
         var composed = (NativeMethods.GetExStyle(hwnd) & NativeMethods.WS_EX_NOREDIRECTIONBITMAP) != 0;
-        var state = new State { Mode = WindowModes.Resolve(_requestedMode, composed) };
-        state.Callback = (style, exStyle) => (style, unchecked((uint)Overlay(state, exStyle)));
+        var state = new State { Mode = WindowModes.Resolve(_requestedMode, composed), Kind = kind, Composed = composed };
+        state.Callback = (style, exStyle) => (style, unchecked((uint)Plan(state, exStyle).ExStyle));
         Win32Properties.AddWindowStylesCallback(window, state.Callback);
         _states.AddOrUpdate(window, state);
         return state;
     }
 
-    /// <summary>The extended style for <paramref name="state"/> on top of <paramref name="exStyle"/>.</summary>
-    private static long Overlay(State state, long exStyle)
-    {
-        var style = (exStyle & ~NativeMethods.WS_EX_APPWINDOW) | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE;
-        if (state.Mode == WindowMode.Layered)
-        {
-            style |= NativeMethods.WS_EX_LAYERED;
-        }
-        return state.PassThrough && state.Mode is WindowMode.Layered or WindowMode.Plain
-            ? style | NativeMethods.WS_EX_TRANSPARENT
-            : style & ~NativeMethods.WS_EX_TRANSPARENT;
-    }
+    /// <summary>The styles for <paramref name="state"/> on top of <paramref name="exStyle"/>.</summary>
+    private static OverlayPlan Plan(State state, long exStyle) =>
+        OverlayStyles.Plan(state.Mode, state.Kind, state.Composed, state.PassThrough, exStyle);
 
     /// <summary>The HWND; <c>null</c> when the window has no native window (closed).</summary>
     public string? DescribeNativeBounds(Window window)

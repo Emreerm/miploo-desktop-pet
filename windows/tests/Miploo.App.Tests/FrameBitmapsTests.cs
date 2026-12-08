@@ -217,9 +217,9 @@ internal static class Rendering
 {
     /// <summary>A borderless transparent window of exactly <paramref name="columns"/> x <paramref name="rows"/>
     /// physical pixels at <paramref name="scaling"/>, filled by a pet view showing <paramref name="bitmap"/>.</summary>
-    public static ReadBack Capture(Bitmap bitmap, int columns, int rows, double scaling)
+    public static ReadBack Capture(Bitmap bitmap, int columns, int rows, double scaling, Control? content = null)
     {
-        var view = new PetView { Bitmap = bitmap };
+        var view = content ?? new PetView { Bitmap = bitmap };
         var window = new Window
         {
             WindowDecorations = WindowDecorations.None,

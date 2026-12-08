@@ -15,6 +15,8 @@ namespace Miploo.App.Views;
 /// again on <c>Opened</c>.</remarks>
 public sealed class PetWindow : OverlayWindow, IPetWindow
 {
+    protected override OverlayKind Kind => OverlayKind.Pet;
+
     private readonly PetController _controller;
     private readonly Action<Exception> _onFailure;
     private readonly Action<string>? _log;
@@ -54,7 +56,7 @@ public sealed class PetWindow : OverlayWindow, IPetWindow
         }
         Opened += (_, _) => Guard(() =>
         {
-            Platform.Windows.MakeOverlay(this);
+            MakeOverlay();
             // The native window may have been rebuilt or restyled while opening: apply everything again.
             _applied = null;
             Apply(_controller.Frame);
@@ -98,7 +100,7 @@ public sealed class PetWindow : OverlayWindow, IPetWindow
     {
         // The overlay styles go on before the window shows (no taskbar flash, no activation), then the first frame
         // places and sizes it, so it appears where the pet stands.
-        Platform.Windows.MakeOverlay(this);
+        MakeOverlay();
         Apply(_controller.Frame);
         Show();
     }

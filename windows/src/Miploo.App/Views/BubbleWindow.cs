@@ -26,6 +26,8 @@ namespace Miploo.App.Views;
 /// </remarks>
 public sealed class BubbleWindow : OverlayWindow, IBubbleWindow
 {
+    protected override OverlayKind Kind => OverlayKind.Bubble;
+
     /// <summary>Bitmaps kept alive at once (see the remarks).</summary>
     public const int CachedBitmaps = 2;
 
@@ -65,7 +67,7 @@ public sealed class BubbleWindow : OverlayWindow, IBubbleWindow
         Content = _view;
         Opened += (_, _) => Guard(() =>
         {
-            Platform.Windows.MakeOverlay(this);
+            MakeOverlay();
             // The native window may have been rebuilt or restyled while opening: apply everything again.
             if (_applied is { } frame)
             {
@@ -99,7 +101,7 @@ public sealed class BubbleWindow : OverlayWindow, IBubbleWindow
             if (_shown)
             {
                 _shown = false;
-                Hide();
+                HideAfterAnEmptyFrame();
             }
             return;
         }
@@ -110,7 +112,7 @@ public sealed class BubbleWindow : OverlayWindow, IBubbleWindow
         }
         // Hidden: overlay styles first (and on top of the pet), then size, place and draw, then show without
         // activating, so the bubble appears where and as it should.
-        Platform.Windows.MakeOverlay(this);
+        MakeOverlay();
         if (!_clickThroughSet)
         {
             _clickThroughSet = true;
@@ -132,11 +134,38 @@ public sealed class BubbleWindow : OverlayWindow, IBubbleWindow
         ReleaseBitmaps();
     }
 
+    /// <summary>Hides the window once it has shown nothing for a frame, so the last frame the compositor keeps for it
+    /// is empty and showing it again can never flash the previous line. The bitmap is cleared now; the window hides
+    /// on the frame after the next one (an animation-frame callback runs before its frame is rendered), unless a new
+    /// line showed it again meanwhile.</summary>
+    private void HideAfterAnEmptyFrame()
+    {
+        _view.Bitmap = null;
+        // Re-show applies everything again, bitmap included.
+        _applied = null;
+        RequestAnimationFrame(_ => Guard(() => RequestAnimationFrame(_ => Guard(() =>
+        {
+            if (!_shown && IsVisible)
+            {
+                Hide();
+            }
+        }))));
+    }
+
     private void ApplyFrame(BubbleFrame frame)
     {
         if (_applied is { } same && same == frame)
         {
             return;
+        }
+        // The new bitmap first, then size and place: no render can show the old line at the new size or place.
+        if (_current is not { } current || current.Key != frame.Image)
+        {
+            ShowBitmap(frame.Image);
+        }
+        else if (!ReferenceEquals(_view.Bitmap, current.Bitmap))
+        {
+            _view.Bitmap = current.Bitmap;
         }
         var previous = _applied;
         var resized = previous is null || previous.Value.WindowPixelSize != frame.WindowPixelSize;
@@ -153,10 +182,6 @@ public sealed class BubbleWindow : OverlayWindow, IBubbleWindow
         if (previous is null || previous.Value.WindowPosition != frame.WindowPosition)
         {
             Position = frame.WindowPosition;
-        }
-        if (_current is not { } current || current.Key != frame.Image)
-        {
-            ShowBitmap(frame.Image);
         }
         _applied = frame;
     }

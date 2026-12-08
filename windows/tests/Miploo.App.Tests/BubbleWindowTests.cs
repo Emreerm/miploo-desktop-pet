@@ -95,6 +95,63 @@ public sealed class BubbleWindowTests : IDisposable
         }
     }
 
+    /// <summary>Runs render frames until the deferred hide has happened.</summary>
+    private static void FinishHiding(BubbleWindow window)
+    {
+        for (var frame = 0; frame < 10 && window.IsVisible; frame++)
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.False(window.IsVisible, "The bubble window did not hide.");
+    }
+
+    /// <summary>The window draws nothing.</summary>
+    private static void AssertEmpty(BubbleWindow window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using var captured = HeadlessWindowExtensions.CaptureRenderedFrame(window)
+            ?? throw new InvalidOperationException("No frame was rendered.");
+        var shown = new ReadBack(captured);
+        for (var y = 0; y < shown.Height; y++)
+        {
+            for (var x = 0; x < shown.Width; x++)
+            {
+                Assert.True(shown[x, y].A == 0, $"({x},{y}) is {shown[x, y]} after the bubble was cleared.");
+            }
+        }
+    }
+
+    [Fact]
+    public void ANewLineOfAnotherWidthWhileShownResizesAndShowsOnlyTheNewLine()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (driver, window) = Make(1.5, "Hi!");
+            try
+            {
+                window.Apply(driver.Speech.Frame);
+                driver.Run(0.5, frame => window.Apply(frame));
+                var first = driver.Speech.Frame!.Value;
+                AssertShows(window, first);
+
+                // Petting replaces the pet's own bubble at once with a longer line: same window, new size.
+                Assert.NotNull(driver.Speech.Say(SpeechEvent.Petted, driver.Now, driver.Context,
+                    pool: ["A much longer line here"]));
+                var second = driver.Speech.Frame!.Value;
+                Assert.NotEqual(first.WindowPixelSize, second.WindowPixelSize);
+                window.Apply(second);
+                AssertShows(window, second);
+                driver.Run(1.5, frame => window.Apply(frame));
+                AssertShows(window, driver.Speech.Frame!.Value);
+            }
+            finally
+            {
+                window.CloseBubble();
+            }
+        });
+    }
+
     [Theory]
     [InlineData(1.0)]
     [InlineData(1.25)]
@@ -146,20 +203,20 @@ public sealed class BubbleWindowTests : IDisposable
             {
                 window.Apply(driver.Speech.Frame);
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal([true], _platform.Styler.ClickThroughs);
-                Assert.Empty(_platform.Styler.HitAreas);
-                // Before Show and again on Opened.
-                Assert.Equal(2, _platform.Styler.Overlays);
+                // A bubble overlay, then click-through, both before Show; the overlay again on Opened.
+                Assert.Equal(
+                    [("overlay Bubble", false), ("click-through True", false), ("overlay Bubble", true)],
+                    _platform.Styler.Calls);
 
                 window.Apply(null);
+                FinishHiding(window);
+                _platform.Styler.Calls.Clear();
                 window.Apply(driver.Tick());
                 driver.Run(0.5, frame => window.Apply(frame));
 
                 // Again before the second Show (on top of the pet again) and on its Opened; click-through is never
-                // asked again.
-                Assert.Equal(4, _platform.Styler.Overlays);
-                Assert.Equal([true], _platform.Styler.ClickThroughs);
-                Assert.Empty(_platform.Styler.HitAreas);
+                // asked again, and no hit area ever.
+                Assert.Equal([("overlay Bubble", false), ("overlay Bubble", true)], _platform.Styler.Calls);
                 Assert.False(window.ShowActivated);
                 Assert.False(window.ShowInTaskbar);
                 Assert.True(window.Topmost);
@@ -186,8 +243,12 @@ public sealed class BubbleWindowTests : IDisposable
 
                 driver.Run(session.End - driver.Now + 0.1, frame => window.Apply(frame));
                 Assert.Null(driver.Speech.Frame);
-                Assert.False(window.IsVisible);
                 Assert.False(window.IsBubbleShown);
+                // The bubble is cleared at once, so the last frame shown before hiding is empty (no old line flashes
+                // when the window shows again), and the window hides a frame later.
+                AssertEmpty(window);
+                FinishHiding(window);
+                Assert.False(window.IsVisible);
 
                 driver.Run(SpeechRules.MinimumGap);
                 Assert.NotNull(driver.Speech.Say(SpeechEvent.Greeting, driver.Now, driver.Context, pool: ["Again!"]));
@@ -300,15 +361,15 @@ public sealed class BubbleWindowTests : IDisposable
 
     private sealed class RecordingStyler : IWindowStyler
     {
-        public List<PixelRect?> HitAreas { get; } = [];
-        public List<bool> ClickThroughs { get; } = [];
-        public int Overlays { get; private set; }
+        /// <summary>Every call, with whether the window was visible then.</summary>
+        public List<(string Call, bool Visible)> Calls { get; } = [];
 
-        public void MakeOverlay(Window window) => Overlays++;
+        public void MakeOverlay(Window window, OverlayKind kind) => Calls.Add(($"overlay {kind}", window.IsVisible));
 
-        public void SetClickThrough(Window window, bool passThrough) => ClickThroughs.Add(passThrough);
+        public void SetClickThrough(Window window, bool passThrough) =>
+            Calls.Add(($"click-through {passThrough}", window.IsVisible));
 
-        public void SetHitArea(Window window, PixelRect? area) => HitAreas.Add(area);
+        public void SetHitArea(Window window, PixelRect? area) => Calls.Add(($"hit area {area}", window.IsVisible));
 
         public string? DescribeNativeBounds(Window window) => "native: recorded";
     }
