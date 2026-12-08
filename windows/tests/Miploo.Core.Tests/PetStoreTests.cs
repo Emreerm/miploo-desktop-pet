@@ -7,7 +7,7 @@ public sealed class PetStoreTests : IDisposable
 
     public PetStoreTests()
     {
-        _store = new PetStore(_root.Path);
+        _store = PetStore.WithCallerLocking(_root.Path);
     }
 
     public void Dispose() => _root.Dispose();
@@ -245,16 +245,16 @@ public sealed class PetStoreTests : IDisposable
     public void PostChangedUsesTheInjectedSignal()
     {
         var signal = new CountingSignal();
-        new PetStore(RootPath, signal).PostChanged();
+        PetStore.WithCallerLocking(RootPath, signal).PostChanged();
         Assert.Equal(1, signal.Posts);
-        new PetStore(RootPath).PostChanged(); // the default signal does nothing and does not throw
+        PetStore.WithCallerLocking(RootPath).PostChanged(); // the default signal does nothing and does not throw
     }
 
     [Fact]
     public void SavingDoesNotPostTheChangeSignal()
     {
         var signal = new CountingSignal();
-        var store = new PetStore(RootPath, signal);
+        var store = PetStore.WithCallerLocking(RootPath, signal);
         store.SaveAction(PetAction.Walk, Frame(1), Frames(2), excluded: [], scale: 1.0, frameCountHint: null);
         Assert.Equal(0, signal.Posts);
     }

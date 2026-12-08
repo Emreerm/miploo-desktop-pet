@@ -41,6 +41,10 @@
     <Content Include="../../../Sources/ScreenPetCore/SpeechLines.swift;../../../Sources/ScreenPetCore/SpeechLines+DayPart.swift;../../../Sources/ScreenPetCore/GreetingExchanges+English.swift;../../../Sources/ScreenPetCore/GreetingExchanges+Turkish.swift"
              Link="Swift/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The tour lines, compared with the C# text (except the lines reworded for Windows) by TourLinesParityTests. -->
+    <Content Include="../../../Sources/ScreenPetCore/TourLines.swift"
+             Link="Swift/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../docs/prototype/prompt-grid-v2.txt"
              Link="Prototype/prompt-grid-v2.txt"
              CopyToOutputDirectory="PreserveNewest" />

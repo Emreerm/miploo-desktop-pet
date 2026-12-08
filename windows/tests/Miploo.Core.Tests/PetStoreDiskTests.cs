@@ -13,7 +13,7 @@ public sealed class PetStoreDiskTests : IDisposable
 
     public PetStoreDiskTests()
     {
-        _store = new PetStore(_root.Path);
+        _store = PetStore.WithCallerLocking(_root.Path);
     }
 
     public void Dispose() => _root.Dispose();
@@ -287,7 +287,7 @@ public sealed class PetStoreDiskTests : IDisposable
     {
         _store.SaveAction(PetAction.Walk, Frame(1), Frames(3), excluded: [1], scale: 1, frameCountHint: null);
         var manifestBefore = File.ReadAllBytes(ManifestPath);
-        var failing = new PetStore(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.MoveIn));
+        var failing = PetStore.WithCallerLocking(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.MoveIn));
 
         Assert.Throws<IOException>(() =>
             failing.SaveAction(PetAction.Walk, Frame(9), Frames(4, first: 50), excluded: [], scale: 1,
@@ -302,7 +302,7 @@ public sealed class PetStoreDiskTests : IDisposable
     public void AFailedMoveAsideKeepsThePreviousVersion()
     {
         _store.SaveAction(PetAction.Walk, Frame(1), Frames(3), excluded: [], scale: 1, frameCountHint: null);
-        var failing = new PetStore(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.MoveAside));
+        var failing = PetStore.WithCallerLocking(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.MoveAside));
 
         Assert.Throws<IOException>(() =>
             failing.SaveAction(PetAction.Walk, Frame(9), Frames(4, first: 50), excluded: [], scale: 1,
@@ -315,7 +315,7 @@ public sealed class PetStoreDiskTests : IDisposable
     [Fact]
     public void AFailedFileWriteLeavesNoStagingFolder()
     {
-        var failing = new PetStore(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.WriteFiles));
+        var failing = PetStore.WithCallerLocking(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.WriteFiles));
 
         Assert.Throws<IOException>(() =>
             failing.SaveAction(PetAction.Walk, Frame(1), Frames(3), excluded: [], scale: 1, frameCountHint: null));
@@ -329,7 +329,7 @@ public sealed class PetStoreDiskTests : IDisposable
     {
         _store.SaveAction(PetAction.Walk, Frame(1), Frames(3), excluded: [], scale: 1, frameCountHint: null);
         var manifestBefore = File.ReadAllBytes(ManifestPath);
-        var failing = new PetStore(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.ReplaceManifest));
+        var failing = PetStore.WithCallerLocking(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.ReplaceManifest));
 
         Assert.Throws<IOException>(() => failing.SetScale(0.5, PetAction.Walk));
         Assert.Throws<IOException>(() =>
@@ -344,7 +344,7 @@ public sealed class PetStoreDiskTests : IDisposable
     public void AFailedRemoveDeletesNothing()
     {
         _store.SaveAction(PetAction.Walk, Frame(1), Frames(3), excluded: [], scale: 1, frameCountHint: null);
-        var failing = new PetStore(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.MoveAside));
+        var failing = PetStore.WithCallerLocking(RootPath, changeSignal: null, faults: new FailAt(PetStoreStep.MoveAside));
 
         Assert.Throws<IOException>(() => failing.RemoveAction(PetAction.Walk));
 

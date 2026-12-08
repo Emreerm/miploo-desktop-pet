@@ -19,7 +19,7 @@ public sealed partial class PetLibrary
 
     /// <summary>Runs <paramref name="body"/> on the repaired index under the lock and writes the index when anything
     /// changed. Signals after the lock is released when the index was written, even if <paramref name="body"/> threw
-    /// afterwards.</summary>
+    /// afterwards; a throwing signal is reported to <see cref="SignalFailed"/>, never to the caller.</summary>
     /// <exception cref="InvalidOperationException">This thread already holds the lock (see the class remarks).</exception>
     internal (T Value, IReadOnlyList<PetRecord> Records) WithLockedIndex<T>(Func<List<PetRecord>, T> body)
     {
@@ -51,9 +51,19 @@ public sealed partial class PetLibrary
             held.Remove(LockPath);
             if (wrote)
             {
-                _signal.Post();
+                PostSignal();
             }
         }
+    }
+
+    /// <summary>Posts the change signal; never throws (see <see cref="SignalFailed"/>).</summary>
+    private void PostSignal() => ChangeSignals.PostSafely(_signal, SignalFailed);
+
+    /// <summary>The signal given to the stores this library hands out: posts through <see cref="PostSignal"/>, so a
+    /// store's <see cref="PetStore.PostChanged"/> reports to <see cref="SignalFailed"/> too.</summary>
+    private sealed class GuardedSignal(PetLibrary library) : IChangeSignal
+    {
+        public void Post() => library.PostSignal();
     }
 
     /// <summary>Read errors propagate: only bytes that were read and fail to decode count as corrupt. A newer

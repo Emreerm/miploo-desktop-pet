@@ -47,7 +47,7 @@ public sealed partial class PetLibraryTests : IDisposable
     {
         var source = TestImages.Fixture("sample-walk");
         var sheet = SpriteSheetProcessor.Process(source);
-        var store = new PetStore(folder);
+        var store = PetStore.WithCallerLocking(folder);
         store.SaveAction(PetAction.Walk, source, sheet.Frames, excluded: [], scale: 1.0, frameCountHint: null);
         return store.LoadManifest();
     }

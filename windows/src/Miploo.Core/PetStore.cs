@@ -47,9 +47,49 @@ public sealed class PetStoreException : Exception
 
 /// <summary>Tells other parts of the app (and other processes) that a pet changed on disk. Swift posts the
 /// distributed notification <c>com.emreerim.ScreenPet.petChanged</c>; the Windows app supplies its own.</summary>
+/// <remarks>Swift's <c>notify</c> cannot fail. Here <see cref="Post"/> runs after a change is durably written, so the
+/// core never lets an exception from it turn that committed change into a failure: <see cref="PetLibrary"/> and
+/// <see cref="PetStore"/> catch it and hand it to their <c>signalFailed</c> diagnostic hook (if any) instead.</remarks>
 public interface IChangeSignal
 {
     void Post();
+}
+
+/// <summary>Who may write through a <see cref="PetStore"/>.</summary>
+internal enum PetStoreAccess
+{
+    /// <summary><see cref="PetStore.WithCallerLocking"/>: the caller excludes every other writer of the folder itself.</summary>
+    CallerLocking,
+
+    /// <summary>Handed out inside <see cref="PetLibrary.Writing{T}"/> or <see cref="PetLibrary.AddPetIfEmpty"/>:
+    /// writes only while that call holds the library lock.</summary>
+    LibraryLock,
+
+    /// <summary><see cref="PetLibrary.Store"/>: reads only.</summary>
+    ReadOnly,
+}
+
+/// <summary>Posts a change signal without ever throwing (see <see cref="IChangeSignal"/>).</summary>
+internal static class ChangeSignals
+{
+    public static void PostSafely(IChangeSignal signal, Action<Exception>? signalFailed)
+    {
+        try
+        {
+            signal.Post();
+        }
+        catch (Exception error)
+        {
+            try
+            {
+                signalFailed?.Invoke(error);
+            }
+            catch (Exception)
+            {
+                // A failing diagnostic hook must not fail the committed change either.
+            }
+        }
+    }
 }
 
 /// <summary>The steps of a write where a test can inject a failure or a crash.</summary>
@@ -84,6 +124,18 @@ internal interface IPetStoreFaults
     bool IsCrash(Exception error);
 }
 
+/// <summary>One pet's folder: <c>pet.json</c> and one folder of frames per action.</summary>
+/// <remarks>Writes must not race other writers of the same folder (crash recovery under the library lock treats every
+/// unclaimed leftover of a save as dead). A store therefore says who may write through it:
+/// <list type="bullet">
+/// <item><see cref="PetLibrary.Store"/> hands out a read-only store; its write methods throw
+/// <see cref="InvalidOperationException"/>.</item>
+/// <item><see cref="PetLibrary.Writing{T}"/> and <see cref="PetLibrary.AddPetIfEmpty"/> hand out a store that writes
+/// while that call holds the library lock, and throws <see cref="InvalidOperationException"/> when kept and used
+/// after it returned.</item>
+/// <item><see cref="WithCallerLocking"/> is the explicit opt-in for a folder outside any library, or a caller that
+/// excludes every other writer itself.</item>
+/// </list></remarks>
 public sealed class PetStore
 {
     /// <summary>Every stored action keeps at least this many visible frames; one frame is not an animation.</summary>
@@ -96,32 +148,57 @@ public sealed class PetStore
     private static readonly TimeSpan SwapWait = TimeSpan.FromSeconds(2);
 
     private readonly IChangeSignal _changeSignal;
+    private readonly Action<Exception>? _signalFailed;
     private readonly IPetStoreFaults _faults;
+    private readonly PetStoreAccess _access;
     private readonly LibraryLockHold? _lockHold;
 
-    public PetStore(string root, IChangeSignal? changeSignal = null)
-        : this(root, changeSignal, faults: null)
-    {
-    }
-
-    internal PetStore(string root, IChangeSignal? changeSignal, IPetStoreFaults? faults)
-        : this(root, changeSignal, faults, lockHold: null)
-    {
-    }
-
-    /// <summary>A store whose writes run under the library lock while <paramref name="lockHold"/> is held
-    /// (<see cref="PetLibrary.Writing{T}"/>). While it is, its writers treat every unclaimed leftover of a save as
-    /// dead, whatever its date (<see cref="PetRecovery.Recover"/>).</summary>
-    internal PetStore(string root, IChangeSignal? changeSignal, IPetStoreFaults? faults, LibraryLockHold? lockHold)
+    /// <summary>The store for <paramref name="access"/>. With <see cref="PetStoreAccess.LibraryLock"/>, writes run
+    /// only while <paramref name="lockHold"/> is held (<see cref="PetLibrary.Writing{T}"/>); while it is, its writers
+    /// treat every unclaimed leftover of a save as dead, whatever its date (<see cref="PetRecovery.Recover"/>).</summary>
+    internal PetStore(string root, PetStoreAccess access, IChangeSignal? changeSignal,
+                      IPetStoreFaults? faults = null, LibraryLockHold? lockHold = null,
+                      Action<Exception>? signalFailed = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
+        if (access == PetStoreAccess.LibraryLock && lockHold is null)
+        {
+            throw new ArgumentNullException(nameof(lockHold), "A library-lock store needs the lock hold.");
+        }
         Root = root;
+        _access = access;
         _changeSignal = changeSignal ?? NoChangeSignal.Instance;
+        _signalFailed = signalFailed;
         _faults = faults ?? NoFaults.Instance;
         _lockHold = lockHold;
     }
 
+    /// <summary>A store that writes without the library lock: only for a folder outside any <see cref="PetLibrary"/>,
+    /// or a caller that excludes every other writer of the folder itself. Pets of a library are written through
+    /// <see cref="PetLibrary.Writing{T}"/> instead.</summary>
+    /// <param name="root">The pet folder.</param>
+    /// <param name="changeSignal">Posted by <see cref="PostChanged"/>; null posts nothing.</param>
+    /// <param name="signalFailed">Receives an exception thrown by <paramref name="changeSignal"/>, which
+    /// <see cref="PostChanged"/> never rethrows; null ignores it.</param>
+    public static PetStore WithCallerLocking(string root, IChangeSignal? changeSignal = null,
+                                             Action<Exception>? signalFailed = null) =>
+        new(root, PetStoreAccess.CallerLocking, changeSignal, signalFailed: signalFailed);
+
+    /// <summary><see cref="WithCallerLocking(string, IChangeSignal?, Action{Exception}?)"/> with injected faults (tests).</summary>
+    internal static PetStore WithCallerLocking(string root, IChangeSignal? changeSignal, IPetStoreFaults? faults) =>
+        new(root, PetStoreAccess.CallerLocking, changeSignal, faults);
+
     public string Root { get; }
+
+    /// <summary>True for a store from <see cref="PetLibrary.Store"/>, and for one from
+    /// <see cref="PetLibrary.Writing{T}"/> or <see cref="PetLibrary.AddPetIfEmpty"/> once that call returned: its
+    /// write methods throw <see cref="InvalidOperationException"/>.</summary>
+    public bool IsReadOnly => _access switch
+    {
+        PetStoreAccess.ReadOnly => true,
+        PetStoreAccess.LibraryLock => !WriterHoldsLock,
+        _ => false,
+    };
 
     private string ManifestPath => Path.Combine(Root, ManifestName);
 
@@ -150,6 +227,7 @@ public sealed class PetStore
     public void SaveAction(PetAction action, RgbaImage source, IReadOnlyList<RgbaImage> frames,
                            IReadOnlyCollection<int> excluded, double scale, int? frameCountHint)
     {
+        EnsureWritable();
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(frames);
         Save(action, frames.Count, excluded, scale, frameCountHint, staging =>
@@ -192,6 +270,7 @@ public sealed class PetStore
     public void SaveAction(PetAction action, EncodedFrames encoded, IReadOnlyCollection<int> excluded, double scale,
                            int? frameCountHint)
     {
+        EnsureWritable();
         ArgumentNullException.ThrowIfNull(encoded);
         Save(action, encoded.FrameCount, excluded, scale, frameCountHint, staging =>
         {
@@ -207,6 +286,7 @@ public sealed class PetStore
     /// was never saved. A scale that is not finite or not positive is stored as 1.0 (<see cref="StoredScale"/>).</summary>
     public void SetScale(double scale, PetAction action)
     {
+        EnsureWritable();
         var manifest = LoadManifestForWrite();
         if (!manifest.Actions.TryGetValue(action.RawValue, out var entry))
         {
@@ -221,6 +301,7 @@ public sealed class PetStore
     /// visible; does nothing when it was never saved.</summary>
     public void SetExcludedFrames(IReadOnlyCollection<int> excluded, PetAction action)
     {
+        EnsureWritable();
         ArgumentNullException.ThrowIfNull(excluded);
         var manifest = LoadManifestForWrite();
         if (!manifest.Actions.TryGetValue(action.RawValue, out var entry))
@@ -282,6 +363,7 @@ public sealed class PetStore
     /// Set-aside <c>-old-</c> folders of this action are retired too, so none can be restored afterwards.</summary>
     public void RemoveAction(PetAction action)
     {
+        EnsureWritable();
         var operationStart = DateTime.UtcNow;
         var manifest = LoadManifestForWrite(operationStart);
         foreach (var old in PetRecovery.OldFolders(Root, action, operationStart, WriterHoldsLock))
@@ -333,8 +415,9 @@ public sealed class PetStore
     }
 
     /// <summary>Tells everyone else that this pet changed (the injected <see cref="IChangeSignal"/>).
-    /// Saves never post on their own: the caller posts once after a batch of writes.</summary>
-    public void PostChanged() => _changeSignal.Post();
+    /// Saves never post on their own: the caller posts once after a batch of writes. Never throws: the writes are
+    /// already on disk, so an exception from the signal goes to the <c>signalFailed</c> hook instead.</summary>
+    public void PostChanged() => ChangeSignals.PostSafely(_changeSignal, _signalFailed);
 
     private static string FrameName(int index) =>
         string.Create(CultureInfo.InvariantCulture, $"frame-{index:00}.png");
@@ -347,6 +430,21 @@ public sealed class PetStore
 
     /// <summary>True while this store's caller holds the library lock (see the constructor).</summary>
     private bool WriterHoldsLock => _lockHold is { IsHeld: true };
+
+    /// <summary>Refuses a write that would not hold the library lock (see the class remarks).</summary>
+    /// <exception cref="InvalidOperationException">A read-only store, or a library store kept past its call.</exception>
+    private void EnsureWritable()
+    {
+        switch (_access)
+        {
+            case PetStoreAccess.ReadOnly:
+                throw new InvalidOperationException(
+                    $"The pet store for {Root} came from PetLibrary.Store and is read-only; write through PetLibrary.Writing so the write holds the library lock.");
+            case PetStoreAccess.LibraryLock when !WriterHoldsLock:
+                throw new InvalidOperationException(
+                    $"The pet store for {Root} came from PetLibrary.Writing or AddPetIfEmpty and was used after that call returned, without the library lock; write inside the call.");
+        }
+    }
 
     /// <summary>Recovery before a write: the manifest, read after it. Refuses to write over a save that recovery
     /// could not resolve (for example a file still held open), so that save can never be rolled forward over

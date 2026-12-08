@@ -10,7 +10,10 @@ namespace Miploo.Core;
 /// <para>Every change happens under <see cref="FileLock"/> on <c>pets.lock</c>: lock, re-read, change, durable
 /// atomic write, unlock, then <see cref="IChangeSignal.Post"/>. Waiting for the lock gives up after the lock timeout
 /// with <see cref="FileLockError.TimedOut"/>. <see cref="Writing{T}"/> runs the caller's store writes under the same
-/// lock; every store write must go through it (see <see cref="PetRecovery"/>).</para>
+/// lock; every store write must go through it (see <see cref="PetRecovery"/>), so <see cref="Store"/> hands out a
+/// read-only store and the store given to <see cref="Writing{T}"/> stops writing when the call returns.</para>
+/// <para>A signal that throws never fails a change that was written: the exception goes to
+/// <see cref="SignalFailed"/> and the call returns (or throws) as it would have without it.</para>
 /// <para>Re-entrancy: a locked call made by a thread that already holds this library's lock (for example
 /// <see cref="AddPet"/> inside a <see cref="Writing{T}"/> body) throws <see cref="InvalidOperationException"/> at once.
 /// Swift's <c>flock</c> would wait for itself until the timeout; allowing it would let the inner change be lost when
@@ -43,6 +46,7 @@ public sealed partial class PetLibrary
 
     private readonly IRecycleBin _recycleBin;
     private readonly IChangeSignal _signal;
+    private readonly IChangeSignal _storeSignal;
     private readonly TimeSpan _lockTimeout;
     private readonly IPetLibraryFaults? _faults;
 
@@ -65,9 +69,16 @@ public sealed partial class PetLibrary
         Root = Path.GetFullPath(root);
         _recycleBin = recycleBin;
         _signal = signal;
+        _storeSignal = new GuardedSignal(this);
         _lockTimeout = lockTimeout;
         _faults = faults;
     }
+
+    /// <summary>Diagnostic hook: receives an exception thrown by the change signal after a change was committed
+    /// (by this library or by <see cref="PetStore.PostChanged"/> of a store it handed out). The exception is never
+    /// rethrown, since the change is on disk and a caller that retried could repeat it (add a second pet). Null
+    /// ignores it. The hook runs on the thread that made the change; an exception from the hook is ignored too.</summary>
+    public Action<Exception>? SignalFailed { get; init; }
 
     public string Root { get; }
 
@@ -95,10 +106,11 @@ public sealed partial class PetLibrary
         return WithLockedIndex(_ => true).Records;
     }
 
-    /// <summary>The store of pet <paramref name="id"/>, posting this library's signal. It takes no lock: write through
-    /// <see cref="Writing{T}"/>.</summary>
+    /// <summary>The store of pet <paramref name="id"/> for reading; <see cref="PetStore.PostChanged"/> posts this
+    /// library's signal. It takes no lock and is read-only (<see cref="PetStore.IsReadOnly"/>): its write methods throw
+    /// <see cref="InvalidOperationException"/>. Write through <see cref="Writing{T}"/>.</summary>
     /// <exception cref="ArgumentException"><paramref name="id"/> is not a safe folder name.</exception>
-    public PetStore Store(string id) => new(FolderOf(id), _signal);
+    public PetStore Store(string id) => new(FolderOf(id), PetStoreAccess.ReadOnly, _storeSignal);
 
     /// <summary>The pet <paramref name="name"/> refers to by <see cref="PetName.Match"/>: the exact name first,
     /// otherwise the one pet whose name matches ignoring case.</summary>
@@ -207,7 +219,8 @@ public sealed partial class PetLibrary
     /// <summary>Runs <paramref name="body"/> on the pet's store while holding the library lock, right after checking
     /// that the index still lists the pet. When it does not (removed by another window or the menu), throws
     /// <c>UnknownPet</c> and runs nothing, so a save never recreates a removed pet or lands in another one. The store
-    /// counts as a lock holder (see <see cref="PetRecovery"/>) only until this call returns.</summary>
+    /// counts as a lock holder (see <see cref="PetRecovery"/>) only until this call returns; kept past it, it is
+    /// read-only (its write methods throw <see cref="InvalidOperationException"/>).</summary>
     public T Writing<T>(string id, Func<PetStore, T> body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -215,7 +228,7 @@ public sealed partial class PetLibrary
         {
             Position(id, records);
             using var hold = new LibraryLockHold();
-            return body(new PetStore(FolderOf(id), _signal, faults: null, hold));
+            return body(new PetStore(FolderOf(id), PetStoreAccess.LibraryLock, _storeSignal, faults: null, hold));
         }).Value;
     }
 

@@ -7,7 +7,7 @@ public sealed class PetFingerprintTests : IDisposable
 
     public PetFingerprintTests()
     {
-        _store = new PetStore(_root.Path);
+        _store = PetStore.WithCallerLocking(_root.Path);
     }
 
     public void Dispose() => _root.Dispose();

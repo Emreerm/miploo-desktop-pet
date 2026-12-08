@@ -39,7 +39,7 @@ public sealed partial class PetLibrary
         {
             using (var hold = new LibraryLockHold())
             {
-                filling(new PetStore(staging, _signal, faults: null, hold));
+                filling(new PetStore(staging, PetStoreAccess.LibraryLock, _storeSignal, faults: null, hold));
             }
             Directory.CreateDirectory(PetsFolder);
             var destination = FolderOf(id);

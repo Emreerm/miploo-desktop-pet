@@ -20,7 +20,7 @@ public sealed class PetStoreCrashTests : IDisposable
     private static List<RgbaImage> Frames(int count, byte first) =>
         Enumerable.Range(0, count).Select(i => Frame((byte)(first + i))).ToList();
 
-    private PetStore Store(IPetStoreFaults? faults = null) => new(RootPath, changeSignal: null, faults);
+    private PetStore Store(IPetStoreFaults? faults = null) => PetStore.WithCallerLocking(RootPath, changeSignal: null, faults);
 
     private List<string> RootEntries() =>
         Directory.EnumerateFileSystemEntries(RootPath).Select(path => Path.GetFileName(path)!)

@@ -330,7 +330,7 @@ public sealed class PetLibraryDiskTests : IDisposable
         library.Writing(pet.Id, store =>
             store.SaveAction(PetAction.Walk, Frame(1), Frames(3, first: 100), excluded: [], scale: 1, frameCountHint: null));
         Assert.Throws<SimulatedCrash>(() =>
-            new PetStore(folder, null, new CrashAt(PetStoreStep.ReplaceManifest))
+            PetStore.WithCallerLocking(folder, null, new CrashAt(PetStoreStep.ReplaceManifest))
                 .SaveAction(PetAction.Walk, Frame(2), Frames(4, first: 50), excluded: [], scale: 1, frameCountHint: null));
         // The clock went back after the crash: the dead save's manifest temp now looks newer than any operation.
         var temp = Assert.Single(Directory.GetFiles(folder, ".pet.json-walk-*.tmp"));
@@ -356,25 +356,33 @@ public sealed class PetLibraryDiskTests : IDisposable
                      Directory.EnumerateFileSystemEntries(folder).Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal));
     }
 
-    /// <summary>A store handed out by <c>Writing</c> stops counting as a lock holder once <c>Writing</c> returns.</summary>
+    /// <summary>A store handed out by <c>Writing</c> stops counting as a lock holder once <c>Writing</c> returns
+    /// (M1 of the Task 6 review): it can no longer write at all, so it neither writes without the lock nor resolves a
+    /// dead save as a lock holder would.</summary>
     [Fact]
     public void AStoreKeptPastWritingIsNoLongerALockHolder()
     {
         var library = MakeLibrary();
         var pet = library.AddPet("Kedi");
-        var kept = library.Writing(pet.Id, store => store);
+        var kept = library.Writing(pet.Id, store =>
+        {
+            store.SaveAction(PetAction.Walk, Frame(1), Frames(3, first: 100), excluded: [], scale: 1, frameCountHint: null);
+            return store;
+        });
         var folder = kept.Root;
-        kept.SaveAction(PetAction.Walk, Frame(1), Frames(3, first: 100), excluded: [], scale: 1, frameCountHint: null);
         Assert.Throws<SimulatedCrash>(() =>
-            new PetStore(folder, null, new CrashAt(PetStoreStep.ReplaceManifest))
+            PetStore.WithCallerLocking(folder, null, new CrashAt(PetStoreStep.ReplaceManifest))
                 .SaveAction(PetAction.Walk, Frame(2), Frames(4, first: 50), excluded: [], scale: 1, frameCountHint: null));
         var temp = Assert.Single(Directory.GetFiles(folder, ".pet.json-walk-*.tmp"));
         File.SetCreationTimeUtc(temp, DateTime.UtcNow + TimeSpan.FromHours(1));
         File.SetLastWriteTimeUtc(temp, DateTime.UtcNow + TimeSpan.FromHours(1));
 
-        kept.SetScale(0.5, PetAction.Walk);
+        Assert.True(kept.IsReadOnly);
+        var error = Assert.Throws<InvalidOperationException>(() => kept.SetScale(0.5, PetAction.Walk));
+        Assert.Contains("PetLibrary.Writing", error.Message, StringComparison.Ordinal);
 
-        Assert.True(File.Exists(temp), "outside the lock the time test still applies");
+        Assert.True(File.Exists(temp), "the kept store neither wrote nor resolved the dead save");
+        Assert.Equal(1.0, library.Store(pet.Id).LoadManifest().Actions["walk"].Scale);
     }
 
     // What a crashed library write leaves behind

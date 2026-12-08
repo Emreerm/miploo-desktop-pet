@@ -11,7 +11,7 @@ public sealed class GridImporterTests : IDisposable
 
     public GridImporterTests()
     {
-        _store = new PetStore(_root.Path);
+        _store = PetStore.WithCallerLocking(_root.Path);
     }
 
     public void Dispose() => _root.Dispose();
