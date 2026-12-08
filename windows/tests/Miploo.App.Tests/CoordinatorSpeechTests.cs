@@ -59,12 +59,15 @@ public sealed class CoordinatorSpeechTests : IDisposable
                 TestFrames.Save(store, PetAction.Idle, [TestFrames.Canvas(20, 16, new Miploo.Core.PixelRect(4, 4, 12, 10)), TestFrames.Canvas(20, 16, new Miploo.Core.PixelRect(4, 3, 12, 11))]);
             });
         }
-        var speech = new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, () => 15, Language, demo);
+        var speech = new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, Language, demo);
         var coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens,
-            _log, () => new SplitMix64(3), speech);
+            _log, () => new SplitMix64(3), speech, presence: AtThreePm);
         coordinator.Start(coordinator.LoadShown());
         return coordinator;
     }
+
+    /// <summary>15:00 local, the user present (the idle time of the fake platform is 0).</summary>
+    private static PresenceWiring AtThreePm => new(new FakeWallClock(new DateTime(2026, 12, 8, 15, 0, 0)));
 
     private void Tick(double seconds)
     {
@@ -246,7 +249,7 @@ public sealed class CoordinatorSpeechTests : IDisposable
             _library.Library.Writing(record.Id, store =>
                 TestFrames.Save(store, PetAction.Walk, [TestFrames.Canvas(20, 16, new Miploo.Core.PixelRect(4, 4, 12, 10)), TestFrames.Canvas(20, 16, new Miploo.Core.PixelRect(4, 3, 12, 11))]));
         }
-        var speech = new SpeechWiring(_bubbleWindows, broken, () => true, () => 15, () => "en", "Hello!");
+        var speech = new SpeechWiring(_bubbleWindows, broken, () => true, () => "en", "Hello!");
         var coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens,
             _log, () => new SplitMix64(3), speech);
         coordinator.Start(coordinator.LoadShown());

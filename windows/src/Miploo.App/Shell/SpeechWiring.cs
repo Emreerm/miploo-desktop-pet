@@ -22,11 +22,11 @@ public interface IBubbleWindowFactory
 }
 
 /// <summary>What the coordinator needs to make pets speak (Swift: <c>PetCoordinator</c>'s <c>speechFloor</c>, the
-/// controllers' <c>settings.speechBubbles</c>, <c>hour</c> and <c>L10n.currentLanguage</c>).</summary>
+/// controllers' <c>settings.speechBubbles</c> and <c>L10n.currentLanguage</c>; the hour and presence come from
+/// <see cref="PresenceWiring"/>).</summary>
 /// <param name="Windows">Makes each pet's bubble window, lazily on its first bubble.</param>
 /// <param name="Resources">The shared sprite and font; the owner disposes it after <c>PetCoordinator.Stop</c>.</param>
 /// <param name="BubblesOn">The <c>speechBubbles</c> setting, launch option first; read every tick.</param>
-/// <param name="Hour">The local hour 0-23 (an injected clock; presence and the day part come in Task 5).</param>
 /// <param name="Language">The language code for the lines (<see cref="L10n.CurrentLanguage"/> in the app).</param>
 /// <param name="DemoSpeech"><c>--demo-speech</c>: a line every pet tries to say <see cref="PetSpeech.DemoSpeechDelay"/>
 /// after it starts (the floor lets one of them); null for none.</param>
@@ -34,6 +34,5 @@ public sealed record SpeechWiring(
     IBubbleWindowFactory Windows,
     BubbleResources Resources,
     Func<bool> BubblesOn,
-    Func<long> Hour,
     Func<string> Language,
     string? DemoSpeech = null);

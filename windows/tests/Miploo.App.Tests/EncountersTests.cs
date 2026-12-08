@@ -40,12 +40,29 @@ public sealed class EncountersTests : IDisposable
 
     public bool BubblesOn { get; set; } = true;
 
-    public bool Away { get; set; }
+    /// <summary>The user is away: the fake idle time is far past the away threshold (or 0 when present).</summary>
+    public bool Away
+    {
+        get => _platform.Idle.Seconds >= PresenceRules.AwayAfter;
+        set => _platform.Idle.Seconds = value ? 1000 : 0;
+    }
 
-    /// <summary>The away input throws: an exception inside the encounter step.</summary>
-    public bool AwayThrows { get; set; }
+    /// <summary>The language input throws: inside the encounter step (the view reads it), so the step fails.</summary>
+    public bool LanguageThrows { get; set; }
 
-    private bool ReadAway() => AwayThrows ? throw new InvalidOperationException("presence broke") : Away;
+    private string Language() => LanguageThrows ? throw new InvalidOperationException("languages broke") : "en";
+
+    private static PresenceWiring AtThreePm => new(new FakeWallClock(new DateTime(2026, 12, 8, 15, 0, 0)));
+
+    /// <summary>Ticks until the presence monitor has read the fake idle time (at most a second).</summary>
+    private void TickUntilPresenceIs(bool away)
+    {
+        for (var tick = 0; Coordinator.Presence!.Current.IsAway != away; tick++)
+        {
+            Assert.True(tick < 60, "The presence monitor did not sample within two seconds.");
+            Tick();
+        }
+    }
 
     private PetCoordinator Coordinator => _coordinator ?? throw new InvalidOperationException("Not started.");
 
@@ -79,10 +96,10 @@ public sealed class EncountersTests : IDisposable
             });
         }
         var seeds = seed;
-        var wiring = speech ? new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, () => 15, () => "en") : null;
+        var wiring = speech ? new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, Language) : null;
         _coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens,
             _log, () => new SplitMix64(seeds++), wiring,
-            new EncounterWiring(new SplitMix64(seed * 101), ReadAway, meet));
+            new EncounterWiring(new SplitMix64(seed * 101), meet), AtThreePm);
         _coordinator.Start(_coordinator.LoadShown());
         return _coordinator;
     }
@@ -405,8 +422,8 @@ public sealed class EncountersTests : IDisposable
                 TestFrames.Save(store, PetAction.Walk, [Frame(4, 4, 12, 10), Frame(4, 3, 12, 11)]));
         }
         _coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens,
-            _log, () => new SplitMix64(3), new SpeechWiring(_bubbleWindows, broken, () => true, () => 15, () => "en"),
-            new EncounterWiring(new SplitMix64(7), () => false, DemoMeet: true));
+            _log, () => new SplitMix64(3), new SpeechWiring(_bubbleWindows, broken, () => true, () => "en"),
+            new EncounterWiring(new SplitMix64(7), DemoMeet: true), AtThreePm);
         _coordinator.Start(_coordinator.LoadShown());
 
         var session = RunUntilMeeting();
@@ -508,8 +525,9 @@ public sealed class EncountersTests : IDisposable
         var session = RunUntilMeeting(limit: 600);
         RunUntilFacing(session);
         Away = true;
-        Tick();
+        TickUntilPresenceIs(away: true);
 
+        // The tick that read the user away ended the session.
         Assert.Null(Encounters.Session);
         Run(60);
         Assert.Single(_sessions);
@@ -525,8 +543,9 @@ public sealed class EncountersTests : IDisposable
         var session = RunUntilMeeting();
         RunUntilFacing(session);
 
-        AwayThrows = true;
+        LanguageThrows = true;
         Tick();
+        LanguageThrows = false;
         Assert.Null(Encounters.Session);
         Run(20);
 
@@ -544,9 +563,9 @@ public sealed class EncountersTests : IDisposable
         Start(["Boncuk", "Pamuk"]);
         var session = RunUntilMeeting();
         RunUntilFacing(session);
-        AwayThrows = true;
+        LanguageThrows = true;
         Tick();
-        AwayThrows = false;
+        LanguageThrows = false;
         var abandoned = Now;
 
         Run(EncounterRules.PetCooldown - 1);
@@ -694,6 +713,8 @@ public sealed class EncountersTests : IDisposable
         IPointer IPlatform.Pointer => Pointer;
         public ManualClock Clock { get; } = new() { Seconds = 100 };
         IMonotonicClock IPlatform.Clock => Clock;
+        public FakeIdleTime Idle { get; } = new();
+        IIdleTime IPlatform.IdleTime => Idle;
         public ISingleInstance SingleInstance => throw new NotSupportedException();
         public IReadOnlyList<string> PreferredUiLanguages() => [];
         public string DescribeGraphics() => "";

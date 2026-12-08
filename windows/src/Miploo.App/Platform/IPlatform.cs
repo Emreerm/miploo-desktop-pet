@@ -13,6 +13,10 @@ public interface IPlatform
     IMonotonicClock Clock { get; }
     ISingleInstance SingleInstance { get; }
 
+    /// <summary>The time since the user's last input; <see cref="NoIdleTime"/> (never away) unless the platform has
+    /// a source (Windows: <c>GetLastInputInfo</c>).</summary>
+    IIdleTime IdleTime => NoIdleTime.Instance;
+
     /// <summary>The user's preferred UI languages, most preferred first (BCP 47 names such as <c>tr-TR</c>).
     /// Called on every string lookup through <c>L10n.SetSystemLanguages</c>, so it must be cheap and
     /// thread-safe.</summary>

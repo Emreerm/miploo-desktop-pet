@@ -33,6 +33,11 @@ namespace Miploo.App;
 /// library with pets is never changed. Combine it with <c>--root</c> and a new folder.</param>
 /// <param name="DemoPetsRequested"><c>--demo-pets</c> was given; without a usable n the app does not start
 /// (<see cref="UsageError"/>).</param>
+/// <param name="DemoAway"><c>--demo-away &lt;s&gt;</c> (Mac option): the user counts as away this many seconds after
+/// launch (see <see cref="PresenceDemo"/>).</param>
+/// <param name="DemoBack"><c>--demo-back &lt;s&gt;</c> (Mac option): and back this many seconds after launch; only with
+/// <c>--demo-away</c>.</param>
+/// <param name="DemoHour"><c>--demo-hour &lt;0-23&gt;</c> (Mac option): the local hour is this one.</param>
 /// <param name="Scale"><c>--scale &lt;n&gt;</c>: the display scale <c>--dump-bubble</c> draws for (1, 1.25, ...);
 /// 1 when absent (2 physical pixels per bubble pixel).</param>
 public sealed record LaunchOptions(
@@ -50,8 +55,14 @@ public sealed record LaunchOptions(
     bool DemoMeet = false,
     bool DumpBubbleRequested = false,
     int? DemoPets = null,
-    bool DemoPetsRequested = false)
+    bool DemoPetsRequested = false,
+    double? DemoAway = null,
+    double? DemoBack = null,
+    double? DemoHour = null)
 {
+    /// <summary>The scripted presence of the three demo options (values the Mac drops are dropped there).</summary>
+    public PresenceDemo PresenceDemo => new(DemoAway, DemoBack, DemoHour);
+
     /// <summary>The exit code for a malformed option that must not start the app.</summary>
     public const int UsageExitCode = 3;
 
@@ -88,6 +99,9 @@ public sealed record LaunchOptions(
                     DumpBubbleRequested = true,
                 },
                 "--demo-meet" => options with { DemoMeet = true },
+                "--demo-away" => options with { DemoAway = Number(value) },
+                "--demo-back" => options with { DemoBack = Number(value) },
+                "--demo-hour" => options with { DemoHour = Number(value) },
                 "--demo-pets" => options with { DemoPets = DemoCount(value), DemoPetsRequested = true },
                 "--scale" => options with { Scale = Number(value) is > 0 and var scale ? scale : null },
                 _ => options,

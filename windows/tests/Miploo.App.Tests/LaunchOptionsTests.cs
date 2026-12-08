@@ -97,6 +97,20 @@ public sealed class LaunchOptionsTests
         Assert.Equal(3, LaunchOptions.UsageExitCode);
     }
 
+    /// <summary>Mac options (AppDelegate.swift:127-129): read as numbers, then cleaned by <see cref="PresenceDemo"/>.</summary>
+    [Fact]
+    public void ReadsTheDemoPresenceOptions()
+    {
+        var options = LaunchOptions.Parse(["--demo-away", "5", "--demo-back", "12.5", "--demo-hour", "8"]);
+        Assert.Equal((5.0, 12.5, 8.0), (options.DemoAway, options.DemoBack, options.DemoHour));
+        Assert.Equal((5.0, 12.5, 8), (options.PresenceDemo.AwayAfter, options.PresenceDemo.BackAfter, options.PresenceDemo.Hour));
+
+        var dropped = LaunchOptions.Parse(["--demo-back", "3", "--demo-hour", "7.5"]).PresenceDemo;
+        Assert.Equal((null, null, null), (dropped.AwayAfter, dropped.BackAfter, dropped.Hour));
+        Assert.Null(LaunchOptions.Parse(["--demo-away", "soon"]).PresenceDemo.AwayAfter);
+        Assert.Equal(default, LaunchOptions.Parse([]).PresenceDemo);
+    }
+
     [Fact]
     public void WithoutDemoPetsThereIsNoUsageError()
     {

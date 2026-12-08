@@ -16,6 +16,12 @@ public sealed partial class BehaviorEngine
     /// <summary>Time of day and the user's presence.</summary>
     internal PresenceState Presence { get; private set; } = new(DayPart: DayPart.Day);
 
+    /// <summary>The part of the day last set (<see cref="SetDayPart"/>).</summary>
+    public DayPart DayPart => Presence.DayPart;
+
+    /// <summary>Whether the user is away as last set (<see cref="SetUserAway"/>).</summary>
+    public bool IsUserAway => Presence.IsUserAway;
+
     /// <summary>Night changes nap weight, nap cooldown and sleep length; applies from the next routine pick.</summary>
     public void SetDayPart(DayPart part) => Presence = Presence with { DayPart = part };
 

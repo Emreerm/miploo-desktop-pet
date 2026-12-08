@@ -130,6 +130,28 @@ public sealed class PetController
     /// <summary>The pet is held by the cursor.</summary>
     public bool IsDragging { get; private set; }
 
+    /// <summary>The local hour as last given by <see cref="SetPresence"/> (Swift <c>hour</c>, 12 until then).</summary>
+    public int Hour { get; private set; } = 12;
+
+    /// <summary>The user is away, as last given by <see cref="SetPresence"/>.</summary>
+    public bool IsUserAway { get; private set; }
+
+    /// <summary>Swift <c>setPresence(hour:isUserAway:)</c> (PetController.swift:153-162): a change of day part or of
+    /// presence reaches the engine; the same values again change nothing.</summary>
+    public void SetPresence(int hour, bool isUserAway)
+    {
+        if (DayPart.FromHour(hour) != DayPart.FromHour(Hour))
+        {
+            Engine.SetDayPart(DayPart.FromHour(hour));
+        }
+        if (isUserAway != IsUserAway)
+        {
+            Engine.SetUserAway(isUserAway);
+        }
+        Hour = hour;
+        IsUserAway = isUserAway;
+    }
+
     /// <summary>Swift <c>settings.petSize.walkHeightPoints / pet.walkContentHeight</c>.</summary>
     private double PointsPerPixel => PetMetrics.PointsPerPixel(_size, Pet);
 

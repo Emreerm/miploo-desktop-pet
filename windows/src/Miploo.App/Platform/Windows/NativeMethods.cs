@@ -111,6 +111,22 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(User32)]
     public static partial short GetAsyncKeyState(int virtualKey);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
+    /// <summary>The tick count (<see cref="GetTickCount"/> scale) of the last input in this session.</summary>
+    [LibraryImport(User32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetLastInputInfo(ref LASTINPUTINFO info);
+
+    /// <summary>Milliseconds since boot, 32 bits (wraps after 49.7 days).</summary>
+    [LibraryImport(Kernel32)]
+    public static partial uint GetTickCount();
+
     private const string Dwmapi = "dwmapi.dll";
 
     /// <summary>DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11 build 22000 and later).</summary>

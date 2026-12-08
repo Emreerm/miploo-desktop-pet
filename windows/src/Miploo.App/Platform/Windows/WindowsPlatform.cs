@@ -16,6 +16,7 @@ public sealed class WindowsPlatform : IPlatform
     public IWindowStyler Windows { get; }
     public IPointer Pointer { get; } = new WindowsPointer();
     public IMonotonicClock Clock { get; } = new StopwatchClock();
+    public IIdleTime IdleTime { get; } = new WindowsIdleTime();
 
     /// <summary>Named mutex first, exclusive lock file second; both are held until disposed.</summary>
     public ISingleInstance SingleInstance { get; } =

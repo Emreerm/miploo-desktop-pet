@@ -4,11 +4,9 @@ namespace Miploo.App.Shell;
 
 /// <summary>What the coordinator needs for encounters between pets.</summary>
 /// <param name="DeckRandom">The greeting deck's random source (Swift <c>SystemRandomNumberGenerator</c>).</param>
-/// <param name="UserAway">The user is away (Swift <c>presence.current.isAway</c>); read every tick. Task 5 feeds the
-/// presence monitor in here.</param>
 /// <param name="DemoMeet"><c>--demo-meet</c> (Mac option): the first two shown pets start 300 points apart around
 /// the middle of the primary work area, facing each other.</param>
-public sealed record EncounterWiring(IRandomSource DeckRandom, Func<bool> UserAway, bool DemoMeet = false);
+public sealed record EncounterWiring(IRandomSource DeckRandom, bool DemoMeet = false);
 
 /// <summary>One running pet as the encounters see it.</summary>
 /// <param name="Id">The pet's id; also its speech label on the floor.</param>

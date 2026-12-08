@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Miploo.App.Platform;
 using Miploo.App.Shell;
 using Miploo.Core;
 
@@ -41,15 +42,13 @@ internal sealed class PetRuntime
             new BubbleWindowFactory(context.Platform, context.Log),
             _bubbles,
             BubblesOn: () => context.Options.SpeechBubbles ?? _settings?.SpeechBubbles ?? true,
-            // Task 5 brings presence and the day part; until then the hour comes from the local clock.
-            Hour: () => DateTime.Now.Hour,
             Language: () => L10n.CurrentLanguage,
             DemoSpeech: context.Options.DemoSpeech);
         _coordinator = new PetCoordinator(_library, context.Platform, context.Options.Size ?? DefaultSize,
             new DispatcherTickSource(), new PetWindowFactory(context.Platform, context.Log), _screens, context.Log,
             speech: speech,
-            // Task 5 brings the presence monitor; until then the user is never away.
-            encounters: new EncounterWiring(new SystemRandomSource(), UserAway: () => false, context.Options.DemoMeet));
+            encounters: new EncounterWiring(new SystemRandomSource(), context.Options.DemoMeet),
+            presence: new PresenceWiring(new SystemWallClock(), context.Options.PresenceDemo));
     }
 
     /// <summary>Starts loading; the pets appear once loaded. Call on the UI thread.</summary>

@@ -44,9 +44,9 @@ public interface IScreenSource
 }
 
 /// <summary>Runs one <see cref="PetController"/> and one window per shown pet, all stepped by one shared
-/// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>, without presence and the tour), each pet's speech and bubble
-/// window when <see cref="SpeechWiring"/> is given, and encounters between pets when <see cref="EncounterWiring"/> is
-/// given.</summary>
+/// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>, without the tour), each pet's speech and bubble window when
+/// <see cref="SpeechWiring"/> is given, encounters between pets when <see cref="EncounterWiring"/> is given, and the
+/// user's presence and the time of day when <see cref="PresenceWiring"/> is given.</summary>
 /// <remarks>
 /// <para>Shown pets are the library's pets not marked hidden in <c>pets.json</c>, at most
 /// <see cref="PetLibrary.MaximumPets"/>, in library order. They are read once (<see cref="LoadShown"/>, off the UI
@@ -66,6 +66,13 @@ public interface IScreenSource
 /// <c>afterTick</c>). A pet that fails, is hidden or stops leaves its greeting on that step: the other pet is released
 /// and the pair's session ends. An exception there is logged through the same <see cref="ErrorThrottle"/>, and both
 /// pets are released.</para>
+/// <para>Presence (<see cref="PresenceMonitor"/>, Swift PetCoordinator.swift:156-215) is sampled at most once a second
+/// in the same after-tick step, before the welcome and the encounters. Each reading reaches every pet
+/// (<see cref="PetController.SetPresence"/>: day part and away go to its engine); one reading is the away state for the
+/// pets' speech and the encounters, and its hour the hour for both. When the user comes back, the shown pet nearest
+/// the pointer (library order on a tie) says the welcome, waiting up to <see cref="EncounterSession.FloorWait"/> for the
+/// floor; the first welcome said on a local morning is the morning one. Without presence the pets behave as a Mac pet
+/// before its first sample: hour 12, the user present.</para>
 /// <para>Not thread-safe except <see cref="LoadShown"/>: use it on the UI thread.</para>
 /// </remarks>
 public sealed class PetCoordinator
@@ -85,6 +92,13 @@ public sealed class PetCoordinator
     private readonly SpeechFloor _floor = new();
     private readonly EncounterWiring? _encounterWiring;
     private readonly Encounters? _encounters;
+    private readonly PresenceWiring? _presenceWiring;
+    private readonly PresenceMonitor? _presence;
+    /// <summary>The welcome still to be said after the user came back (Swift <c>pendingWelcome</c>).</summary>
+    private (string Pet, double Until)? _pendingWelcome;
+    /// <summary>When (UTC) a morning welcome was last said, so it comes once per local day (Swift
+    /// <c>lastMorningWelcome</c>, in memory only).</summary>
+    private DateTime? _lastMorningWelcome;
     /// <summary>Every pet's name by id (Swift <c>names</c>), written by <see cref="LoadShown"/> off the UI thread and
     /// replaced whole, so the UI thread reads a complete map.</summary>
     private IReadOnlyDictionary<string, string> _names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -104,10 +118,12 @@ public sealed class PetCoordinator
     /// <param name="random">Each pet engine's (and speech rules') random source; the system's by default.</param>
     /// <param name="speech">Speech bubbles; null for none.</param>
     /// <param name="encounters">Encounters between pets; null for none.</param>
+    /// <param name="presence">Presence and the time of day (idle time from <see cref="IPlatform.IdleTime"/>); null for
+    /// none.</param>
     public PetCoordinator(PetLibrary library, IPlatform platform, PetSize size, ITickSource ticks,
                           IPetWindowFactory windows, IScreenSource screens, AppLog? log = null,
                           Func<IRandomSource>? random = null, SpeechWiring? speech = null,
-                          EncounterWiring? encounters = null)
+                          EncounterWiring? encounters = null, PresenceWiring? presence = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(platform);
@@ -131,7 +147,19 @@ public sealed class PetCoordinator
         // Steps catch their own exceptions; this hears anything else the ticker runs (later after-tick work).
         _ticker.OnError = error => _errors.Report($"ticker|{error.GetType().Name}|{error.Message}",
             FormattableString.Invariant($"ticker: {error.GetType().Name}: {error.Message}"));
+        _presenceWiring = presence;
+        if (presence is not null)
+        {
+            // Swift `presence = PresenceMonitor(demo:launchTime:clock:)` with `launch` taken when the coordinator is made.
+            _presence = PresenceMonitor.Make(presence.Demo, platform.IdleTime, presence.WallClock, platform.Clock.Seconds,
+                () => platform.Clock.Seconds,
+                error => _errors.Report($"presence|{error.GetType().Name}|{error.Message}",
+                    FormattableString.Invariant($"presence: a source failed ({error.GetType().Name}: {error.Message}); the sample changes nothing")));
+        }
     }
+
+    /// <summary>The presence monitor; null without <see cref="PresenceWiring"/>.</summary>
+    public PresenceMonitor? Presence => _presence;
 
     public PetSize Size { get; }
 
@@ -252,8 +280,9 @@ public sealed class PetCoordinator
         }
         _entries.Clear();
         _pending = null;
-        // Swift stop() (:87-88): the pets are gone, so the session is only forgotten.
+        // Swift stop() (:87-89): the pets are gone, so the session and the welcome are only forgotten.
         _encounters?.Reset();
+        _pendingWelcome = null;
     }
 
     private void StartPending()
@@ -263,6 +292,11 @@ public sealed class PetCoordinator
             return;
         }
         _pending = null;
+        // Swift :125-126: new controllers start with the current hour and presence, sampled now.
+        if (pets.Count > 0)
+        {
+            SamplePresence(_platform.Clock.Seconds, force: true);
+        }
         var visible = space.VisibleFrame;
         var starts = SpawnLayout.Positions(pets.Count, _entries.Select(entry => entry.Controller.Snapshot.X),
             visible.MinX, visible.MaxX).ToArray();
@@ -287,6 +321,11 @@ public sealed class PetCoordinator
         try
         {
             var controller = new PetController(pet, Size, space, startX, _random());
+            // Swift :137, before start and the meet demo.
+            if (_presence is { } presence)
+            {
+                controller.SetPresence(presence.Current.Hour, presence.Current.IsAway);
+            }
             if (meet is { } facing)
             {
                 controller.StartDemoMeet(facing);
@@ -354,11 +393,133 @@ public sealed class PetCoordinator
         StepSpeech(entry, tick.Now);
     }
 
-    /// <summary>Swift <c>afterTick</c> (PetCoordinator.swift:157-164), once per tick after every pet stepped: the
-    /// encounters (presence, the welcome and the tour join here later). Never throws.</summary>
+    /// <summary>Swift <c>afterTick</c> (PetCoordinator.swift:157-164), once per tick after every pet stepped: presence,
+    /// then the pending welcome, then the encounters (the tour joins here later). Never throws.</summary>
     private void AfterTick(PetTick tick)
     {
-        if (_stopped || _encounters is null || _encounterWiring is null)
+        if (_stopped)
+        {
+            return;
+        }
+        SamplePresence(tick.Now, force: false);
+        SayPendingWelcome(tick.Now);
+        StepEncounters(tick);
+    }
+
+    /// <summary>Swift <c>samplePresence(now:force:)</c> (:168-181): samples at most once a second (or now, when
+    /// <paramref name="force"/>) and pushes the reading into every pet. Coming back picks the pet that welcomes; going
+    /// away drops a welcome not yet said. Never throws.</summary>
+    private void SamplePresence(double now, bool force)
+    {
+        if (_presence?.Sample(now, force) is not { } reading)
+        {
+            return;
+        }
+        foreach (var entry in _entries.ToArray())
+        {
+            try
+            {
+                entry.Controller.SetPresence(reading.Hour, reading.IsAway);
+            }
+            catch (Exception error)
+            {
+                Failed(entry, error);
+            }
+        }
+        switch (reading.Change)
+        {
+            case PresenceRules.Change.CameBack:
+                var welcomer = Welcomer();
+                _pendingWelcome = welcomer is null ? null : (welcomer, now + EncounterSession.FloorWait);
+                Write($"presence: the user is back; welcome by {welcomer ?? "no pet"}");
+                break;
+            case PresenceRules.Change.WentAway:
+                _pendingWelcome = null;
+                Write($"presence: the user is away");
+                break;
+        }
+    }
+
+    /// <summary>Swift <c>welcomer()</c> (:184-197): the shown pet whose window's centre is nearest the pointer; the
+    /// first in library order on a tie. Distances in core points (<see cref="ScreenSpace.CursorPoint"/> and the window
+    /// frame).</summary>
+    private string? Welcomer()
+    {
+        var candidates = _entries.Where(entry => entry.Window is not null && !entry.Failed).ToArray();
+        if (candidates.Length == 0)
+        {
+            return null;
+        }
+        if (_space is not { } space)
+        {
+            return candidates[0].Id;
+        }
+        var pointer = space.CursorPoint(_platform.Pointer.Position);
+        return Nearest(candidates.Select(entry => (entry.Id, entry.Controller.Window.Frame)).ToArray(), pointer);
+    }
+
+    /// <summary>The id whose frame's centre is nearest <paramref name="pointer"/> (Swift <c>hypot</c> to
+    /// <c>frame.midX/midY</c>); the first in order on a tie, as Swift <c>min</c> keeps the first of equal elements.
+    /// Null for none.</summary>
+    internal static string? Nearest(IReadOnlyList<(string Id, RectD Frame)> candidates, PointD pointer)
+    {
+        string? nearest = null;
+        var best = double.PositiveInfinity;
+        foreach (var (id, frame) in candidates)
+        {
+            var distance = Math.Sqrt(Math.Pow(pointer.X - frame.MidX, 2) + Math.Pow(pointer.Y - frame.MidY, 2));
+            if (nearest is null || distance < best)
+            {
+                nearest = id;
+                best = distance;
+            }
+        }
+        return nearest;
+    }
+
+    /// <summary>Swift <c>sayPendingWelcome(now:)</c> (:202-215): the welcome waits up to
+    /// <see cref="EncounterSession.FloorWait"/> for the pet's own bubble to close and the floor to be free; after that,
+    /// with the pet gone or the user away again, it is dropped. Only the chosen pet says it, once. It is the morning
+    /// welcome until one has actually been said that local day ("today" on the wall clock, in its current zone; the
+    /// morning from the pet's hour). Never throws.</summary>
+    private void SayPendingWelcome(double now)
+    {
+        if (_pendingWelcome is not { } welcome || _presence is not { } presence || _presenceWiring is not { } wiring)
+        {
+            return;
+        }
+        var entry = _entries.FirstOrDefault(candidate => candidate.Id == welcome.Pet && !candidate.Failed);
+        if (!(now <= welcome.Until) || entry is null || presence.Current.IsAway)
+        {
+            _pendingWelcome = null;
+            return;
+        }
+        try
+        {
+            var today = wiring.WallClock.UtcNow;
+            var morningSaidToday = _lastMorningWelcome is { } last && wiring.WallClock.IsSameLocalDay(last, today);
+            if (Say(entry.Id, SpeechEvent.WelcomedBack, isFirstReturnToday: !morningSaidToday) is null)
+            {
+                return;
+            }
+            _pendingWelcome = null;
+            if (DayPart.FromHour(entry.Controller.Hour) == DayPart.Morning && !morningSaidToday)
+            {
+                _lastMorningWelcome = today;
+            }
+        }
+        catch (Exception error)
+        {
+            _pendingWelcome = null;
+            var what = $"{error.GetType().Name}: {error.Message}";
+            _errors.Report($"welcome|{what}", FormattableString.Invariant($"presence: welcome dropped after an error ({what})"));
+        }
+    }
+
+    /// <summary>Swift <c>stepEncounters(now:)</c> with this tick's presence. Never throws.</summary>
+    private void StepEncounters(PetTick tick)
+    {
+        if (_encounters is null || _encounterWiring is null)
         {
             return;
         }
@@ -368,10 +529,10 @@ public sealed class PetCoordinator
         try
         {
             var speech = _speech;
-            var view = new EncounterView(pets, _space, _encounterWiring.UserAway(),
+            var view = new EncounterView(pets, _space, _presence?.Current.IsAway ?? false,
                 BubblesOn: speech?.BubblesOn() ?? false,
                 Language: speech?.Language() ?? L10n.CurrentLanguage,
-                Hour: speech?.Hour() ?? 0,
+                Hour: _presence?.Current.Hour ?? 12,
                 CanDraw: speech is null ? _ => false : speech.Resources.CanDraw,
                 Names: _names,
                 SpeechFloor: _floor,
@@ -404,12 +565,13 @@ public sealed class PetCoordinator
         }
     }
 
-    /// <summary>What the pet's speech needs to know this tick.</summary>
+    /// <summary>What the pet's speech needs to know this tick: presence and the hour as last pushed to the pet (Swift
+    /// <c>isUserAway</c> and <c>hour</c> of the controller).</summary>
     private SpeechContext Context(Entry entry)
     {
         var wiring = _speech!;
         return new SpeechContext(IsShown: entry.Window is not null && !entry.Failed, BubblesOn: wiring.BubblesOn(),
-            UserAway: false, Hour: wiring.Hour(), Language: wiring.Language());
+            UserAway: entry.Controller.IsUserAway, Hour: entry.Controller.Hour, Language: wiring.Language());
     }
 
     /// <summary>Applies a bubble frame: the window is made on the first bubble and hidden, not closed, for none.</summary>
