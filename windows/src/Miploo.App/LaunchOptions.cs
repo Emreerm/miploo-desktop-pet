@@ -1,0 +1,62 @@
+using System.Globalization;
+using Miploo.App.Shell;
+using Miploo.Core;
+
+namespace Miploo.App;
+
+/// <summary>Command-line options, for checking the app without a mouse and for keeping manual runs away from the
+/// real library. Each option takes the next argument as its value unless that argument starts with <c>--</c>; an
+/// option without a usable value is not set. A repeated option keeps its last occurrence. Unknown arguments are
+/// ignored. Option names are case-sensitive.</summary>
+/// <param name="Root"><c>--root &lt;dir&gt;</c>: the data root instead of the default (see <see cref="AppPaths"/>).</param>
+/// <param name="Language"><c>--language system|tr|en</c>: overrides the stored language for this run.</param>
+/// <param name="DemoDrop"><c>--demo-drop &lt;pt&gt;</c>: drop the pet from this height after launch (Mac option).</param>
+/// <param name="DemoHover"><c>--demo-hover &lt;s&gt;</c>: hover-pet the pet for this many seconds (Mac option).</param>
+/// <param name="Size"><c>--size small|medium|large</c>: overrides the stored pet size for this run.</param>
+public sealed record LaunchOptions(
+    string? Root = null,
+    AppLanguage? Language = null,
+    double? DemoDrop = null,
+    double? DemoHover = null,
+    PetSize? Size = null)
+{
+    private const string OptionPrefix = "--";
+
+    public static LaunchOptions Parse(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        var options = new LaunchOptions();
+        for (var index = 0; index < args.Count; index++)
+        {
+            var value = ValueAfter(args, index);
+            options = args[index] switch
+            {
+                "--root" => options with { Root = string.IsNullOrEmpty(value) ? null : value },
+                "--language" => options with { Language = AppLanguage.TryParse(value, out var language) ? language : null },
+                "--demo-drop" => options with { DemoDrop = Number(value) },
+                "--demo-hover" => options with { DemoHover = Number(value) },
+                "--size" => options with { Size = PetSize.TryParse(value, out var size) ? size : null },
+                _ => options,
+            };
+        }
+        return options;
+    }
+
+    /// <summary>The argument after <paramref name="index"/>, unless there is none or it is another option. The
+    /// value is not skipped: a value that happens to equal an option name cannot reach here because it would
+    /// start with <c>--</c>.</summary>
+    private static string? ValueAfter(IReadOnlyList<string> args, int index)
+    {
+        var next = index + 1;
+        if (next >= args.Count || args[next] is null || args[next].StartsWith(OptionPrefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        return args[next];
+    }
+
+    private static double? Number(string? value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
+            ? number
+            : null;
+}

@@ -1,0 +1,99 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
+namespace Miploo.App.Platform.Windows;
+
+/// <summary>Every Win32 call of the app (source-generated marshalling). Nothing outside this folder calls
+/// native code.</summary>
+[SupportedOSPlatform("windows")]
+internal static unsafe partial class NativeMethods
+{
+    private const string User32 = "user32.dll";
+    private const string Kernel32 = "kernel32.dll";
+
+    public const int GWL_EXSTYLE = -20;
+
+    public const long WS_EX_TOPMOST = 0x0000_0008;
+    public const long WS_EX_TRANSPARENT = 0x0000_0020;
+    public const long WS_EX_TOOLWINDOW = 0x0000_0080;
+    public const long WS_EX_APPWINDOW = 0x0004_0000;
+    public const long WS_EX_LAYERED = 0x0008_0000;
+    public const long WS_EX_NOACTIVATE = 0x0800_0000;
+
+    public const uint SWP_NOSIZE = 0x0001;
+    public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint SWP_FRAMECHANGED = 0x0020;
+    public static readonly nint HWND_TOPMOST = -1;
+
+    public const uint LWA_ALPHA = 0x2;
+
+    public const int VK_LBUTTON = 0x01;
+    public const int VK_RBUTTON = 0x02;
+    public const int VK_MBUTTON = 0x04;
+
+    public const uint MUI_LANGUAGE_NAME = 0x8;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    // 64-bit processes (x64, arm64) have real *Ptr exports; on 32-bit they are macros for the plain calls.
+    [LibraryImport(User32, EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static partial nint GetWindowLongPtr64(nint hwnd, int index);
+
+    [LibraryImport(User32, EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static partial nint SetWindowLongPtr64(nint hwnd, int index, nint value);
+
+    [LibraryImport(User32, EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static partial int GetWindowLong32(nint hwnd, int index);
+
+    [LibraryImport(User32, EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static partial int SetWindowLong32(nint hwnd, int index, int value);
+
+    [LibraryImport(User32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
+
+    [LibraryImport(User32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetLayeredWindowAttributes(nint hwnd, uint colorKey, byte alpha, uint flags);
+
+    [LibraryImport(User32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetCursorPos(out POINT point);
+
+    [LibraryImport(User32)]
+    public static partial short GetAsyncKeyState(int virtualKey);
+
+    [LibraryImport(Kernel32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetUserPreferredUILanguages(uint flags, out uint languageCount, char* buffer, ref uint bufferLength);
+
+    /// <summary>Reads an extended style; throws when the call fails (a value of 0 alone is not a failure).</summary>
+    public static long GetExStyle(nint hwnd)
+    {
+        var value = IntPtr.Size == 8 ? (long)GetWindowLongPtr64(hwnd, GWL_EXSTYLE) : GetWindowLong32(hwnd, GWL_EXSTYLE);
+        if (value == 0 && Marshal.GetLastPInvokeError() != 0)
+        {
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+        }
+        return value;
+    }
+
+    /// <summary>Writes an extended style; throws when the call fails. The generated stub clears the last error
+    /// before the call, so a previous value of 0 is told apart from a failure.</summary>
+    public static void SetExStyle(nint hwnd, long style)
+    {
+        var previous = IntPtr.Size == 8
+            ? (long)SetWindowLongPtr64(hwnd, GWL_EXSTYLE, (nint)style)
+            : SetWindowLong32(hwnd, GWL_EXSTYLE, unchecked((int)style));
+        if (previous == 0 && Marshal.GetLastPInvokeError() != 0)
+        {
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+        }
+    }
+}

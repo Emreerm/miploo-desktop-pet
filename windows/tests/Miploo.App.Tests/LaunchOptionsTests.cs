@@ -1,0 +1,155 @@
+using Miploo.App.Shell;
+using Miploo.Core;
+
+namespace Miploo.App.Tests;
+
+public sealed class LaunchOptionsTests
+{
+    [Fact]
+    public void NoArgumentsSetNothing()
+    {
+        var options = LaunchOptions.Parse([]);
+
+        Assert.Null(options.Root);
+        Assert.Null(options.Language);
+        Assert.Null(options.DemoDrop);
+        Assert.Null(options.DemoHover);
+        Assert.Null(options.Size);
+    }
+
+    [Fact]
+    public void ReadsTheRoot()
+    {
+        Assert.Equal("/tmp/miploo root", LaunchOptions.Parse(["--root", "/tmp/miploo root"]).Root);
+    }
+
+    [Theory]
+    [InlineData("system", AppLanguage.System)]
+    [InlineData("tr", AppLanguage.Turkish)]
+    [InlineData("en", AppLanguage.English)]
+    public void ReadsTheLanguageByItsStoredValue(string value, AppLanguage expected)
+    {
+        Assert.Equal(expected, LaunchOptions.Parse(["--language", value]).Language);
+    }
+
+    [Theory]
+    [InlineData("TR")]
+    [InlineData("turkish")]
+    [InlineData("")]
+    public void AnUnknownLanguageIsIgnored(string value)
+    {
+        Assert.Null(LaunchOptions.Parse(["--language", value]).Language);
+    }
+
+    [Fact]
+    public void ReadsTheDemoNumbersWithTheInvariantCulture()
+    {
+        var original = Thread.CurrentThread.CurrentCulture;
+        try
+        {
+            // A comma-decimal culture must not change how "2.5" reads.
+            Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("tr-TR");
+            var options = LaunchOptions.Parse(["--demo-drop", "120.5", "--demo-hover", "2.5"]);
+
+            Assert.Equal(120.5, options.DemoDrop);
+            Assert.Equal(2.5, options.DemoHover);
+        }
+        finally
+        {
+            Thread.CurrentThread.CurrentCulture = original;
+        }
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("1e400")]
+    [InlineData("")]
+    public void ANumberThatIsNotFiniteIsIgnored(string value)
+    {
+        Assert.Null(LaunchOptions.Parse(["--demo-drop", value]).DemoDrop);
+    }
+
+    [Fact]
+    public void ANegativeNumberIsAValueNotAnOption()
+    {
+        Assert.Equal(-3, LaunchOptions.Parse(["--demo-drop", "-3"]).DemoDrop);
+    }
+
+    [Theory]
+    [InlineData("small", PetSize.Small)]
+    [InlineData("medium", PetSize.Medium)]
+    [InlineData("large", PetSize.Large)]
+    public void ReadsTheSize(string value, PetSize expected)
+    {
+        Assert.Equal(expected, LaunchOptions.Parse(["--size", value]).Size);
+    }
+
+    [Fact]
+    public void AnUnknownSizeIsIgnored()
+    {
+        Assert.Null(LaunchOptions.Parse(["--size", "huge"]).Size);
+    }
+
+    [Theory]
+    [InlineData("--root")]
+    [InlineData("--language")]
+    [InlineData("--demo-drop")]
+    [InlineData("--demo-hover")]
+    [InlineData("--size")]
+    public void AnOptionAtTheEndWithoutAValueIsNotSet(string option)
+    {
+        var options = LaunchOptions.Parse([option]);
+
+        Assert.Equal(LaunchOptions.Parse([]), options);
+    }
+
+    [Fact]
+    public void AnOptionFollowedByAnotherOptionHasNoValueAndDoesNotSwallowIt()
+    {
+        var options = LaunchOptions.Parse(["--root", "--language", "tr"]);
+
+        Assert.Null(options.Root);
+        Assert.Equal(AppLanguage.Turkish, options.Language);
+    }
+
+    [Fact]
+    public void UnknownArgumentsAreIgnored()
+    {
+        var options = LaunchOptions.Parse(["--open-import", "stray", "-language", "en", "--size", "large", "--demo-tour"]);
+
+        Assert.Equal(PetSize.Large, options.Size);
+        Assert.Null(options.Language);
+        Assert.Null(options.Root);
+    }
+
+    [Fact]
+    public void ARepeatedOptionKeepsTheLast()
+    {
+        var options = LaunchOptions.Parse(
+            ["--root", "/a", "--root", "/b", "--size", "small", "--size", "large", "--demo-hover", "1", "--demo-hover", "4"]);
+
+        Assert.Equal("/b", options.Root);
+        Assert.Equal(PetSize.Large, options.Size);
+        Assert.Equal(4, options.DemoHover);
+    }
+
+    [Fact]
+    public void ARepeatedOptionWhoseLastValueIsMissingIsNotSet()
+    {
+        Assert.Null(LaunchOptions.Parse(["--root", "/a", "--root"]).Root);
+    }
+
+    [Fact]
+    public void OptionNamesAreCaseSensitive()
+    {
+        Assert.Null(LaunchOptions.Parse(["--ROOT", "/a"]).Root);
+    }
+
+    [Fact]
+    public void NullArgumentsAreRejected()
+    {
+        Assert.Throws<ArgumentNullException>(() => LaunchOptions.Parse(null!));
+    }
+}

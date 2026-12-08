@@ -3,6 +3,9 @@
   <PropertyGroup>
     <RootNamespace>Miploo.Core</RootNamespace>
     <AssemblyName>Miploo.Core</AssemblyName>
+    <!-- Trim and AOT analysis: the app may later publish trimmed or AOT. JSON is read and written with
+         JsonDocument/Utf8JsonWriter, so nothing relies on reflection. -->
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
   <ItemGroup>
