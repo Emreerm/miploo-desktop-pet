@@ -26,6 +26,8 @@
     <Content Include="../../../Tests/ScreenPetCoreTests/Fixtures/sample-grid8.png"
              Link="Fixtures/sample-grid8.png"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The seeded test generator of the core tests, linked rather than copied. -->
+    <Compile Include="../Miploo.Core.Tests/SplitMix64.cs" Link="Shared/SplitMix64.cs" />
   </ItemGroup>
 
   <ItemGroup>

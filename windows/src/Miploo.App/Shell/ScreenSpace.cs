@@ -131,6 +131,49 @@ public sealed class ScreenSpace
     public WindowPlacement PlaceFeet(PointD feet, SizeD size, int insetRows, int canvasRows) =>
         Place(feet, size, insetRows, canvasRows, clampToWorkArea: false);
 
+    /// <summary>The same window (pixel size, inset) moved so that the middle of its bottom edge is at
+    /// <paramref name="bottomCentre"/> (core points), snapped like <see cref="PlaceFeet"/> and not clamped: for a pet
+    /// following the cursor (Swift <c>PetView.mouseDragged</c>, <c>setFrameOrigin(mouse - grabOffset - width/2)</c>).</summary>
+    public WindowPlacement MoveTo(WindowPlacement window, PointD bottomCentre)
+    {
+        var widthPoints = window.PixelSize.Width / Scale;
+        var left = Usable(bottomCentre.X, VisibleFrame.MidX) - widthPoints / 2;
+        var leftPx = WorkArea.X + Round((left - VisibleFrame.MinX) * Scale);
+        var bottomPx = WorkArea.Bottom - Round((Usable(bottomCentre.Y, FloorY) - FloorY) * Scale);
+        var topPx = bottomPx - window.PixelSize.Height;
+        var frame = new RectD(leftPx / Scale, -bottomPx / Scale, widthPoints, window.PixelSize.Height / Scale);
+        return window with
+        {
+            Position = new ScreenPixelPoint(leftPx, topPx),
+            Size = new DipSize(widthPoints, window.PixelSize.Height / Scale),
+            Frame = frame,
+        };
+    }
+
+    /// <summary>The core points of the window's feet line (its bottom edge raised by
+    /// <see cref="WindowPlacement.FeetInsetPixels"/>), middle x: Swift <c>(frame.midX, frame.minY +
+    /// shownFeetInset)</c>.</summary>
+    public PointD FeetOf(WindowPlacement window) =>
+        new(window.Frame.MidX, window.Frame.MinY + window.FeetInsetPixels / Scale);
+
+    /// <summary><paramref name="rect"/> (core points, usually a hit rect inside <paramref name="window"/>'s frame) in
+    /// physical pixels relative to the window's top-left corner, each edge rounded to the nearest pixel corner and
+    /// clipped to the window. Empty (all zero) when nothing of it is inside.</summary>
+    public ScreenPixelRect ToWindowPixels(RectD rect, WindowPlacement window)
+    {
+        if (!(rect.Width > 0) || !(rect.Height > 0))
+        {
+            return default;
+        }
+        var topLeft = ToPixels(new PointD(rect.MinX, rect.MaxY));
+        var bottomRight = ToPixels(new PointD(rect.MaxX, rect.MinY));
+        var left = Math.Clamp(topLeft.X - window.Position.X, 0, window.PixelSize.Width);
+        var top = Math.Clamp(topLeft.Y - window.Position.Y, 0, window.PixelSize.Height);
+        var right = Math.Clamp(bottomRight.X - window.Position.X, 0, window.PixelSize.Width);
+        var bottom = Math.Clamp(bottomRight.Y - window.Position.Y, 0, window.PixelSize.Height);
+        return right > left && bottom > top ? new ScreenPixelRect(left, top, right - left, bottom - top) : default;
+    }
+
     /// <summary>Window rows between the bottom edge and the lowest opaque drawn row when a canvas of
     /// <paramref name="canvasRows"/> source rows, <paramref name="insetRows"/> of them transparent at the bottom, is
     /// stretched nearest-neighbour over <paramref name="windowRows"/> rows.</summary>
