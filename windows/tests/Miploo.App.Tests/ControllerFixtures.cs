@@ -76,6 +76,10 @@ internal sealed class ControllerDriver
 
     public bool ButtonDown { get; set; }
 
+    /// <summary>The platform cannot tell where the cursor is (Windows: <c>GetCursorPos</c> fails on the secure
+    /// desktop): ticks pass no cursor.</summary>
+    public bool CursorUnknown { get; set; }
+
     public PetFrame Frame => Controller.Frame;
 
     public BehaviorSnapshot Snapshot => Controller.Snapshot;
@@ -83,7 +87,7 @@ internal sealed class ControllerDriver
     public PetFrame Tick(double dt = Step)
     {
         Now += dt;
-        return Controller.Tick(Now, Cursor, ButtonDown);
+        return Controller.Tick(Now, CursorUnknown ? null : Cursor, ButtonDown);
     }
 
     /// <summary>Ticks for <paramref name="seconds"/> of simulated time.</summary>

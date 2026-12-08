@@ -238,6 +238,33 @@ public sealed class PetControllerTests
 
     // Petting
 
+    /// <summary>p3-5 review I3(a): a cursor the platform cannot read is no cursor, not pixel (0,0): it hovers over
+    /// nothing, so petting never starts, and it ends as when the cursor leaves. The pet stands on pixel (0,0) here (a
+    /// work area around the origin), so reading "unknown" as (0,0) would pet it.</summary>
+    [Fact]
+    public void AnUnknownCursorHoversOverNothing()
+    {
+        var driver = Driver(area: new ScreenRect(-300, -200, 600, 205), startX: 0);
+        driver.Tick();
+        Stand(driver);
+        var origin = new PixelPoint(0, 0);
+        Assert.True(PetMetrics.Contains(driver.Controller.HitRect, driver.Space.CursorPoint(origin)),
+            "The pet should stand on pixel (0,0).");
+        driver.Cursor = origin;
+        driver.CursorUnknown = true;
+        driver.Run(1);
+        Assert.Equal(BehaviorMode.Routine, driver.Snapshot.Mode);
+        Assert.True(driver.Frame.ClickThrough);
+
+        driver.CursorUnknown = false;
+        driver.Run(15 * ControllerDriver.Step);
+        Assert.Equal(BehaviorMode.Petted, driver.Snapshot.Mode);
+
+        driver.CursorUnknown = true;
+        driver.Run(19 * ControllerDriver.Step);
+        Assert.Equal(BehaviorMode.Routine, driver.Snapshot.Mode);
+    }
+
     [Fact]
     public void HoveringForFourTenthsOfASecondStartsPettingAndItEndsSixTenthsAfterLeaving()
     {

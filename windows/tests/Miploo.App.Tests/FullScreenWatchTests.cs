@@ -44,8 +44,68 @@ public sealed class FullScreenWatchTests
         { "nobody signed in", null, UserNotificationState.NotPresent, FullScreenCover.None },
         { "both queries failed", null, null, FullScreenCover.None },
         { "the window wins when both say so", Video, UserNotificationState.Busy, FullScreenCover.ForegroundCoversMonitor },
-        { "our own window full screen, the shell busy", Video with { IsOwnProcess = true }, UserNotificationState.Busy, FullScreenCover.NotificationState },
+        // p3-6 review I1: busy is per session, not per monitor, so it counts only as a fallback.
+        { "our own window in front, the shell busy (a full screen elsewhere)", Video with { IsOwnProcess = true }, UserNotificationState.Busy, FullScreenCover.None },
+        { "a full screen on the second monitor, the shell busy", Video with { Bounds = Second, MonitorBounds = Second, MonitorIsPrimary = false }, UserNotificationState.Busy, FullScreenCover.None },
+        { "a captioned window in the work area, the shell busy", Video with { HasCaption = true, Bounds = PrimaryWork }, UserNotificationState.Busy, FullScreenCover.None },
+        { "a full screen that keeps its caption, the shell busy", Video with { HasCaption = true }, UserNotificationState.Busy, FullScreenCover.NotificationState },
+        { "a full screen that keeps its caption, the shell not busy", Video with { HasCaption = true }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "exclusive full screen while the foreground is on the second monitor", Video with { Bounds = Second, MonitorBounds = Second, MonitorIsPrimary = false }, UserNotificationState.RunningD3DFullScreen, FullScreenCover.NotificationState },
+        { "presentation mode while the foreground is on the second monitor", Video with { Bounds = Second, MonitorBounds = Second, MonitorIsPrimary = false }, UserNotificationState.PresentationMode, FullScreenCover.NotificationState },
+        // p3-6 review I2: a maximised window is never a full screen (with an auto-hidden taskbar it is the monitor's size).
+        { "a captionless maximised window the monitor's size (auto-hidden taskbar)", Video with { IsZoomed = true }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "the same, the shell busy", Video with { IsZoomed = true }, UserNotificationState.Busy, FullScreenCover.None },
+        { "the same with a caption, the shell busy", Video with { IsZoomed = true, HasCaption = true }, UserNotificationState.Busy, FullScreenCover.None },
+        // p3-6 review I3(a): transient shell surfaces that fill the monitor.
+        { "Alt-Tab, Task View (Windows 10)", Video with { ClassName = "MultitaskingViewFrame" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "Alt-Tab, Snap Assist (Windows 11)", Video with { ClassName = "XamlExplorerHostIslandWindow" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "Start, Search, Action Center", Video with { ClassName = "Windows.UI.Core.CoreWindow" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "the Win+Shift+S overlay", Video with { ClassName = "ScreenClippingHost" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "a secondary taskbar", Video with { ClassName = "Shell_SecondaryTrayWnd" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "the foreground staging window", Video with { ClassName = "ForegroundStaging" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "the tray overflow", Video with { ClassName = "NotifyIconOverflowWindow" }, UserNotificationState.AcceptsNotifications, FullScreenCover.None },
+        { "Alt-Tab while the shell is busy", Video with { ClassName = "XamlExplorerHostIslandWindow" }, UserNotificationState.Busy, FullScreenCover.None },
     };
+
+    /// <summary>p3-6 review I4: the reading names the window that decided (so a hide needs two samples of the same
+    /// window) and the log detail: class, exe name, style bits, rectangles, primary flag and the shell state; never a
+    /// title (the snapshot has none).</summary>
+    [Fact]
+    public void TheReadingCarriesTheDecidingWindowAndTheLogDetail()
+    {
+        var video = Video with { Handle = 0x1234, IsPopup = true, HasThickFrame = false, WorkBounds = PrimaryWork, ExeName = "chrome.exe" };
+        var reading = FullScreenRules.Read(new FullScreenSnapshot(video, UserNotificationState.Busy));
+        Assert.Equal(FullScreenCover.ForegroundCoversMonitor, reading.Cover);
+        Assert.Equal(0x1234, reading.Window);
+        Assert.Equal("class=Chrome_WidgetWin_1 exe=chrome.exe style=popup rect=0,0 2560x1440 monitor=0,0 2560x1440 primary "
+            + "work=0,0 2560x1392 quns=busy", reading.Detail);
+
+        var exclusive = FullScreenRules.Read(new FullScreenSnapshot(null, UserNotificationState.RunningD3DFullScreen));
+        Assert.Equal(new FullScreenReading(FullScreenCover.NotificationState, null, "foreground=unknown quns=d3d-full-screen"), exclusive);
+
+        var keepsCaption = FullScreenRules.Read(new FullScreenSnapshot(
+            Video with { Handle = 7, HasCaption = true, HasThickFrame = true, IsZoomed = false, MonitorIsPrimary = true },
+            UserNotificationState.Busy));
+        Assert.Equal(FullScreenCover.NotificationState, keepsCaption.Cover);
+        Assert.Null(keepsCaption.Window);
+        Assert.Equal("class=Chrome_WidgetWin_1 exe=? style=caption,thickframe rect=0,0 2560x1440 monitor=0,0 2560x1440 primary "
+            + "work=? quns=busy", keepsCaption.Detail);
+
+        var zoomedSecond = FullScreenRules.Read(new FullScreenSnapshot(
+            Video with { IsZoomed = true, IsCloaked = true, IsOwnProcess = true, MonitorIsPrimary = false }, null));
+        Assert.Equal(FullScreenCover.None, zoomedSecond.Cover);
+        Assert.Equal("class=Chrome_WidgetWin_1 exe=? style=maximize rect=0,0 2560x1440 monitor=0,0 2560x1440 secondary "
+            + "work=? cloaked own quns=unknown", zoomedSecond.Detail);
+    }
+
+    /// <summary>A watch that only knows the reason reads as that reason with no window and no detail.</summary>
+    [Fact]
+    public void AWatchWithoutASnapshotReadsAsItsCover()
+    {
+        Assert.Equal(new FullScreenReading(FullScreenCover.None), ((IFullScreenWatch)NoFullScreenWatch.Instance).Read());
+        var watch = new FakeFullScreenWatch { Value = FullScreenCover.NotificationState };
+        Assert.Equal(new FullScreenReading(FullScreenCover.NotificationState), watch.Read());
+    }
 
     [Theory]
     [MemberData(nameof(Table))]

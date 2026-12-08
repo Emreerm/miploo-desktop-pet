@@ -23,22 +23,35 @@ public sealed class PresenceMonitor
     /// <summary>Seconds between two samples (Swift <c>interval</c>, :11).</summary>
     public const double Interval = 1;
 
+    /// <summary>Seconds the session must stay locked before it counts as away. A Windows addition with no Mac origin
+    /// (p3-5 review I3(b)): on the Mac the idle time alone decides, but on Windows input on the lock screen or a UAC
+    /// prompt can reset the idle time, so a locked session could never read as away, and nobody sees the pets then.
+    /// The minimum keeps a UAC prompt (the same secure desktop, a few seconds) from putting the pets to sleep and then
+    /// welcoming the user back. An app constant, not a <see cref="PresenceRules"/> one: the core rules stay the Mac's.
+    /// </summary>
+    public const double LockedAwayAfter = 10;
+
     private readonly Func<double> _idleSeconds;
     private readonly Func<int> _localHour;
     private readonly Action<Exception>? _onError;
+    private readonly Func<bool>? _locked;
     private readonly PresenceRules _rules = new();
     private double? _lastSampled;
+    private double? _lockedSince;
 
     /// <param name="idleSeconds">Seconds since the last input.</param>
     /// <param name="localHour">The local hour 0-23.</param>
     /// <param name="onError">Hears a source that threw.</param>
-    public PresenceMonitor(Func<double> idleSeconds, Func<int> localHour, Action<Exception>? onError = null)
+    /// <param name="locked">The session is locked (<see cref="IPlatform.SessionLocked"/>); none: never.</param>
+    public PresenceMonitor(Func<double> idleSeconds, Func<int> localHour, Action<Exception>? onError = null,
+                           Func<bool>? locked = null)
     {
         ArgumentNullException.ThrowIfNull(idleSeconds);
         ArgumentNullException.ThrowIfNull(localHour);
         _idleSeconds = idleSeconds;
         _localHour = localHour;
         _onError = onError;
+        _locked = locked;
         // :31 Before the first sample: the current hour with the user present.
         Current = new PresenceReading(ReadHour(12), false, PresenceRules.Change.None);
     }
@@ -47,8 +60,9 @@ public sealed class PresenceMonitor
     /// <c>init(demo:launchTime:clock:)</c>, :35-44).</summary>
     /// <param name="launchTime">The monotonic time the coordinator was made (Swift <c>launch</c>).</param>
     /// <param name="clock">The monotonic clock (Swift <c>CACurrentMediaTime</c>).</param>
+    /// <param name="locked">The session lock; the scripted presence of the demo options ignores it.</param>
     public static PresenceMonitor Make(PresenceDemo demo, IIdleTime idle, IWallClock wall, double launchTime,
-                                       Func<double> clock, Action<Exception>? onError = null)
+                                       Func<double> clock, Action<Exception>? onError = null, Func<bool>? locked = null)
     {
         ArgumentNullException.ThrowIfNull(idle);
         ArgumentNullException.ThrowIfNull(wall);
@@ -57,7 +71,7 @@ public sealed class PresenceMonitor
             ? () => demo.IdleSeconds(clock() - launchTime, away)
             : () => idle.SecondsSinceLastInput;
         Func<int> hour = demo.Hour is { } fixedHour ? () => fixedHour : () => wall.Local(wall.UtcNow).Hour;
-        return new PresenceMonitor(idleSeconds, hour, onError);
+        return new PresenceMonitor(idleSeconds, hour, onError, demo.AwayAfter is null ? locked : null);
     }
 
     /// <summary>The latest reading.</summary>
@@ -72,9 +86,49 @@ public sealed class PresenceMonitor
             return null;
         }
         _lastSampled = now;
-        var change = _rules.Update(ReadIdle());
+        var change = _rules.Update(WithLock(ReadIdle(), now));
         Current = new PresenceReading(ReadHour(Current.Hour), _rules.IsAway, change);
         return Current;
+    }
+
+    /// <summary>The idle time the rules see once the lock is counted (Windows addition, see
+    /// <see cref="LockedAwayAfter"/>). Locked long enough: at least the away threshold, so away whatever the idle time.
+    /// Locked at all while away: at least the back threshold, so back needs the session unlocked.</summary>
+    private double WithLock(double idle, double now)
+    {
+        if (!ReadLocked())
+        {
+            _lockedSince = null;
+            return idle;
+        }
+        // A clock that went back restarts the count.
+        if (_lockedSince is not { } since || now < since)
+        {
+            since = now;
+            _lockedSince = since;
+        }
+        if (now - since >= LockedAwayAfter)
+        {
+            return double.IsFinite(idle) ? Math.Max(idle, PresenceRules.AwayAfter) : PresenceRules.AwayAfter;
+        }
+        return _rules.IsAway && double.IsFinite(idle) ? Math.Max(idle, PresenceRules.BackBelow) : idle;
+    }
+
+    private bool ReadLocked()
+    {
+        if (_locked is null)
+        {
+            return false;
+        }
+        try
+        {
+            return _locked();
+        }
+        catch (Exception error)
+        {
+            _onError?.Invoke(error);
+            return false;
+        }
     }
 
     private double ReadIdle()

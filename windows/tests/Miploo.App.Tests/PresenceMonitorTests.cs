@@ -10,9 +10,119 @@ public sealed class PresenceMonitorTests
 {
     private double _idle;
     private int _hour = 15;
+    private bool _locked;
+    private bool _lockThrows;
 
     private PresenceMonitor Make(List<Exception>? errors = null) =>
-        new(() => _idle, () => _hour, errors is null ? null : errors.Add);
+        new(() => _idle, () => _hour, errors is null ? null : errors.Add,
+            () => _lockThrows ? throw new InvalidOperationException("lock broke") : _locked);
+
+    /// <summary>p3-5 review I3(b), a Windows addition with no Mac origin: a locked session (or the secure desktop)
+    /// counts as away once it has lasted <see cref="PresenceMonitor.LockedAwayAfter"/>, whatever the idle time; back
+    /// needs the session unlocked and the idle time below the back threshold.</summary>
+    [Fact]
+    public void ALockLongerThanTenSecondsIsAwayAndBackNeedsUnlockAndInput()
+    {
+        var monitor = Make();
+        var now = 0.0;
+        PresenceReading Next()
+        {
+            now += 1;
+            return monitor.Sample(now)!.Value;
+        }
+
+        Assert.Equal(10, PresenceMonitor.LockedAwayAfter);
+        Next();
+        _locked = true;
+        var lockedAt = now + 1;
+        while (now + 1 - lockedAt < PresenceMonitor.LockedAwayAfter)
+        {
+            Assert.Equal(PresenceRules.Change.None, Next().Change);
+        }
+        Assert.Equal(PresenceRules.Change.WentAway, Next().Change);
+        Assert.Equal(PresenceMonitor.LockedAwayAfter, now - lockedAt);
+        // Idle 0 while locked (input on the lock screen) is not back.
+        for (var second = 0; second < 30; second++)
+        {
+            Assert.Equal(PresenceRules.Change.None, Next().Change);
+        }
+        Assert.True(monitor.Current.IsAway);
+
+        // Unlocked but no input since the lock: still away.
+        _idle = 40;
+        _locked = false;
+        Assert.Equal(PresenceRules.Change.None, Next().Change);
+        _idle = 0;
+        Assert.Equal(PresenceRules.Change.CameBack, Next().Change);
+    }
+
+    /// <summary>A lock shorter than the minimum (a UAC prompt) changes nothing, and a new lock starts counting again.
+    /// </summary>
+    [Fact]
+    public void AShortLockChangesNothingAndEachLockCountsFromItsStart()
+    {
+        var monitor = Make();
+        var now = 0.0;
+        for (var round = 0; round < 3; round++)
+        {
+            _locked = true;
+            for (var second = 0; second < PresenceMonitor.LockedAwayAfter - 1; second++)
+            {
+                now += 1;
+                Assert.Equal(PresenceRules.Change.None, monitor.Sample(now)!.Value.Change);
+            }
+            _locked = false;
+            now += 1;
+            Assert.Equal(PresenceRules.Change.None, monitor.Sample(now)!.Value.Change);
+        }
+        Assert.False(monitor.Current.IsAway);
+    }
+
+    /// <summary>A lock source that throws reads as not locked and is reported.</summary>
+    [Fact]
+    public void AFailingLockSourceReadsAsNotLocked()
+    {
+        var errors = new List<Exception>();
+        var monitor = Make(errors);
+        _lockThrows = true;
+        for (var second = 1; second <= 20; second++)
+        {
+            Assert.Equal(PresenceRules.Change.None, monitor.Sample(second)!.Value.Change);
+        }
+        Assert.Equal(20, errors.Count);
+    }
+
+    /// <summary>The scripted presence of the demo options ignores the lock.</summary>
+    [Fact]
+    public void TheDemoIgnoresTheLock()
+    {
+        var clock = 0.0;
+        var monitor = PresenceMonitor.Make(new PresenceDemo(1000), new LockedIdle(), new FakeWallClock(new DateTime(2026, 12, 8, 15, 0, 0)),
+            0, () => clock, locked: () => true);
+        for (clock = 1; clock <= 30; clock++)
+        {
+            Assert.Equal(PresenceRules.Change.None, monitor.Sample(clock)!.Value.Change);
+        }
+    }
+
+    private sealed class LockedIdle : IIdleTime
+    {
+        public double SecondsSinceLastInput => 0;
+    }
+
+    /// <summary>The Win32 input-desktop reading: another desktop's name, or access denied opening it, is locked; any
+    /// other failure is not.</summary>
+    [Theory]
+    [InlineData(true, 0, "Default", false)]
+    [InlineData(true, 0, "default", false)]
+    [InlineData(true, 0, "Winlogon", true)]
+    [InlineData(true, 0, "Screen-saver", true)]
+    [InlineData(true, 0, null, false)]
+    [InlineData(false, 5, null, true)]
+    [InlineData(false, 6, null, false)]
+    [InlineData(false, 0, null, false)]
+    public void TheInputDesktopRule(bool opened, int error, string? name, bool locked) =>
+        Assert.Equal(locked, InputDesktop.IsLocked(opened, error, name));
 
     [Fact]
     public void BeforeTheFirstSampleTheHourIsReadAndTheUserIsPresent()

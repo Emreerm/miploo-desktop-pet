@@ -161,11 +161,13 @@ public sealed class PetController
     /// [0, <see cref="MaxStep"/>], and lays out. The first tick, and the first after <see cref="ResetClock"/>, a
     /// press, a drop or a size change, only lays out.</summary>
     /// <param name="now">Monotonic seconds (<see cref="PetTick.Now"/>).</param>
-    /// <param name="cursorPx">The cursor in physical screen pixels (<c>IPointer.Position</c>).</param>
+    /// <param name="cursorPx">The cursor in physical screen pixels (<c>IPointer.Position</c>); null when the platform
+    /// cannot tell.</param>
     /// <param name="anyButtonDown">A mouse button is down (<c>IPointer.AnyButtonDown</c>); polled so a mouse-up
     /// lost to another window still ends a press.</param>
-    public PetFrame Tick(double now, ScreenPixelPoint cursorPx, bool anyButtonDown)
+    public PetFrame Tick(double now, ScreenPixelPoint? cursorPx, bool anyButtonDown)
     {
+        // An unknown cursor is no cursor: it hovers over nothing (no petting) and the window lets clicks through.
         _cursor = cursorPx;
         _anyButtonDown = anyButtonDown;
         if (!double.IsFinite(now))

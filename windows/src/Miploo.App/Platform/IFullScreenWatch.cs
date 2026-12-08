@@ -28,6 +28,22 @@ public interface IFullScreenWatch
     FullScreenCover Cover { get; }
 
     bool PrimaryMonitorIsCovered => Cover != FullScreenCover.None;
+
+    /// <summary>The cover with the window that decided it and the log detail (Windows); a watch that only knows the
+    /// reason reads as <see cref="FullScreenReading.Of"/> its <see cref="Cover"/>. May throw, as <see cref="Cover"/>.
+    /// </summary>
+    FullScreenReading Read() => FullScreenReading.Of(Cover);
+}
+
+/// <summary>One full-screen sample.</summary>
+/// <param name="Cover">Why the primary monitor counts as covered, or <see cref="FullScreenCover.None"/>.</param>
+/// <param name="Window">With <see cref="FullScreenCover.ForegroundCoversMonitor"/>: an opaque id of the window that
+/// covers (its handle), so the pets hide only once the same window covered twice (p3-6 review I3).</param>
+/// <param name="Detail">What decided, for the log (p3-6 review I4): class, exe name, style bits, rectangles, primary
+/// flag and the shell's state; never a window title.</param>
+public readonly record struct FullScreenReading(FullScreenCover Cover, long? Window = null, string? Detail = null)
+{
+    public static FullScreenReading Of(FullScreenCover cover) => new(cover);
 }
 
 /// <summary>Never covered: platforms without a source (the fallback platform, tests).</summary>
@@ -64,8 +80,16 @@ public enum UserNotificationState
 /// <param name="Bounds">Its rectangle (DWM's extended frame bounds when available, else <c>GetWindowRect</c>).</param>
 /// <param name="MonitorBounds">The whole rectangle of the monitor it is on (<c>rcMonitor</c>, not the work area).</param>
 /// <param name="MonitorIsPrimary">That monitor is the primary one (<c>MONITORINFOF_PRIMARY</c>).</param>
+/// <param name="Handle">An opaque id of the window (its handle), to tell two samples of it apart from two windows.</param>
+/// <param name="IsZoomed">Its style has <c>WS_MAXIMIZE</c>: maximised, never a full screen (p3-6 review I2).</param>
+/// <param name="IsPopup">Its style has <c>WS_POPUP</c> (for the log).</param>
+/// <param name="HasThickFrame">Its style has <c>WS_THICKFRAME</c> (for the log).</param>
+/// <param name="WorkBounds">The monitor's work area (<c>rcWork</c>, for the log); null when unknown.</param>
+/// <param name="ExeName">Its process's executable file name, no path (for the log); null when unknown.</param>
 public sealed record ForegroundWindowInfo(string ClassName, bool IsOwnProcess, bool IsVisible, bool IsMinimized,
-    bool IsCloaked, bool HasCaption, PixelRect Bounds, PixelRect MonitorBounds, bool MonitorIsPrimary);
+    bool IsCloaked, bool HasCaption, PixelRect Bounds, PixelRect MonitorBounds, bool MonitorIsPrimary,
+    long Handle = 0, bool IsZoomed = false, bool IsPopup = false, bool HasThickFrame = false,
+    PixelRect? WorkBounds = null, string? ExeName = null);
 
 /// <summary>What the full-screen decision reads; each part null when its query failed.</summary>
 /// <param name="Foreground">The foreground window; null when there is none or a query about it failed.</param>
@@ -76,36 +100,112 @@ public sealed record FullScreenSnapshot(ForegroundWindowInfo? Foreground, UserNo
 /// fills the snapshot.</summary>
 public static class FullScreenRules
 {
-    /// <summary>The desktop (<c>Progman</c>, <c>WorkerW</c>) and the taskbar (<c>Shell_TrayWnd</c>): the shell, which
-    /// covers the monitor without being a full-screen app.</summary>
-    public static IReadOnlySet<string> ShellClasses { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { "Progman", "WorkerW", "Shell_TrayWnd" };
+    /// <summary>Shell windows that fill the monitor without being a full-screen app: the desktop (<c>Progman</c>,
+    /// <c>WorkerW</c>), the taskbars (<c>Shell_TrayWnd</c>, <c>Shell_SecondaryTrayWnd</c>), and the transient surfaces
+    /// of p3-6 review I3: Alt-Tab and Task View (<c>MultitaskingViewFrame</c> on Windows 10,
+    /// <c>XamlExplorerHostIslandWindow</c> on Windows 11, also Snap Assist), Start, Search, Action Center and the lock
+    /// app (top-level <c>Windows.UI.Core.CoreWindow</c>; a Store app's own window is <c>ApplicationFrameWindow</c>),
+    /// the Win+Shift+S overlay (<c>ScreenClippingHost</c>), <c>ForegroundStaging</c> and the tray overflow
+    /// (<c>NotifyIconOverflowWindow</c>).</summary>
+    public static IReadOnlySet<string> ShellClasses { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "MultitaskingViewFrame",
+        "XamlExplorerHostIslandWindow", "Windows.UI.Core.CoreWindow", "ScreenClippingHost", "ForegroundStaging",
+        "NotifyIconOverflowWindow",
+    };
 
-    /// <summary>Covered when the foreground window covers the primary monitor (first), else when the shell's
-    /// notification state is busy, a Direct3D exclusive full screen or a presentation. Quiet time and a Store app
-    /// running are not full screen. A part whose query failed says nothing.</summary>
+    /// <summary>Covered when the foreground window covers the primary monitor (first); else when the shell runs a
+    /// Direct3D exclusive full screen or a presentation; else, as a fallback only, when the shell is busy and either
+    /// the foreground window is unknown or it would cover the primary monitor but for its caption (a full screen that
+    /// keeps <c>WS_CAPTION</c>). Busy is per session, not per monitor (p3-6 review I1): a full screen on another
+    /// monitor makes it busy too. Quiet time and a Store app running are not full screen. A part whose query failed
+    /// says nothing.</summary>
     public static FullScreenCover Cover(FullScreenSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.Foreground is { } window && CoversPrimaryMonitor(window))
+        if (snapshot.Foreground is { } window && CoversPrimaryMonitor(window, captionCounts: true))
         {
             return FullScreenCover.ForegroundCoversMonitor;
         }
-        return snapshot.Notification is UserNotificationState.Busy or UserNotificationState.RunningD3DFullScreen
-            or UserNotificationState.PresentationMode
+        if (snapshot.Notification is UserNotificationState.RunningD3DFullScreen or UserNotificationState.PresentationMode)
+        {
+            return FullScreenCover.NotificationState;
+        }
+        var busyCounts = snapshot.Foreground is not { } foreground || CoversPrimaryMonitor(foreground, captionCounts: false);
+        return snapshot.Notification is UserNotificationState.Busy && busyCounts
             ? FullScreenCover.NotificationState
             : FullScreenCover.None;
     }
 
-    /// <summary>Another process's visible, uncloaked, unminimised window without a caption whose rectangle contains
-    /// the whole primary monitor. A maximised window has a caption, and fills only the work area anyway.</summary>
-    private static bool CoversPrimaryMonitor(ForegroundWindowInfo window) =>
+    /// <summary>The decision with the deciding window and the log detail.</summary>
+    public static FullScreenReading Read(FullScreenSnapshot snapshot)
+    {
+        var cover = Cover(snapshot);
+        return new FullScreenReading(cover,
+            cover == FullScreenCover.ForegroundCoversMonitor ? snapshot.Foreground!.Handle : null,
+            Describe(snapshot));
+    }
+
+    /// <summary>The snapshot as the log writes it: class, exe name, style bits, window and monitor rectangles, primary
+    /// flag, work area, cloaked and own-process when so, and the shell's state. No window title is ever read.</summary>
+    public static string Describe(FullScreenSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var quns = $"quns={StateName(snapshot.Notification)}";
+        if (snapshot.Foreground is not { } window)
+        {
+            return $"foreground=unknown {quns}";
+        }
+        var style = new List<string>();
+        if (window.HasCaption) style.Add("caption");
+        if (window.HasThickFrame) style.Add("thickframe");
+        if (window.IsPopup) style.Add("popup");
+        if (window.IsZoomed) style.Add("maximize");
+        var parts = new List<string>
+        {
+            $"class={window.ClassName}",
+            $"exe={window.ExeName ?? "?"}",
+            $"style={(style.Count == 0 ? "none" : string.Join(',', style))}",
+            $"rect={Rect(window.Bounds)}",
+            $"monitor={Rect(window.MonitorBounds)}",
+            window.MonitorIsPrimary ? "primary" : "secondary",
+            $"work={(window.WorkBounds is { } work ? Rect(work) : "?")}",
+        };
+        if (window.IsCloaked) parts.Add("cloaked");
+        if (window.IsOwnProcess) parts.Add("own");
+        if (window.IsMinimized) parts.Add("minimized");
+        if (!window.IsVisible) parts.Add("invisible");
+        parts.Add(quns);
+        return string.Join(' ', parts);
+    }
+
+    private static string Rect(PixelRect rect) =>
+        FormattableString.Invariant($"{rect.X},{rect.Y} {rect.Width}x{rect.Height}");
+
+    private static string StateName(UserNotificationState? state) => state switch
+    {
+        null => "unknown",
+        UserNotificationState.NotPresent => "not-present",
+        UserNotificationState.Busy => "busy",
+        UserNotificationState.RunningD3DFullScreen => "d3d-full-screen",
+        UserNotificationState.PresentationMode => "presentation",
+        UserNotificationState.AcceptsNotifications => "accepts-notifications",
+        UserNotificationState.QuietTime => "quiet-time",
+        UserNotificationState.App => "app",
+        _ => ((int)state).ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>Another process's visible, uncloaked, unminimised, unmaximised window (without a caption when
+    /// <paramref name="captionCounts"/>) whose rectangle contains the whole primary monitor. A maximised window is not
+    /// a full screen even when, with an auto-hidden taskbar, it is the monitor's size (p3-6 review I2).</summary>
+    private static bool CoversPrimaryMonitor(ForegroundWindowInfo window, bool captionCounts) =>
         !ShellClasses.Contains(window.ClassName)
         && !window.IsOwnProcess
         && window.IsVisible
         && !window.IsMinimized
         && !window.IsCloaked
-        && !window.HasCaption
+        && !window.IsZoomed
+        && !(captionCounts && window.HasCaption)
         && window.MonitorIsPrimary
         && window.MonitorBounds.Width > 0
         && window.MonitorBounds.Height > 0

@@ -52,10 +52,11 @@ public sealed class FallbackPlatform : IPlatform
 public sealed class FallbackPointer : IPointer
 {
     private readonly Lock _lock = new();
-    private PixelPoint _position;
+    /// <summary>Null until a window saw the pointer.</summary>
+    private PixelPoint? _position;
     private bool _anyButtonDown;
 
-    public PixelPoint Position
+    public PixelPoint? Position
     {
         get { lock (_lock) { return _position; } }
     }

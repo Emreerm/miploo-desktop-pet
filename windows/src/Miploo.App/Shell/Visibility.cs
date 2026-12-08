@@ -3,15 +3,17 @@ using Miploo.App.Platform;
 namespace Miploo.App.Shell;
 
 /// <summary>A change of the pets' visibility: hidden (with the reason of the sample that hid them) or shown again
-/// (<see cref="FullScreenCover.None"/>).</summary>
-public readonly record struct VisibilityChange(bool IsHidden, FullScreenCover Reason);
+/// (<see cref="FullScreenCover.None"/>), with the deciding sample's log detail when hidden.</summary>
+public readonly record struct VisibilityChange(bool IsHidden, FullScreenCover Reason, string? Detail = null);
 
 /// <summary>Whether the pets step out of the way of a full-screen app on the primary monitor (the Mac's panels never
 /// show over one, Swift PetWindow.swift:3-4, :16-17). Pure: the watch and the time come in.</summary>
 /// <remarks>
 /// <para>Sampled at most once a second (<see cref="Interval"/>, as the presence monitor is). The debounce is
-/// asymmetric: the pets hide at the first covered sample, so they are over a video or a game for at most about a
-/// second; they come back only after <see cref="ShowAfter"/> uncovered samples in a row, so a one-sample gap (a game
+/// asymmetric: the pets hide at the first covered sample of the shell's states, and at the
+/// <see cref="HideAfterSameWindow"/>th sample in a row of the same foreground window covering the monitor (p3-6 review
+/// I3: Alt-Tab and other full-monitor overlays change window every moment, so they never hide the pets), so they are
+/// over a video or a game for one to two seconds; they come back only after <see cref="ShowAfter"/> uncovered samples in a row, so a one-sample gap (a game
 /// switching display modes, a notification or a launcher taking the foreground for a moment) does not flash them over
 /// the full-screen app. The cost is that they return one to two seconds after it ends.</para>
 /// <para>A watch that throws is "not covered" (a Windows rule: a failing query must never hide the pets for good),
@@ -26,14 +28,19 @@ public sealed class Visibility
     /// <summary>Uncovered samples in a row that bring the pets back.</summary>
     public const int ShowAfter = 2;
 
-    private readonly Func<FullScreenCover> _watch;
+    /// <summary>Samples in a row of the same foreground window covering the monitor that hide the pets.</summary>
+    public const int HideAfterSameWindow = 2;
+
+    private readonly Func<FullScreenReading> _watch;
     private readonly Action<Exception>? _onError;
     private double? _lastSample;
     private int _uncovered;
+    /// <summary>The foreground window that covered at the last sample, and how many samples in a row it did.</summary>
+    private (long? Window, int Count)? _covering;
 
     /// <param name="watch">Reads the cover now; may throw.</param>
     /// <param name="onError">Hears a watch that threw.</param>
-    public Visibility(Func<FullScreenCover> watch, Action<Exception>? onError = null)
+    public Visibility(Func<FullScreenReading> watch, Action<Exception>? onError = null)
     {
         ArgumentNullException.ThrowIfNull(watch);
         _watch = watch;
@@ -55,17 +62,21 @@ public sealed class Visibility
             return null;
         }
         _lastSample = now;
-        var cover = Read();
+        var reading = Read();
+        var cover = reading.Cover;
+        _covering = cover != FullScreenCover.ForegroundCoversMonitor
+            ? null
+            : _covering is { } previous && previous.Window == reading.Window ? (reading.Window, previous.Count + 1) : (reading.Window, 1);
         if (cover != FullScreenCover.None)
         {
             _uncovered = 0;
-            if (IsHidden)
+            if (IsHidden || _covering is { Count: < HideAfterSameWindow })
             {
                 return null;
             }
             IsHidden = true;
             Reason = cover;
-            return new VisibilityChange(true, cover);
+            return new VisibilityChange(true, cover, reading.Detail);
         }
         if (!IsHidden)
         {
@@ -82,7 +93,7 @@ public sealed class Visibility
         return new VisibilityChange(false, FullScreenCover.None);
     }
 
-    private FullScreenCover Read()
+    private FullScreenReading Read()
     {
         try
         {
@@ -91,7 +102,7 @@ public sealed class Visibility
         catch (Exception error)
         {
             _onError?.Invoke(error);
-            return FullScreenCover.None;
+            return FullScreenReading.Of(FullScreenCover.None);
         }
     }
 }
@@ -106,18 +117,18 @@ public static class FullScreenDemo
 
     /// <summary>The watch the coordinator reads: <see cref="FullScreenCover.Demo"/> while the demo covers, the real
     /// watch otherwise (and always without a demo).</summary>
-    public static Func<FullScreenCover> Watch(IFullScreenWatch real, double? at, double launchTime, Func<double> clock)
+    public static Func<FullScreenReading> Watch(IFullScreenWatch real, double? at, double launchTime, Func<double> clock)
     {
         ArgumentNullException.ThrowIfNull(real);
         ArgumentNullException.ThrowIfNull(clock);
         if (at is not { } start)
         {
-            return () => real.Cover;
+            return real.Read;
         }
         return () =>
         {
             var since = clock() - launchTime;
-            return since >= start && since < start + Duration ? FullScreenCover.Demo : real.Cover;
+            return since >= start && since < start + Duration ? FullScreenReading.Of(FullScreenCover.Demo) : real.Read();
         };
     }
 }

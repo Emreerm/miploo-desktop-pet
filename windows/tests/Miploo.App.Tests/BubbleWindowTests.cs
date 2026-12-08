@@ -355,7 +355,7 @@ public sealed class BubbleWindowTests : IDisposable
 
     private sealed class StillPointer : IPointer
     {
-        public PixelPoint Position => new(-10_000, -10_000);
+        public PixelPoint? Position => new PixelPoint(-10_000, -10_000);
         public bool AnyButtonDown => false;
     }
 

@@ -238,6 +238,41 @@ public sealed class PetWindowTests : IDisposable
         });
     }
 
+    /// <summary>p3-5 review I3(a): when the platform cannot read the cursor, a press, a move and a release on the
+    /// window use the event's own position on the screen.</summary>
+    [Fact]
+    public void WithThePointerUnknownTheEventsOwnPositionIsUsed()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var window = Show(1.0, 1.0);
+            try
+            {
+                _platform.Still.Position = null;
+                var controller = ControllerOf(window);
+                var hit = controller.Space.ToWindowPixels(controller.HitRect, controller.Window);
+                var onPet = new Point(hit.X + hit.Width / 2.0, hit.Y + hit.Height / 2.0);
+
+                window.MouseDown(onPet, Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(controller.IsPressed);
+
+                window.MouseMove(onPet + new Vector(60, -80));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(controller.IsDragging);
+
+                window.MouseUp(onPet + new Vector(60, -80), Avalonia.Input.MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(controller.IsDragging);
+                Assert.Equal(BehaviorMode.Falling, controller.Snapshot.Mode);
+            }
+            finally
+            {
+                window.ClosePet();
+            }
+        });
+    }
+
     [Fact]
     public void TheFirstLayoutIsLoggedOnce()
     {
@@ -268,16 +303,17 @@ public sealed class PetWindowTests : IDisposable
     {
         public RecordingStyler Styler { get; } = new();
         public IWindowStyler Windows => Styler;
-        public IPointer Pointer { get; } = new StillPointer();
+        public StillPointer Still { get; } = new();
+        public IPointer Pointer => Still;
         public IMonotonicClock Clock { get; } = new ManualClock();
         public ISingleInstance SingleInstance => throw new NotSupportedException();
         public IReadOnlyList<string> PreferredUiLanguages() => [];
         public string DescribeGraphics() => "";
     }
 
-    private sealed class StillPointer : IPointer
+    internal sealed class StillPointer : IPointer
     {
-        public PixelPoint Position => new(-10_000, -10_000);
+        public PixelPoint? Position { get; set; } = new PixelPoint(-10_000, -10_000);
         public bool AnyButtonDown => false;
     }
 

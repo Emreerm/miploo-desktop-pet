@@ -56,4 +56,17 @@ internal sealed class FakeFullScreenWatch : IFullScreenWatch
         }
         set => Value = value;
     }
+
+    /// <summary>The deciding window that <see cref="Read"/> reports with a foreground cover.</summary>
+    public long? Window { get; set; }
+
+    /// <summary>The log detail that <see cref="Read"/> reports with a cover.</summary>
+    public string? Detail { get; set; }
+
+    public FullScreenReading Read()
+    {
+        var cover = Cover;
+        return new FullScreenReading(cover, cover == FullScreenCover.ForegroundCoversMonitor ? Window : null,
+            cover == FullScreenCover.None ? null : Detail);
+    }
 }

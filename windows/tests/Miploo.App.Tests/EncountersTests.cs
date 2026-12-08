@@ -84,7 +84,8 @@ public sealed class EncountersTests : IDisposable
 
     /// <summary>Pets named <paramref name="names"/>, in library order; with <paramref name="meet"/> the first two start
     /// 300 points apart facing each other (<c>--demo-meet</c>).</summary>
-    private PetCoordinator Start(string[] names, bool meet = true, bool speech = true, ulong seed = 3)
+    private PetCoordinator Start(string[] names, bool meet = true, bool speech = true, ulong seed = 3,
+                                 PresenceWiring? presence = null)
     {
         foreach (var name in names)
         {
@@ -99,7 +100,7 @@ public sealed class EncountersTests : IDisposable
         var wiring = speech ? new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, Language) : null;
         _coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens,
             _log, () => new SplitMix64(seeds++), wiring,
-            new EncounterWiring(new SplitMix64(seed * 101), meet), AtThreePm);
+            new EncounterWiring(new SplitMix64(seed * 101), meet), presence ?? AtThreePm);
         _coordinator.Start(_coordinator.LoadShown());
         return _coordinator;
     }
@@ -467,6 +468,67 @@ public sealed class EncountersTests : IDisposable
         Assert.Contains("hidden after an error", Log);
     }
 
+    /// <summary>p3-5 review I2: the deck draws at the presence hour (here <c>--demo-hour 8</c> while the wall clock
+    /// says 15:00), the one hour source. Seed 14 deals a morning-only exchange first.</summary>
+    [Fact]
+    public void TheDeckDrawsAtThePresenceHour()
+    {
+        Start(["Boncuk", "Pamuk"], seed: 14, presence: new PresenceWiring(
+            new FakeWallClock(new DateTime(2026, 12, 8, 15, 0, 0)), new PresenceDemo(null, null, 8)));
+        RunUntilMeeting();
+        RunUntilOver();
+
+        var exchange = Assert.Single(_exchanges).Exchange;
+        Assert.True(exchange.IsEligible(8));
+        Assert.False(exchange.IsEligible(15), $"{exchange.Id} is not limited to the morning");
+        // And it was said.
+        Assert.Contains(_lines, line => line.Text == exchange.Reply.Unnamed);
+    }
+
+    /// <summary>p3-5 review I1 (Task 5 must #5): Swift <c>afterTick</c> says the pending welcome before it steps the
+    /// encounters, so on the tick the floor frees, with a welcome pending and a greeting waiting to open, the welcome
+    /// is said and the greeting waits for it. The pair (<c>--demo-meet</c>) would meet at 1.6 s; the user is away from
+    /// about 1 s to 2 s, so they meet on the return, while a third pet's claim holds the floor until 1.9 s after it.
+    /// </summary>
+    [Fact]
+    public void OnTheTickTheFloorFreesTheWelcomeGoesBeforeTheGreeting()
+    {
+        Start(["Boncuk", "Pamuk", "Zeytin"]);
+        var third = IdOf(2);
+        var near = Pet(IdOf(0)).Window.Frame;
+        _platform.Pointer.Position = _screens.Primary!.ToPixels(new PointD(near.MidX, near.MaxY + 150));
+        Away = true;
+        TickUntilPresenceIs(away: true);
+        Assert.Null(Encounters.Session);
+        Assert.True(Coordinator.Floor.Arbiter.Claim(third, Now, Now + 100));
+        Away = false;
+        TickUntilPresenceIs(away: false);
+        var back = Now;
+        Coordinator.Floor.Arbiter.Release(third);
+        Assert.True(Coordinator.Floor.Arbiter.Claim(third, Now, back + 1.9));
+
+        var said = new List<(string Pet, SpeechSession Session, double At)>();
+        for (var tick = 0; tick < 6 * 30; tick++)
+        {
+            Tick();
+            foreach (var speech in Coordinator.Speeches)
+            {
+                if (speech.Session is { } session && !said.Any(line => line.Pet == speech.Label && line.Session == session))
+                {
+                    said.Add((speech.Label, session, Now));
+                }
+            }
+        }
+
+        // The pair met on the return and was waiting to open when the floor freed.
+        Assert.Contains(_sessions, seen => seen.Start >= back && seen.Start <= back + 0.6);
+        var welcome = Assert.Single(said, line => line.Session.Event == SpeechEvent.WelcomedBack);
+        Assert.Equal(IdOf(0), welcome.Pet);
+        Assert.InRange(welcome.At, back + 1.9, back + EncounterSession.FloorWait);
+        Assert.All(said.Where(line => line.Session.Event is SpeechEvent.Greeting or SpeechEvent.GreetingReply),
+            line => Assert.True(line.At > welcome.At, $"{line.Session.Event} at {line.At - back:F2} s"));
+    }
+
     [Fact]
     public void DraggingEitherPetEndsTheEncounterInTheSameTick()
     {
@@ -737,7 +799,7 @@ public sealed class EncountersTests : IDisposable
 
     private sealed class MovablePointer : IPointer
     {
-        public PixelPoint Position { get; set; } = new(-10_000, -10_000);
+        public PixelPoint? Position { get; set; } = new PixelPoint(-10_000, -10_000);
         public bool AnyButtonDown { get; set; }
     }
 

@@ -13,12 +13,26 @@ internal sealed unsafe class WindowsFullScreenWatch : IFullScreenWatch
     private const int ClassNameLength = 256;
     private readonly uint _process = (uint)Environment.ProcessId;
 
-    public FullScreenCover Cover => FullScreenRules.Cover(new FullScreenSnapshot(Foreground(), Notification()));
+    public FullScreenCover Cover => Read().Cover;
 
-    private ForegroundWindowInfo? Foreground()
+    /// <summary>The snapshot decided by <see cref="FullScreenRules"/>; the foreground process's executable name is
+    /// read only when the result is a cover, for the log line of the hide.</summary>
+    public FullScreenReading Read()
+    {
+        var foreground = Foreground(out var process);
+        var snapshot = new FullScreenSnapshot(foreground, Notification());
+        if (foreground is not null && FullScreenRules.Cover(snapshot) != FullScreenCover.None)
+        {
+            snapshot = snapshot with { Foreground = foreground with { ExeName = ExeName(process) } };
+        }
+        return FullScreenRules.Read(snapshot);
+    }
+
+    private ForegroundWindowInfo? Foreground(out uint process)
     {
         try
         {
+            process = 0;
             var hwnd = NativeMethods.GetForegroundWindow();
             if (hwnd == 0)
             {
@@ -26,14 +40,15 @@ internal sealed unsafe class WindowsFullScreenWatch : IFullScreenWatch
             }
             var buffer = stackalloc char[ClassNameLength];
             var length = NativeMethods.GetClassName(hwnd, buffer, ClassNameLength);
-            if (length <= 0 || NativeMethods.GetWindowThreadProcessId(hwnd, out var process) == 0)
+            if (length <= 0 || NativeMethods.GetWindowThreadProcessId(hwnd, out process) == 0)
             {
                 return null;
             }
+            // p3-6 review M3: a failed cloak query reads as not cloaked, not as "nothing known".
             var cloaked = 0;
             if (NativeMethods.DwmGetWindowAttribute(hwnd, NativeMethods.DWMWA_CLOAKED, &cloaked, sizeof(int)) < 0)
             {
-                return null;
+                cloaked = 0;
             }
             var style = NativeMethods.GetStyle(hwnd);
             NativeMethods.RECT bounds;
@@ -58,12 +73,46 @@ internal sealed unsafe class WindowsFullScreenWatch : IFullScreenWatch
                 HasCaption: (style & NativeMethods.WS_CAPTION) == NativeMethods.WS_CAPTION,
                 Bounds: ToRect(bounds),
                 MonitorBounds: ToRect(info.rcMonitor),
-                MonitorIsPrimary: (info.dwFlags & NativeMethods.MONITORINFOF_PRIMARY) != 0);
+                MonitorIsPrimary: (info.dwFlags & NativeMethods.MONITORINFOF_PRIMARY) != 0,
+                Handle: hwnd,
+                IsZoomed: (style & NativeMethods.WS_MAXIMIZE) != 0,
+                IsPopup: (style & NativeMethods.WS_POPUP) != 0,
+                HasThickFrame: (style & NativeMethods.WS_THICKFRAME) != 0,
+                WorkBounds: ToRect(info.rcWork));
         }
         catch (Exception)
         {
+            process = 0;
             // GetStyle threw (the window went away between the calls): this part says nothing.
             return null;
+        }
+    }
+
+    /// <summary>The executable's file name only (never the path, never a window title); null when it cannot be read.
+    /// </summary>
+    private static string? ExeName(uint process)
+    {
+        if (process == 0)
+        {
+            return null;
+        }
+        var handle = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, process);
+        if (handle == 0)
+        {
+            return null;
+        }
+        try
+        {
+            const int Units = 1024;
+            var buffer = stackalloc char[Units];
+            var size = (uint)Units;
+            return NativeMethods.QueryFullProcessImageNameW(handle, 0, buffer, ref size)
+                ? Path.GetFileName(new string(buffer, 0, (int)size))
+                : null;
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(handle);
         }
     }
 

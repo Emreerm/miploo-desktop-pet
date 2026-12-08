@@ -17,6 +17,12 @@ public interface IPlatform
     /// a source (Windows: <c>GetLastInputInfo</c>).</summary>
     IIdleTime IdleTime => NoIdleTime.Instance;
 
+    /// <summary>Another desktop than the user's has the input: the lock screen, a UAC prompt or the screen saver
+    /// (Windows: <c>Windows.WindowsSessionLock</c>); false unless the platform has a source. May throw, which reads as
+    /// not locked. A Windows addition with no Mac origin, see <see cref="Shell.PresenceMonitor.LockedAwayAfter"/>.
+    /// </summary>
+    bool SessionLocked => false;
+
     /// <summary>Whether a full-screen app covers the primary monitor; <see cref="NoFullScreenWatch"/> (never) unless
     /// the platform has a source (Windows: <c>Windows.WindowsFullScreenWatch</c>).</summary>
     IFullScreenWatch FullScreen => NoFullScreenWatch.Instance;
@@ -84,10 +90,13 @@ public interface IWindowStyler
 /// press).</summary>
 public interface IPointer
 {
-    /// <summary>The cursor in physical screen pixels.</summary>
-    PixelPoint Position { get; }
+    /// <summary>The cursor in physical screen pixels; null when the platform cannot tell (Windows: <c>GetCursorPos</c>
+    /// fails while the secure desktop, the lock screen or a UAC prompt, has the input). Never a made-up point.</summary>
+    PixelPoint? Position { get; }
 
-    /// <summary>The left, right or middle button is down.</summary>
+    /// <summary>The left, right or middle button is down. When the platform cannot tell it reads as up (Windows:
+    /// <c>GetAsyncKeyState</c> answers 0 while another desktop has the input), which ends a press or drag as a lost
+    /// release does.</summary>
     bool AnyButtonDown { get; }
 }
 

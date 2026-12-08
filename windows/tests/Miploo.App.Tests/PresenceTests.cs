@@ -201,6 +201,28 @@ public sealed class PresenceTests : IDisposable
         Assert.Contains("presence: the user is back; welcome by " + nearest, Log);
     }
 
+    /// <summary>p3-5 review I3(a): when the platform cannot read the pointer (the secure desktop) the welcomer is the
+    /// first shown pet in library order, not the pet nearest pixel (0,0).</summary>
+    [Fact]
+    public void WithThePointerUnknownTheFirstPetInLibraryOrderWelcomes()
+    {
+        // Pixel (0,0) at the right end of the work area, so the pet nearest it is not the first.
+        _screens.Primary = new ScreenSpace(new PixelRect(-1920, 0, 1920, 1040), 1.25);
+        Start(3);
+        GoAway();
+        Run(30);
+        var origin = _screens.Primary!.CursorPoint(new Avalonia.PixelPoint(0, 0));
+        var nearestOrigin = PetCoordinator.Nearest(
+            Coordinator.Controllers.Select(controller => (controller.Pet.Id, controller.Window.Frame)).ToArray(), origin);
+        Assert.NotEqual(Coordinator.Controllers[0].Pet.Id, nearestOrigin);
+        _platform.Pointer.Position = null;
+
+        ComeBack();
+        Run(EncounterSession.FloorWait + 3);
+
+        Assert.Equal(Coordinator.Controllers[0].Pet.Id, Assert.Single(Welcomes).Pet);
+    }
+
     [Fact]
     public void TheWelcomeWaitsForTheFloorUpToTwoSeconds()
     {
@@ -301,6 +323,92 @@ public sealed class PresenceTests : IDisposable
         Run(EncounterSession.FloorWait + 4);
         Assert.Equal(3, Welcomes.Count());
         Assert.True(IsMorningWelcome(Welcomes.Last().Session.Text));
+    }
+
+    // Session lock (p3-5 review I3(b), a Windows addition with no Mac origin). The idle time stays 0 throughout:
+    // input on the lock screen or a UAC prompt is not the user being at their desktop.
+
+    /// <summary>Records whether the monitor ever read away while running.</summary>
+    private bool RunWatchingAway(double seconds)
+    {
+        var away = false;
+        for (var tick = 0; tick < (int)Math.Round(seconds * 30); tick++)
+        {
+            Tick();
+            away |= Coordinator.Presence!.Current.IsAway;
+        }
+        return away;
+    }
+
+    [Fact]
+    public void AThreeSecondUacPromptChangesNothing()
+    {
+        Start(2);
+        Run(5);
+        _platform.Locked = true;
+        Assert.False(RunWatchingAway(3));
+        _platform.Locked = false;
+        Assert.False(RunWatchingAway(10));
+        Assert.Empty(Welcomes);
+        Assert.DoesNotContain("presence: the user is away", Log);
+        Assert.All(Coordinator.Controllers, controller => Assert.NotEqual(PetAction.Sleep, controller.Snapshot.Action));
+    }
+
+    [Fact]
+    public void LockedForAMinuteIsAwayThenOneWelcomeAfterUnlock()
+    {
+        Start(2);
+        Run(5);
+        _platform.Locked = true;
+        var lockedAt = Now;
+        Assert.False(RunWatchingAway(PresenceMonitor.LockedAwayAfter - 1));
+        TickUntil(() => Coordinator.Presence!.Current.IsAway);
+        Assert.InRange(Now - lockedAt, PresenceMonitor.LockedAwayAfter, PresenceMonitor.LockedAwayAfter + 1.1);
+        Run(60 - (Now - lockedAt));
+        Assert.True(Coordinator.Presence!.Current.IsAway);
+        Assert.Empty(Welcomes);
+
+        _platform.Locked = false;
+        TickUntil(() => !Coordinator.Presence!.Current.IsAway);
+        Run(EncounterSession.FloorWait + 10);
+        Assert.Single(Welcomes);
+    }
+
+    [Fact]
+    public void ALockWhileAlreadyAwayKeepsTheUserAwayUntilUnlock()
+    {
+        Start(2);
+        GoAway();
+        Run(30);
+        _platform.Locked = true;
+        // Input on the lock screen: the idle time drops, but the session is locked.
+        _platform.Idle.Seconds = 0;
+        Run(60);
+        Assert.True(Coordinator.Presence!.Current.IsAway);
+        Assert.Empty(Welcomes);
+
+        _platform.Locked = false;
+        TickUntil(() => !Coordinator.Presence!.Current.IsAway);
+        Run(EncounterSession.FloorWait + 10);
+        Assert.Single(Welcomes);
+    }
+
+    [Fact]
+    public void LockedAtElevenAndUnlockedAtSixGivesTheMorningWelcomeOnce()
+    {
+        _wall.SetLocal(new DateTime(2026, 12, 8, 23, 0, 0));
+        Start(2);
+        Run(5);
+        _platform.Locked = true;
+        Run(30);
+        Assert.True(Coordinator.Presence!.Current.IsAway);
+        _wall.SetLocal(new DateTime(2026, 12, 9, 6, 0, 0));
+        Run(5);
+
+        _platform.Locked = false;
+        TickUntil(() => !Coordinator.Presence!.Current.IsAway);
+        Run(EncounterSession.FloorWait + 10);
+        Assert.True(IsMorningWelcome(Assert.Single(Welcomes).Session.Text));
     }
 
     [Fact]
@@ -482,6 +590,8 @@ public sealed class PresenceTests : IDisposable
         IMonotonicClock IPlatform.Clock => Clock;
         public FakeIdleTime Idle { get; } = new();
         IIdleTime IPlatform.IdleTime => Idle;
+        public bool Locked { get; set; }
+        bool IPlatform.SessionLocked => Locked;
         public ISingleInstance SingleInstance => throw new NotSupportedException();
         public IReadOnlyList<string> PreferredUiLanguages() => [];
         public string DescribeGraphics() => "";
@@ -504,7 +614,7 @@ public sealed class PresenceTests : IDisposable
 
     private sealed class MovablePointer : IPointer
     {
-        public PixelPoint Position { get; set; } = new(-10_000, -10_000);
+        public PixelPoint? Position { get; set; } = new PixelPoint(-10_000, -10_000);
         public bool AnyButtonDown { get; set; }
     }
 

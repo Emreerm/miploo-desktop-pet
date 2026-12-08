@@ -18,6 +18,12 @@ internal static unsafe partial class NativeMethods
 
     /// <summary>WS_BORDER | WS_DLGFRAME: a title bar.</summary>
     public const long WS_CAPTION = 0x00C0_0000;
+    public const long WS_POPUP = 0x8000_0000;
+    public const long WS_MAXIMIZE = 0x0100_0000;
+    public const long WS_THICKFRAME = 0x0004_0000;
+
+    /// <summary>Enough to read another process's image name, even an elevated one's.</summary>
+    public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
     public const long WS_EX_TOPMOST = 0x0000_0008;
     public const long WS_EX_TRANSPARENT = 0x0000_0020;
@@ -38,6 +44,11 @@ internal static unsafe partial class NativeMethods
     public static readonly nint HWND_TOPMOST = -1;
 
     public const uint LWA_ALPHA = 0x2;
+
+    /// <summary>The least right that lets <see cref="GetUserObjectInformationW"/> read the input desktop's name.</summary>
+    public const uint DESKTOP_READOBJECTS = 0x0001;
+    public const int UOI_NAME = 2;
+    public const int ERROR_ACCESS_DENIED = 5;
 
     public const int VK_LBUTTON = 0x01;
     public const int VK_RBUTTON = 0x02;
@@ -232,4 +243,26 @@ internal static unsafe partial class NativeMethods
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
         }
     }
+
+    [LibraryImport(User32, SetLastError = true)]
+    public static partial nint OpenInputDesktop(uint dwFlags, [MarshalAs(UnmanagedType.Bool)] bool fInherit, uint dwDesiredAccess);
+
+    [LibraryImport(User32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetUserObjectInformationW(nint hObj, int nIndex, void* pvInfo, uint nLength, out uint lpnLengthNeeded);
+
+    [LibraryImport(User32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CloseDesktop(nint hDesktop);
+
+    [LibraryImport(Kernel32, SetLastError = true)]
+    public static partial nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [LibraryImport(Kernel32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CloseHandle(nint hObject);
+
+    [LibraryImport(Kernel32, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool QueryFullProcessImageNameW(nint hProcess, uint dwFlags, char* lpExeName, ref uint lpdwSize);
 }

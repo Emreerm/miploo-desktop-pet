@@ -119,6 +119,9 @@ public sealed class PetCoordinator
     private bool _started;
     private bool _stopped;
     private readonly Visibility _visibility;
+    /// <summary>The newest primary screen seen while the pets were hidden; applied when they show (p3-6 review I5).
+    /// </summary>
+    private ScreenSpace? _hiddenSpace;
     /// <summary>Monotonic seconds the pets spent hidden by earlier covers.</summary>
     private double _pausedFor;
     /// <summary>When the cover in progress began (monotonic seconds); null while shown.</summary>
@@ -181,7 +184,8 @@ public sealed class PetCoordinator
             _presence = PresenceMonitor.Make(presence.Demo, platform.IdleTime, presence.WallClock, platform.Clock.Seconds,
                 () => platform.Clock.Seconds,
                 error => _errors.Report($"presence|{error.GetType().Name}|{error.Message}",
-                    FormattableString.Invariant($"presence: a source failed ({error.GetType().Name}: {error.Message}); the sample changes nothing")));
+                    FormattableString.Invariant($"presence: a source failed ({error.GetType().Name}: {error.Message}); the sample changes nothing")),
+                () => platform.SessionLocked);
         }
     }
 
@@ -300,6 +304,8 @@ public sealed class PetCoordinator
         _pending = pets;
         _space = _screens.Primary;
         LogSpace();
+        // p3-6 review M1: covered at start, the pets start hidden instead of flashing up for a tick.
+        SampleVisibility(_platform.Clock.Seconds, force: true);
         StartPending();
     }
 
@@ -454,15 +460,15 @@ public sealed class PetCoordinator
 
     /// <summary>Samples <see cref="Visibility"/> (at most once a second) and hides or shows the pets on a change.
     /// Never throws.</summary>
-    private void SampleVisibility(double now)
+    private void SampleVisibility(double now, bool force = false)
     {
-        if (_visibility.Sample(now) is not { } change)
+        if (_visibility.Sample(now, force) is not { } change)
         {
             return;
         }
         if (change.IsHidden)
         {
-            HidePets(now, change.Reason);
+            HidePets(now, change.Reason, change.Detail);
         }
         else
         {
@@ -473,10 +479,12 @@ public sealed class PetCoordinator
     /// <summary>Out of the way: pet time stops; a held pet is released as a lost release would; every window hides;
     /// every line ends (the speech's own hidden-pet rule: the pet is no longer shown) and frees the floor. The greeting
     /// in progress ends in this tick's encounter step, which sees no pet shown.</summary>
-    private void HidePets(double now, FullScreenCover reason)
+    private void HidePets(double now, FullScreenCover reason, string? detail)
     {
         _coveredSince = now;
-        Write($"full screen: pets hidden ({reason.LogName()}); paused where they are");
+        // p3-6 review I4: the snapshot that decided, so a wrong hide can be diagnosed from the log (no window title).
+        var why = detail is null ? reason.LogName() : $"{reason.LogName()}: {detail}";
+        Write($"full screen: pets hidden ({why}); paused where they are");
         var petNow = PetNow(now);
         foreach (var entry in _entries.ToArray())
         {
@@ -504,6 +512,12 @@ public sealed class PetCoordinator
         _pausedFor += hidden;
         _coveredSince = null;
         Write($"full screen: pets shown again after {hidden:0.0} s (nothing covers the primary monitor)");
+        // p3-6 review I5: a screen that changed while hidden is applied now, once (usually the mode is back by now).
+        if (_hiddenSpace is { } newest)
+        {
+            _hiddenSpace = null;
+            ApplySpace(newest);
+        }
         foreach (var entry in _entries.ToArray())
         {
             try
@@ -569,11 +583,12 @@ public sealed class PetCoordinator
         {
             return null;
         }
-        if (_space is not { } space)
+        // Windows: an unknown pointer (the secure desktop) cannot decide; the first in library order, as on a tie.
+        if (_space is not { } space || _platform.Pointer.Position is not { } position)
         {
             return candidates[0].Id;
         }
-        var pointer = space.CursorPoint(_platform.Pointer.Position);
+        var pointer = space.CursorPoint(position);
         return Nearest(candidates.Select(entry => (entry.Id, entry.Controller.Window.Frame)).ToArray(), pointer);
     }
 
@@ -792,6 +807,20 @@ public sealed class PetCoordinator
             // No usable screen for now (for example while displays reconfigure): keep the last layout.
             return;
         }
+        if (_space is not null && _visibility.IsHidden)
+        {
+            // p3-6 review I5: a display-mode change during an exclusive full-screen game must not re-lay out the
+            // hidden pets; the newest space is applied when they show, if it differs from the one in use.
+            _hiddenSpace = space;
+            return;
+        }
+        ApplySpace(space);
+    }
+
+    /// <summary>Lays every pet out in <paramref name="space"/> unless it is the one in use (the existing
+    /// <see cref="PetController.SetSpace"/> rule), then starts the pets that waited for a screen.</summary>
+    private void ApplySpace(ScreenSpace space)
+    {
         if (_space is { } previous && previous.WorkArea == space.WorkArea && previous.Scale.Equals(space.Scale))
         {
             return;

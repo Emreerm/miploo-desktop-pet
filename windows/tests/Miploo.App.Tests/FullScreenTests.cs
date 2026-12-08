@@ -494,13 +494,14 @@ public sealed class FullScreenTests : IDisposable
         _platform.Idle.Seconds = 1000;
         TickUntil(() => Coordinator.Presence!.Current.IsAway);
         TickUntil(FloorIsFree, limit: SpeechSession.MaximumLife + 1);
-        // Someone holds the floor, so the welcome waits 1.5 s; the cover comes before that, within a second.
+        // Someone holds the floor, so the welcome waits 1.5 s; the cover (a shell state, which hides at its first
+        // sample) comes before that, within a second.
         Assert.True(Coordinator.Floor.Arbiter.Claim("someone", Now, Now + 100));
         _platform.Idle.Seconds = 0;
         TickUntil(() => !Coordinator.Presence!.Current.IsAway);
         Coordinator.Floor.Arbiter.Release("someone");
         Assert.True(Coordinator.Floor.Arbiter.Claim("someone", Now, Now + 1.5));
-        Cover();
+        Cover(FullScreenCover.NotificationState);
         Run(30);
         Assert.DoesNotContain(_said, line => line.Session.Event == SpeechEvent.WelcomedBack);
 
@@ -525,6 +526,128 @@ public sealed class FullScreenTests : IDisposable
         Run(3);
         Assert.False(Coordinator.PetsHidden);
         Assert.All(_windows.Created, window => Assert.True(window.Visible));
+    }
+
+    /// <summary>Task 6 must #4: after a cover longer than the longest ambient wait, no pet says more than one line in
+    /// 15 s and no two bubbles show at once (pet time stood still, so no timer ran out in the meantime).</summary>
+    [Fact]
+    public void AfterALongCoverNoPetSaysMoreThanOneLineAndNoBubblesOverlap()
+    {
+        Start(3, sleeps: false);
+        Run(20);
+        Cover();
+        Run(SpeechRules.AmbientRange.Upper + 60);
+        var before = _said.Count;
+        Uncover();
+
+        for (var tick = 0; tick < 15 * 30; tick++)
+        {
+            Tick();
+            Assert.True(Coordinator.Speeches.Count(speech => speech.Session is not null) <= 1, "Two bubbles at once.");
+        }
+        Assert.All(_said.Skip(before).GroupBy(line => line.Pet), lines => Assert.Single(lines));
+    }
+
+    // p3-6 review fix round 1
+
+    /// <summary>I3(b): Alt-Tab through full-monitor windows (a new foreground window every sample) never hides the
+    /// pets; the same window twice does.</summary>
+    [Fact]
+    public void ForegroundCoversOfChangingWindowsDoNotHideThePets()
+    {
+        Start(2);
+        Run(2);
+        Watch.Value = FullScreenCover.ForegroundCoversMonitor;
+        for (var read = 0; read < 8; read++)
+        {
+            Watch.Window = read % 3;
+            TickUntilRead();
+            Assert.False(Coordinator.PetsHidden);
+        }
+        Assert.All(_windows.Created, window => Assert.Equal(0, window.Hides));
+
+        TickUntilRead();
+        Assert.True(Coordinator.PetsHidden);
+    }
+
+    /// <summary>I4: a hide logs the snapshot that decided it, once per change.</summary>
+    [Fact]
+    public void AHideLogsTheDecidingSnapshotOnce()
+    {
+        Start(1);
+        Watch.Detail = "class=Chrome_WidgetWin_1 exe=chrome.exe style=popup quns=busy";
+        Cover(FullScreenCover.NotificationState);
+        Run(5);
+        Assert.Equal(1, LogCount(
+            "full screen: pets hidden (notification-state: class=Chrome_WidgetWin_1 exe=chrome.exe style=popup quns=busy); paused where they are"));
+        Uncover();
+        Watch.Detail = null;
+        Cover(FullScreenCover.NotificationState);
+        Assert.Equal(1, LogCount("full screen: pets hidden (notification-state); paused where they are"));
+    }
+
+    /// <summary>I5: a display-mode change while covered (an exclusive full-screen game at another resolution) does not
+    /// move the hidden pets; when the mode is back by the uncover they show exactly where they were.</summary>
+    [Fact]
+    public void AModeChangeWhileCoveredDoesNotMoveThePets()
+    {
+        Start(3);
+        Run(3);
+        var usual = _screens.Primary!;
+        Cover(FullScreenCover.NotificationState);
+        var frames = Coordinator.Controllers.Select(controller => controller.Frame).ToArray();
+        var applies = _windows.Created.Select(window => window.Applies).ToArray();
+
+        _screens.Change(new ScreenSpace(new PixelRect(0, 0, 1280, 680), 1));
+        Run(2);
+        _screens.Change(usual);
+        Run(2);
+        Assert.Equal(applies, _windows.Created.Select(window => window.Applies).ToArray());
+        Assert.Equal(frames, Coordinator.Controllers.Select(controller => controller.Frame).ToArray());
+
+        Uncover();
+        Assert.Equal(frames, _windows.Created.Select(window => window.ShownFrame!.Value).ToArray());
+    }
+
+    /// <summary>I5: a screen that changed for good while covered is applied once, when the pets show.</summary>
+    [Fact]
+    public void AScreenThatChangedWhileCoveredIsAppliedWhenThePetsShow()
+    {
+        Start(2);
+        Run(3);
+        Cover(FullScreenCover.NotificationState);
+        var applies = _windows.Created.Select(window => window.Applies).ToArray();
+        var small = new ScreenSpace(new PixelRect(0, 0, 1280, 680), 1);
+        _screens.Change(small);
+        Run(2);
+        Assert.Equal(applies, _windows.Created.Select(window => window.Applies).ToArray());
+        Assert.All(Coordinator.Controllers, controller => Assert.NotSame(small, controller.Space));
+
+        Uncover();
+        Assert.All(Coordinator.Controllers, controller => Assert.Same(small, controller.Space));
+        Assert.All(_windows.Created, window =>
+        {
+            var shown = window.ShownFrame!.Value;
+            Assert.InRange(shown.WindowPosition.X, 0, 1280 - shown.WindowPixelSize.Width);
+            Assert.Equal(window.Controller.Frame, shown);
+            // The window's top is inside the small area (its transparent bottom margin may reach below the floor).
+            Assert.InRange(shown.WindowPosition.Y, 0, 679);
+        });
+    }
+
+    /// <summary>Minor M1: started while covered, the pets do not flash up before the first tick hides them.</summary>
+    [Fact]
+    public void StartedWhileCoveredThePetsNeverShowUntilUncovered()
+    {
+        Watch.Value = FullScreenCover.NotificationState;
+        Start(2);
+        Assert.True(Coordinator.PetsHidden);
+        Run(3);
+        Assert.All(_windows.Created, window => Assert.Equal(0, window.Shows));
+        Assert.Equal(1, LogCount("full screen: pets hidden (notification-state)"));
+
+        Uncover();
+        Assert.All(_windows.Created, window => Assert.Equal(1, window.Shows));
     }
 
     private sealed class FakePlatform : IPlatform
@@ -560,7 +683,7 @@ public sealed class FullScreenTests : IDisposable
 
     private sealed class MovablePointer : IPointer
     {
-        public ScreenPixelPoint Position { get; set; } = new(-10_000, -10_000);
+        public ScreenPixelPoint? Position { get; set; } = new ScreenPixelPoint(-10_000, -10_000);
         public bool AnyButtonDown { get; set; }
     }
 
@@ -568,10 +691,13 @@ public sealed class FullScreenTests : IDisposable
     {
         public ScreenSpace? Primary { get; set; }
 
-        public event EventHandler? Changed
+        public event EventHandler? Changed;
+
+        /// <summary>Sets the primary screen and raises <see cref="Changed"/>.</summary>
+        public void Change(ScreenSpace? primary)
         {
-            add { }
-            remove { }
+            Primary = primary;
+            Changed?.Invoke(this, EventArgs.Empty);
         }
     }
 

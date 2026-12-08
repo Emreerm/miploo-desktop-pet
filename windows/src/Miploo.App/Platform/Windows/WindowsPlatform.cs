@@ -18,6 +18,8 @@ public sealed class WindowsPlatform : IPlatform
     public IMonotonicClock Clock { get; } = new StopwatchClock();
     public IIdleTime IdleTime { get; } = new WindowsIdleTime();
 
+    public bool SessionLocked => WindowsSessionLock.IsLocked;
+
     public IFullScreenWatch FullScreen { get; } = new WindowsFullScreenWatch();
 
     /// <summary>Named mutex first, exclusive lock file second; both are held until disposed.</summary>
@@ -69,8 +71,10 @@ public sealed class WindowsPlatform : IPlatform
 internal sealed class WindowsPointer : IPointer
 {
     /// <summary>Physical pixels: the app is per-monitor-v2 DPI aware (app.manifest).</summary>
-    public PixelPoint Position =>
-        NativeMethods.GetCursorPos(out var point) ? new PixelPoint(point.X, point.Y) : default;
+    /// <remarks><c>GetCursorPos</c> fails while the secure desktop (lock screen, UAC prompt) has the input: unknown,
+    /// not (0,0).</remarks>
+    public PixelPoint? Position =>
+        NativeMethods.GetCursorPos(out var point) ? new PixelPoint(point.X, point.Y) : null;
 
     /// <summary>The high bit of <c>GetAsyncKeyState</c> is the button's current state. Physical buttons, so a
     /// swapped-button setting does not matter for "any".</summary>

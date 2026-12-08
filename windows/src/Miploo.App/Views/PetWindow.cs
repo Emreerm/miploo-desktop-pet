@@ -174,7 +174,7 @@ public sealed class PetWindow : OverlayWindow, IPetWindow
             {
                 return;
             }
-            var cursor = Platform.Pointer.Position;
+            var cursor = ScreenCursor(e);
             // Only presses on the pet's opaque pixels count (on the Mac the window ignores the others); a region-shaped
             // window can receive presses on transparent pixels near the pet.
             if (!PetMetrics.Contains(_controller.HitRect, _controller.Space.CursorPoint(cursor)))
@@ -189,6 +189,10 @@ public sealed class PetWindow : OverlayWindow, IPetWindow
         });
     }
 
+    /// <summary>The cursor in physical screen pixels: the platform's reading, or this event's own position on the
+    /// screen when the platform cannot tell (never a made-up point).</summary>
+    private PixelPoint ScreenCursor(PointerEventArgs e) => Platform.Pointer.Position ?? this.PointToScreen(e.GetPosition(this));
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -200,7 +204,7 @@ public sealed class PetWindow : OverlayWindow, IPetWindow
                 return;
             }
             e.Handled = true;
-            Apply(_controller.PointerMoved(Platform.Pointer.Position));
+            Apply(_controller.PointerMoved(ScreenCursor(e)));
         });
     }
 
@@ -217,7 +221,7 @@ public sealed class PetWindow : OverlayWindow, IPetWindow
             _held = null;
             _captured = null;
             e.Handled = true;
-            Apply(_controller.PointerReleased(Platform.Pointer.Position));
+            Apply(_controller.PointerReleased(ScreenCursor(e)));
             e.Pointer.Capture(null);
         });
     }

@@ -429,7 +429,7 @@ public sealed class PetCoordinatorTests : IDisposable
 
     private sealed class FakePointer : IPointer
     {
-        public PixelPoint Position { get; set; }
+        public PixelPoint? Position { get; set; } = new PixelPoint(0, 0);
         public bool AnyButtonDown { get; set; }
     }
 

@@ -9,13 +9,77 @@ namespace Miploo.App.Tests;
 public sealed class VisibilityTests
 {
     private FullScreenCover _cover;
+    private long? _window = 1;
     private int _reads;
 
     private Visibility Make(List<Exception>? errors = null) => new(() =>
     {
         _reads++;
-        return _cover;
+        return new FullScreenReading(_cover, _cover == FullScreenCover.ForegroundCoversMonitor ? _window : null,
+            _cover == FullScreenCover.None ? null : $"detail {_reads}");
     }, errors is null ? null : errors.Add);
+
+    // p3-6 review I3(b): the foreground reason hides after two samples of the same window.
+
+    [Fact]
+    public void AForegroundCoverHidesAtTheSecondSampleOfTheSameWindow()
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        _window = 42;
+        Assert.Null(visibility.Sample(0));
+        Assert.False(visibility.IsHidden);
+        Assert.Equal(new VisibilityChange(true, FullScreenCover.ForegroundCoversMonitor, "detail 2"), visibility.Sample(1));
+        Assert.Equal(2, Visibility.HideAfterSameWindow);
+    }
+
+    /// <summary>Alt-Tab through full-monitor windows: never two samples of the same one, so the pets never hide.
+    /// </summary>
+    [Fact]
+    public void ForegroundCoversOfChangingWindowsNeverHide()
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        long?[] windows = [1, 2, 1, 2, 3, null, 3 + 1];
+        for (var second = 0; second < windows.Length; second++)
+        {
+            _window = windows[second];
+            Assert.Null(visibility.Sample(second));
+        }
+        // A gap resets the count.
+        _window = 9;
+        visibility.Sample(20);
+        _cover = FullScreenCover.None;
+        visibility.Sample(21);
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        Assert.Null(visibility.Sample(22));
+        Assert.False(visibility.IsHidden);
+        Assert.NotNull(visibility.Sample(23));
+    }
+
+    /// <summary>The shell's states (exclusive full screen, presentation, busy as a fallback) and the demo still hide
+    /// at the first sample.</summary>
+    [Theory]
+    [InlineData(FullScreenCover.NotificationState)]
+    [InlineData(FullScreenCover.Demo)]
+    public void OtherReasonsHideAtTheFirstSample(FullScreenCover cover)
+    {
+        var visibility = Make();
+        _cover = cover;
+        Assert.NotNull(visibility.Sample(0));
+        Assert.True(visibility.IsHidden);
+    }
+
+    /// <summary>One window's first sample then a shell state: the shell state hides at once.</summary>
+    [Fact]
+    public void AShellStateAfterAWindowsFirstSampleHidesAtOnce()
+    {
+        var visibility = Make();
+        _cover = FullScreenCover.ForegroundCoversMonitor;
+        Assert.Null(visibility.Sample(0));
+        _cover = FullScreenCover.NotificationState;
+        Assert.Equal(FullScreenCover.NotificationState, visibility.Sample(1)?.Reason);
+    }
 
     [Fact]
     public void StartsShown()
@@ -50,7 +114,7 @@ public sealed class VisibilityTests
         Assert.Null(visibility.Sample(0));
         _cover = FullScreenCover.NotificationState;
 
-        Assert.Equal(new VisibilityChange(true, FullScreenCover.NotificationState), visibility.Sample(1));
+        Assert.Equal(new VisibilityChange(true, FullScreenCover.NotificationState, "detail 2"), visibility.Sample(1));
         Assert.True(visibility.IsHidden);
         Assert.Equal(FullScreenCover.NotificationState, visibility.Reason);
         Assert.Null(visibility.Sample(2));
@@ -60,7 +124,7 @@ public sealed class VisibilityTests
     public void ShowsAfterTwoUncoveredSamplesInARow()
     {
         var visibility = Make();
-        _cover = FullScreenCover.ForegroundCoversMonitor;
+        _cover = FullScreenCover.NotificationState;
         visibility.Sample(0);
         _cover = FullScreenCover.None;
 
@@ -80,7 +144,7 @@ public sealed class VisibilityTests
         var changes = new List<VisibilityChange>();
         var script = new[]
         {
-            FullScreenCover.ForegroundCoversMonitor, FullScreenCover.None, FullScreenCover.ForegroundCoversMonitor,
+            FullScreenCover.NotificationState, FullScreenCover.None, FullScreenCover.ForegroundCoversMonitor,
             FullScreenCover.None, FullScreenCover.NotificationState, FullScreenCover.None, FullScreenCover.None,
         };
         for (var second = 0; second < script.Length; second++)
@@ -92,7 +156,7 @@ public sealed class VisibilityTests
             }
         }
         Assert.Equal(
-            [new VisibilityChange(true, FullScreenCover.ForegroundCoversMonitor), new VisibilityChange(false, FullScreenCover.None)],
+            [new VisibilityChange(true, FullScreenCover.NotificationState, "detail 1"), new VisibilityChange(false, FullScreenCover.None)],
             changes);
     }
 
@@ -102,11 +166,12 @@ public sealed class VisibilityTests
     public void ACoverWithAnotherReasonChangesNothing()
     {
         var visibility = Make();
-        _cover = FullScreenCover.ForegroundCoversMonitor;
-        visibility.Sample(0);
         _cover = FullScreenCover.NotificationState;
+        visibility.Sample(0);
+        _cover = FullScreenCover.ForegroundCoversMonitor;
         Assert.Null(visibility.Sample(1));
-        Assert.Equal(FullScreenCover.ForegroundCoversMonitor, visibility.Reason);
+        Assert.Null(visibility.Sample(2));
+        Assert.Equal(FullScreenCover.NotificationState, visibility.Reason);
     }
 
     [Fact]
@@ -115,7 +180,7 @@ public sealed class VisibilityTests
         var errors = new List<Exception>();
         var throws = false;
         var visibility = new Visibility(
-            () => throws ? throw new InvalidOperationException("watch broke") : FullScreenCover.ForegroundCoversMonitor,
+            () => throws ? throw new InvalidOperationException("watch broke") : new FullScreenReading(FullScreenCover.NotificationState),
             errors.Add);
         Assert.NotNull(visibility.Sample(0));
         Assert.True(visibility.IsHidden);
@@ -144,20 +209,20 @@ public sealed class VisibilityTests
         var real = new FakeFullScreenWatch();
         var watch = FullScreenDemo.Watch(real, at: 3, launchTime: clock, clock: () => clock);
 
-        Assert.Equal(FullScreenCover.None, watch());
+        Assert.Equal(FullScreenCover.None, watch().Cover);
         clock = 1002.99;
-        Assert.Equal(FullScreenCover.None, watch());
+        Assert.Equal(FullScreenCover.None, watch().Cover);
         clock = 1003;
-        Assert.Equal(FullScreenCover.Demo, watch());
+        Assert.Equal(FullScreenCover.Demo, watch().Cover);
         clock = 1007.99;
-        Assert.Equal(FullScreenCover.Demo, watch());
+        Assert.Equal(FullScreenCover.Demo, watch().Cover);
         clock = 1008;
-        Assert.Equal(FullScreenCover.None, watch());
+        Assert.Equal(FullScreenCover.None, watch().Cover);
         Assert.Equal(5, FullScreenDemo.Duration);
 
         // Outside the demo the real watch decides.
         real.Cover = FullScreenCover.NotificationState;
-        Assert.Equal(FullScreenCover.NotificationState, watch());
+        Assert.Equal(FullScreenCover.NotificationState, watch().Cover);
     }
 
     [Fact]
@@ -165,8 +230,8 @@ public sealed class VisibilityTests
     {
         var real = new FakeFullScreenWatch { Cover = FullScreenCover.ForegroundCoversMonitor };
         var watch = FullScreenDemo.Watch(real, at: null, launchTime: 0, clock: () => 10);
-        Assert.Equal(FullScreenCover.ForegroundCoversMonitor, watch());
+        Assert.Equal(FullScreenCover.ForegroundCoversMonitor, watch().Cover);
         real.Throws = true;
-        Assert.Throws<InvalidOperationException>(() => watch());
+        Assert.Throws<InvalidOperationException>(() => watch().Cover);
     }
 }
