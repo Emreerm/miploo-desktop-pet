@@ -834,6 +834,79 @@ public sealed class LiveLibraryTests : IDisposable
         Assert.Single(_windows.Created);
     }
 
+    // LibraryChanged: the tray's one signal (one watcher for the pets and the menu)
+
+    [Fact]
+    public void LibraryChangedIsRaisedOnTheUiThreadAfterTheReloadIsApplied()
+    {
+        Start(1);
+        Run(1);
+        var added = AddPet("Cem");
+        var seen = new List<(int Thread, bool HasAdded)>();
+        Coordinator.LibraryChanged += () =>
+            seen.Add((Environment.CurrentManagedThreadId, Coordinator.Controllers.Any(c => c.Pet.Id == added)));
+
+        Coordinator.RequestReload();
+        _ui.RunPending();
+        _background.RunPendingOnAnotherThread();
+        Assert.Empty(seen);
+        _ui.RunPending();
+
+        Assert.Equal([(Environment.CurrentManagedThreadId, true)], seen);
+    }
+
+    [Fact]
+    public void LibraryChangedIsRaisedOncePerReadAlsoWhenNothingChangedOrTheIndexIsUnreadable()
+    {
+        Start(1);
+        Run(1);
+        var count = 0;
+        Coordinator.LibraryChanged += () => count++;
+
+        for (var index = 0; index < 10; index++)
+        {
+            Coordinator.RequestReload();
+        }
+        Settle();
+        Assert.Equal(1, count);
+
+        EditIndex(index => index["version"] = 99);
+        Changed();
+        Assert.Equal(2, count);
+        Assert.True(Coordinator.LibraryUnreadable);
+    }
+
+    [Fact]
+    public void AListenerThatThrowsIsLoggedAndTheOthersStillHearIt()
+    {
+        Start(1);
+        Run(1);
+        var heard = 0;
+        Coordinator.LibraryChanged += () => throw new InvalidOperationException("menu broke");
+        Coordinator.LibraryChanged += () => heard++;
+
+        Changed();
+
+        Assert.Equal(1, heard);
+        Assert.Equal(1, LogCount("library: a listener failed (InvalidOperationException: menu broke)"));
+    }
+
+    [Fact]
+    public void LibraryChangedIsNotRaisedAfterStop()
+    {
+        Start(1);
+        Run(1);
+        var count = 0;
+        Coordinator.LibraryChanged += () => count++;
+        Coordinator.RequestReload();
+        _ui.RunPending();
+
+        Coordinator.Stop();
+        Settle();
+
+        Assert.Equal(0, count);
+    }
+
     /// <summary>The background queue the coordinator reads the library with; the test runs it.</summary>
     private sealed class FakeBackground
     {

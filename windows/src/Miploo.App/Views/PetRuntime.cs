@@ -189,6 +189,11 @@ internal sealed class PetRuntime
             _coordinator.FollowLibrary(new DispatcherUiThread(), work => Task.Run(work));
             _libraryWatcher = new LibraryWatcher(_context.DataRoot, LibraryWatcher.DefaultSettle,
                 _coordinator.RequestReload, line => Write($"{line}"));
+            // The tray menu rebuilds after each applied reload (one watcher for the pets and the menu).
+            if (_trayWiring is { } tray)
+            {
+                _coordinator.LibraryChanged += tray.Refresh;
+            }
             // A change made while the pets loaded, before the watch began (only fingerprints are read for it).
             _coordinator.RequestReload();
         }

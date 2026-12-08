@@ -27,6 +27,11 @@ public sealed partial class PetCoordinator
     /// stops every pet then, PetCoordinator.swift:100-104, but says so in its menu).</summary>
     public bool LibraryUnreadable => _libraryUnreadable;
 
+    /// <summary>Raised on the UI thread after every reload has been applied, including one that found the index
+    /// unreadable (<see cref="LibraryUnreadable"/>), so the tray menu can rebuild from the same reads the pets follow
+    /// (one watcher for both). A handler that throws is logged; the others still run.</summary>
+    public event Action? LibraryChanged;
+
     /// <summary>Every pet's name by id, as last read.</summary>
     internal IReadOnlyDictionary<string, string> Names => Volatile.Read(ref _names);
 
@@ -112,10 +117,27 @@ public sealed partial class PetCoordinator
             _errors.Report($"library|{error.GetType().Name}",
                 FormattableString.Invariant($"library: reload failed ({error.GetType().Name}: {error.Message})"));
         }
+        RaiseLibraryChanged();
         if (_reloadAgain)
         {
             _reloadAgain = false;
             Reload();
+        }
+    }
+
+    private void RaiseLibraryChanged()
+    {
+        foreach (var handler in LibraryChanged?.GetInvocationList() ?? [])
+        {
+            try
+            {
+                ((Action)handler)();
+            }
+            catch (Exception error)
+            {
+                _errors.Report($"library-changed|{error.GetType().Name}", FormattableString.Invariant(
+                    $"library: a listener failed ({error.GetType().Name}: {error.Message})"));
+            }
         }
     }
 
