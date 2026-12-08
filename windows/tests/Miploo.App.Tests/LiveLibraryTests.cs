@@ -721,7 +721,6 @@ public sealed class LiveLibraryTests : IDisposable
         Changed();
         Changed();
 
-        Assert.True(Coordinator.LibraryUnreadable);
         Assert.Equal(controllers, Coordinator.Controllers);
         Assert.All(_windows.Created, window => Assert.True(window.Visible));
         Assert.Equal(1, LogCount("library: could not be read"));
@@ -729,7 +728,6 @@ public sealed class LiveLibraryTests : IDisposable
         File.WriteAllText(IndexPath, text);
         Changed();
 
-        Assert.False(Coordinator.LibraryUnreadable);
         Assert.Equal(controllers, Coordinator.Controllers);
         Assert.Equal(1, LogCount("library: readable again"));
     }
@@ -873,7 +871,6 @@ public sealed class LiveLibraryTests : IDisposable
         EditIndex(index => index["version"] = 99);
         Changed();
         Assert.Equal(2, count);
-        Assert.True(Coordinator.LibraryUnreadable);
     }
 
     [Fact]

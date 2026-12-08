@@ -21,15 +21,14 @@ public sealed partial class PetCoordinator
     private bool _reloading;
     /// <summary>A reload was asked for during the read in progress: one more runs after it.</summary>
     private bool _reloadAgain;
+    /// <summary>The last read of the library index failed; the pets shown stay as they were (Windows rule: the Mac
+    /// stops every pet then, PetCoordinator.swift:100-104). Only decides when "could not be read" and "readable again"
+    /// are logged.</summary>
     private bool _libraryUnreadable;
 
-    /// <summary>The last read of the library index failed; the pets shown stay as they were (Windows rule: the Mac
-    /// stops every pet then, PetCoordinator.swift:100-104, but says so in its menu).</summary>
-    public bool LibraryUnreadable => _libraryUnreadable;
-
-    /// <summary>Raised on the UI thread after every reload has been applied, including one that found the index
-    /// unreadable (<see cref="LibraryUnreadable"/>), so the tray menu can rebuild from the same reads the pets follow
-    /// (one watcher for both). A handler that throws is logged; the others still run.</summary>
+    /// <summary>Raised on the UI thread after each applied reload, including one that found the index unreadable;
+    /// listeners read the library themselves (the tray menu does its own read), so one watcher serves the pets and
+    /// the menu. A handler that throws is logged; the others still run.</summary>
     public event Action? LibraryChanged;
 
     /// <summary>Every pet's name by id, as last read.</summary>
