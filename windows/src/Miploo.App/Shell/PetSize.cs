@@ -28,6 +28,13 @@ public static class PetSizeExtensions
 
     extension(PetSize size)
     {
+        /// <summary>Swift <c>walkHeightPoints</c>: the walk content height on screen, in points (DIPs).</summary>
+        public double WalkHeightPoints => size switch
+        {
+            PetSize.Small or PetSize.Medium or PetSize.Large => (int)size,
+            _ => throw new ArgumentOutOfRangeException(nameof(size), size, "Unknown pet size."),
+        };
+
         public string RawValue => size switch
         {
             PetSize.Small => "small",
