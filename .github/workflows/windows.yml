@@ -7,14 +7,14 @@ on:
       - ".github/workflows/windows.yml"
       - "Tests/ScreenPetCoreTests/Fixtures/**"
       - "Sources/ScreenPet/Resources/**"
-      - "Sources/ScreenPetCore/Prompts.swift"
+      - "Sources/ScreenPetCore/**"
   pull_request:
     paths:
       - "windows/**"
       - ".github/workflows/windows.yml"
       - "Tests/ScreenPetCoreTests/Fixtures/**"
       - "Sources/ScreenPet/Resources/**"
-      - "Sources/ScreenPetCore/Prompts.swift"
+      - "Sources/ScreenPetCore/**"
 
 permissions:
   contents: read

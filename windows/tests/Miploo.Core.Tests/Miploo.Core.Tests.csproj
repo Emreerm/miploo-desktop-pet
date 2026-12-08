@@ -37,6 +37,10 @@
     <Content Include="../../../Sources/ScreenPetCore/Prompts.swift"
              Link="Swift/Prompts.swift"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The speech line pools and greeting exchange tables, compared with the C# data by SpeechPoolsParityTests. -->
+    <Content Include="../../../Sources/ScreenPetCore/SpeechLines.swift;../../../Sources/ScreenPetCore/SpeechLines+DayPart.swift;../../../Sources/ScreenPetCore/GreetingExchanges+English.swift;../../../Sources/ScreenPetCore/GreetingExchanges+Turkish.swift"
+             Link="Swift/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../docs/prototype/prompt-grid-v2.txt"
              Link="Prototype/prompt-grid-v2.txt"
              CopyToOutputDirectory="PreserveNewest" />

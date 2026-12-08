@@ -1,5 +1,4 @@
 using static Miploo.Core.Tests.BehaviorTestSupport;
-using Probe = Miploo.Core.Tests.SpeechTriggerProbe;
 
 namespace Miploo.Core.Tests;
 
@@ -61,8 +60,10 @@ public class BehaviorPresenceTests
         return actions;
     }
 
-    private static List<Probe.Event> Events(BehaviorSnapshot before, BehaviorSnapshot after) =>
-        Probe.Events(Probe.Observation.Of(before), Probe.Observation.Of(after));
+    private static SpeechObservation Observation(BehaviorSnapshot s) => new(s.Mode, s.Action, IsDragging: false);
+
+    private static IReadOnlyList<SpeechEvent> Events(BehaviorSnapshot before, BehaviorSnapshot after) =>
+        SpeechTriggers.Events(Observation(before), Observation(after));
 
     // MARK: - Night
 
@@ -230,7 +231,7 @@ public class BehaviorPresenceTests
         var fellAsleep = 0;
         var seen = Run(e, 30, until: p => p.Snapshot.IsAwaySleeping, check: (before, after) =>
         {
-            if (Events(before, after).Contains(Probe.Event.FellAsleep))
+            if (Events(before, after).Contains(SpeechEvent.FellAsleep))
             {
                 fellAsleep++;
             }
@@ -260,13 +261,13 @@ public class BehaviorPresenceTests
         var asleep = e.Snapshot;
         e.SetUserAway(false);
         // The wake starts at once, without waiting for the end of a sleep cycle.
-        Assert.Equal([Probe.Event.Woke], Events(asleep, e.Snapshot));
+        Assert.Equal([SpeechEvent.Woke], Events(asleep, e.Snapshot));
         var woke = 0;
         var pause = 0.0;
         var x = e.Snapshot.X;
         var seen = Run(e, 10, until: engine => !engine.IsPausing, check: (before, after) =>
         {
-            if (Events(before, after).Contains(Probe.Event.Woke))
+            if (Events(before, after).Contains(SpeechEvent.Woke))
             {
                 woke++;
             }

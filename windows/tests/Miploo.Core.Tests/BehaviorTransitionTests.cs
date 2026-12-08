@@ -1,5 +1,4 @@
 using static Miploo.Core.Tests.BehaviorTestSupport;
-using Probe = Miploo.Core.Tests.SpeechTriggerProbe;
 
 namespace Miploo.Core.Tests;
 
@@ -553,13 +552,13 @@ public class BehaviorTransitionTests
         {
             var e = Placed(720);
             e.Begin(routine);
-            Probe.Observation? previous = null;
-            var events = new List<Probe.Event>();
+            SpeechObservation? previous = null;
+            var events = new List<SpeechEvent>();
             var ticks = 0;
             while (e.Snapshot.Routine == routine && ticks < 30 * 40)
             {
-                var observed = Probe.Observation.Of(e.Snapshot);
-                events.AddRange(Probe.Events(previous, observed));
+                var observed = new SpeechObservation(e.Snapshot.Mode, e.Snapshot.Action, IsDragging: false);
+                events.AddRange(SpeechTriggers.Events(previous, observed));
                 previous = observed;
                 e.Tick(Dt, 0, Wide);
                 ticks++;
