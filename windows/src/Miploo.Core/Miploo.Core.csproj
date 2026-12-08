@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Miploo.Core</RootNamespace>
+    <AssemblyName>Miploo.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Miploo.Core.Tests" />
+  </ItemGroup>
+
+</Project>

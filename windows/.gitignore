@@ -1,0 +1,17 @@
+# Build output
+bin/
+obj/
+
+# Publish output
+publish/
+PublishProfiles/
+*.pubxml.user
+artifacts/
+
+# IDE
+.vs/
+*.user
+*.suo
+
+# Test results
+TestResults/
