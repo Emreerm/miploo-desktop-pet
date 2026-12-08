@@ -105,17 +105,30 @@ public sealed class LoadedAction
     }
 }
 
-/// <summary>The whole pet as the window needs it (Swift <c>LoadedPet</c>), plus its library id.</summary>
+/// <summary>An optional action that is in <c>pet.json</c> but could not be read, so the pet is shown without it.
+/// <paramref name="Reason"/> is the storage error (<see cref="PetStoreException"/> <c>MissingFrame</c>,
+/// <see cref="ImageError"/>, <see cref="IOException"/>, ...), for the log and, later, the import window.</summary>
+public sealed record SkippedAction(PetAction Action, Exception Reason);
+
+/// <summary>The whole pet as the window needs it (Swift <c>LoadedPet</c>), plus its library id and the optional
+/// actions that were skipped because they could not be read.</summary>
 public sealed class LoadedPet
 {
-    internal LoadedPet(string id, IReadOnlyDictionary<PetAction, LoadedAction> actions, double walkContentHeight)
+    internal LoadedPet(string id, IReadOnlyDictionary<PetAction, LoadedAction> actions, double walkContentHeight,
+                       IReadOnlyList<SkippedAction>? skipped = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(actions);
         Id = id;
         Actions = new Dictionary<PetAction, LoadedAction>(actions);
         WalkContentHeight = walkContentHeight;
+        Skipped = skipped?.ToArray() ?? [];
     }
+
+    /// <summary>Optional actions listed in <c>pet.json</c> whose frames could not be read, in manifest order. The pet
+    /// behaves as if they did not exist (the engine's usual fallbacks). Empty when everything loaded. This is a
+    /// Windows improvement: the Mac app hides the whole pet when any action fails to read.</summary>
+    public IReadOnlyList<SkippedAction> Skipped { get; }
 
     /// <summary>The pet's library id (its folder name).</summary>
     public string Id { get; }

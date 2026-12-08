@@ -11,9 +11,9 @@ public static class PetLoader
     /// the pet keeps a file open.</summary>
     /// <returns>Null when the pet cannot be shown: <c>pet.json</c> is corrupt, walk was never imported, walk has
     /// no frames, a walk frame is missing or unreadable, or no walk frame has an opaque pixel.</returns>
-    /// <remarks>An optional action (anything but walk) that fails to read is skipped and the rest of the pet is
-    /// shown. This differs from the Mac app, where any unreadable frame of any action fails the whole load and
-    /// hides the pet. An action with no frames is skipped silently, as on the Mac. Only storage errors are caught
+    /// <remarks>An optional action (anything but walk) that fails to read is skipped and listed in
+    /// <see cref="LoadedPet.Skipped"/> with its error; the rest of the pet is shown. This deliberately differs from
+    /// the Mac app, where any unreadable frame of any action fails the whole load and hides the pet. An action with no frames is skipped silently, as on the Mac. Only storage errors are caught
     /// (<see cref="PetStoreException"/>, <see cref="ImageError"/>, <see cref="IOException"/>,
     /// <see cref="UnauthorizedAccessException"/>, <see cref="SecurityException"/>); anything else is a bug and
     /// propagates.</remarks>
@@ -40,6 +40,7 @@ public static class PetLoader
         }
 
         var actions = new Dictionary<PetAction, LoadedAction>();
+        var skipped = new List<SkippedAction>();
         IReadOnlyList<RgbaImage> walkImages = [];
         foreach (var (key, entry) in manifest.Actions)
         {
@@ -59,6 +60,7 @@ public static class PetLoader
                 {
                     return null;
                 }
+                skipped.Add(new SkippedAction(action, error));
                 continue;
             }
             if (images.Count == 0)
@@ -80,7 +82,7 @@ public static class PetLoader
             onError?.Invoke(PetAction.Walk, new InvalidDataException("The walk action has no visible frame."));
             return null;
         }
-        return new LoadedPet(IdOf(store), actions, heights[heights.Count / 2]);
+        return new LoadedPet(IdOf(store), actions, heights[heights.Count / 2], skipped);
     }
 
     /// <summary>Swift <c>loadAction</c>: fps and scale fall back when not finite and positive, walk's scale is

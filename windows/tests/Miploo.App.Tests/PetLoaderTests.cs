@@ -275,6 +275,28 @@ public sealed class PetLoaderTests : IDisposable
     }
 
     [Fact]
+    public void SkippedActionsAreListedWithTheirReason()
+    {
+        var id = AddSampleGridPet();
+        File.WriteAllBytes(Path.Combine(_pets.FolderOf(id), "petted", "frame-01.png"), [1, 2, 3]);
+        File.Delete(Path.Combine(_pets.FolderOf(id), "fall", "frame-00.png"));
+
+        var pet = Assert.IsType<LoadedPet>(Load(id));
+
+        var skipped = pet.Skipped.OrderBy(entry => entry.Action).ToList();
+        Assert.Equal([PetAction.Fall, PetAction.Petted], skipped.Select(entry => entry.Action));
+        var missing = Assert.IsType<PetStoreException>(skipped[0].Reason);
+        Assert.Equal(PetStoreErrorKind.MissingFrame, missing.Error.Kind);
+        Assert.Equal(ImageErrorKind.Unreadable, Assert.IsType<ImageError>(skipped[1].Reason).Kind);
+    }
+
+    [Fact]
+    public void APetThatLoadedWholeHasNothingSkipped()
+    {
+        Assert.Empty(Assert.IsType<LoadedPet>(Load(AddSampleGridPet())).Skipped);
+    }
+
+    [Fact]
     public void TheStoreIsOnlyRead()
     {
         var id = AddSampleGridPet();
