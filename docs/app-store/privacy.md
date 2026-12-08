@@ -40,7 +40,7 @@ If this policy changes, the new version is published at the same address with a 
 
 ## Contact
 
-Questions about privacy: open an issue at https://github.com/Emreerm/screen-pet-skill/issues
+Questions about privacy: open an issue at https://github.com/Emreerm/miploo-desktop-pet/issues
 
 ---
 
@@ -86,4 +86,4 @@ Bu politika değişirse yeni hali aynı adreste, yeni tarihle yayımlanır.
 
 ## İletişim
 
-Gizlilikle ilgili sorularınız için https://github.com/Emreerm/screen-pet-skill/issues adresinde bir issue açın.
+Gizlilikle ilgili sorularınız için https://github.com/Emreerm/miploo-desktop-pet/issues adresinde bir issue açın.

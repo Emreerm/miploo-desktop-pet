@@ -2,15 +2,12 @@
 
 Depo sahibinin, Miploo'yu Mac App Store'a göndermek için sırayla yapacakları. Bundle kimliği `com.emreerim.ScreenPet`, görünen ad Miploo. Sertifika, sağlama profili ya da parola depoya girmez.
 
-## Başlamadan önce: depo gizli
+## Başlamadan önce: adresler
 
-Depo bugün gizli (private). Destek adresi (issues sayfası), pazarlama adresi ve GitHub'daki gizlilik politikası depo gizliyken Apple'a ve kullanıcılara açılmaz; Apple çalışan bir destek adresi ister. 6. adımda adresleri yapıştırmadan önce şunlardan birini yap:
+Depo herkese açık (`https://github.com/Emreerm/miploo-desktop-pet`). Destek adresi (issues sayfası), pazarlama adresi ve gizlilik politikası oradan açılır.
 
-- [ ] Depoyu herkese açık (public) yap; ya da
-- [ ] Bir destek sayfasını ve gizlilik politikasını başka bir yerde (örneğin herkese açık bir GitHub Pages sitesi) yayımla ve 6. ve 8. adımlarda o adresleri kullan. Bu durumda `privacy.md`'deki iletişim satırını da o destek adresiyle değiştir.
-- [ ] Seçilen destek adresinin ve gizlilik politikası adresinin tarayıcıda oturum açmadan açıldığına bak.
-
-**[ELLE]** ile işaretli adımlar, gönderimden önce sandbox'lı mağaza sürümünde elle denenmesi gerekenlerdir.
+- [x] Depo herkese açık.
+- [ ] Destek adresinin ve gizlilik politikası adresinin tarayıcıda oturum açmadan açıldığına bak.
 
 ## 0. Önce: sandbox'lı sürümü elle dene
 
@@ -75,7 +72,7 @@ security find-identity -v                    # 3rd Party Mac Developer Installer
 `docs/app-store/listing.md`'den, İngilizce ve Türkçe sayfalara ayrı ayrı:
 
 - [ ] Ad, alt başlık, tanıtım metni, açıklama, anahtar kelimeler.
-- [ ] Destek adresi `https://github.com/Emreerm/screen-pet-skill/issues`, pazarlama adresi `https://github.com/Emreerm/screen-pet-skill`.
+- [ ] Destek adresi `https://github.com/Emreerm/miploo-desktop-pet/issues`, pazarlama adresi `https://github.com/Emreerm/miploo-desktop-pet`.
 - [ ] Kategori: Entertainment. Telif: `Copyright © 2026 Emre Erim`.
 - [ ] Yaş derecelendirmesi: bütün sorular None / No (liste `listing.md`'de).
 - [ ] Fiyat ve bulunabilirlik: fiyatı ve ülkeleri seç.
@@ -87,7 +84,7 @@ security find-identity -v                    # 3rd Party Mac Developer Installer
 
 ## 8. Gizlilik politikasını yayımla
 
-- [ ] `docs/app-store/privacy.md`'yi herkesin açabileceği bir adreste yayımla. Depo herkese açıksa dosyanın GitHub adresi yeter: `https://github.com/Emreerm/screen-pet-skill/blob/main/docs/app-store/privacy.md`. Depo gizliyse bu adres açılmaz; GitHub Pages ya da başka bir sayfa kullan.
+- [ ] `docs/app-store/privacy.md`'yi herkesin açabileceği bir adreste yayımla. Depo herkese açıksa dosyanın GitHub adresi yeter: `https://github.com/Emreerm/miploo-desktop-pet/blob/main/docs/app-store/privacy.md`.
 - [ ] Adresi App Store Connect'te *Privacy Policy URL* alanına yaz ve tarayıcıda oturum açmadan açılıyor mu bak.
 
 ## 9. Paketi üret

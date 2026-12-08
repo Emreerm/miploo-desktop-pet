@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Emreerm/screen-pet-skill/releases/latest">Download</a> ·
+  <a href="https://github.com/Emreerm/miploo-desktop-pet/releases/latest">Download</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#several-pets">Several pets</a> ·
   <a href="#command-line">Command line</a> ·
@@ -42,9 +42,9 @@ Boncuk is an ordinary pet: rename or delete it in the import window and hide it 
 
 ## Install
 
-Download `Miploo.zip` from the [latest release](https://github.com/Emreerm/screen-pet-skill/releases/latest), unzip it and move **Miploo.app** to `/Applications`. Release builds are signed with a Developer ID and notarized by Apple. If no release is listed yet, [build from source](#building-from-source).
+Download `Miploo.zip` from the [latest release](https://github.com/Emreerm/miploo-desktop-pet/releases/latest), unzip it and move **Miploo.app** to `/Applications`. Release builds are signed with a Developer ID and notarized by Apple. If no release is listed yet, [build from source](#building-from-source).
 
-Miploo was called Screen Pet before. The command-line tool `screenpet-cli`, the pet folder `~/Library/Application Support/ScreenPet` and the repository `screen-pet-skill` keep their old names, so your existing pets and settings keep working.
+Miploo was called Screen Pet before. The command-line tool `screenpet-cli` and the pet folder `~/Library/Application Support/ScreenPet` keep their old names, so your existing pets and settings keep working.
 
 **Updating from Screen Pet:** quit Screen Pet (paw menu, *Quit*), move `ScreenPet.app` to the Trash (a copy moved to another folder stays registered and can still open at login), put `Miploo.app` in `/Applications` and open it; your pets and settings carry over. If you used *Launch at Login*, turn it off and on again once in Miploo's paw menu, so that the login item opens Miploo and not the old app. If the item is greyed out or Screen Pet still opens at login, remove Screen Pet under *System Settings > General > Login Items & Extensions*, then turn *Launch at Login* on in Miploo.
 

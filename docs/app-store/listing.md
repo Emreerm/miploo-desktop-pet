@@ -176,13 +176,9 @@ Expected result: the lowest rating (4+). / Beklenen sonuç: en düşük derece (
 
 ## URLs / Adresler
 
-**The repository is private today.** These GitHub addresses do not open for Apple or users until it is made public. Before pasting them, either make the repository public or host a support page and the privacy policy elsewhere (for example a public GitHub Pages site) and use those addresses instead (see `checklist.md`, "Başlamadan önce").
-
-**Depo bugün gizli.** Bu GitHub adresleri depo herkese açılana kadar Apple'a ve kullanıcılara açılmaz. Yapıştırmadan önce depoyu herkese aç ya da destek sayfasını ve gizlilik politikasını başka bir yerde yayımlayıp o adresleri kullan.
-
-- Support URL / Destek adresi: `https://github.com/Emreerm/screen-pet-skill/issues`
-- Marketing URL / Pazarlama adresi: `https://github.com/Emreerm/screen-pet-skill`
-- Privacy Policy URL / Gizlilik politikası adresi: where `docs/app-store/privacy.md` is hosted (see `checklist.md`).
+- Support URL / Destek adresi: `https://github.com/Emreerm/miploo-desktop-pet/issues`
+- Marketing URL / Pazarlama adresi: `https://github.com/Emreerm/miploo-desktop-pet`
+- Privacy Policy URL / Gizlilik politikası adresi: `https://github.com/Emreerm/miploo-desktop-pet/blob/main/docs/app-store/privacy.md`
 
 ## Copyright / Telif
 
