@@ -10,6 +10,9 @@ internal sealed class WindowsRunKey : IRunKey
 {
     internal const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
+    /// <summary>Where Task Manager's Startup tab records an entry the user disabled (REG_BINARY, same name).</summary>
+    internal const string ApprovedKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
     public string? Read(string name)
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
@@ -25,6 +28,24 @@ internal sealed class WindowsRunKey : IRunKey
     public void Delete(string name)
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+        key?.DeleteValue(name, throwOnMissingValue: false);
+    }
+
+    public byte[]? ReadApproval(string name)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(ApprovedKeyPath, writable: false);
+        var value = key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        return value switch
+        {
+            null => null,
+            byte[] bytes => bytes,
+            _ => [],
+        };
+    }
+
+    public void DeleteApproval(string name)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(ApprovedKeyPath, writable: true);
         key?.DeleteValue(name, throwOnMissingValue: false);
     }
 }

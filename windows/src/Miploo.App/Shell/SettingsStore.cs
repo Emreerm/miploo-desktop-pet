@@ -50,6 +50,7 @@ public sealed class SettingsStore : IDisposable
     /// <see cref="_file"/> after construction.</summary>
     private readonly Lock _writeLock = new();
     private readonly AppSettings _file;
+    private readonly Action<string>? _warn;
     /// <summary>The known keys as the file held them at launch (absent keys are not listed).</summary>
     private readonly Dictionary<string, JsonNode> _loaded = new(StringComparer.Ordinal);
     /// <summary>Launch-option values still in force, by key.</summary>
@@ -64,22 +65,40 @@ public sealed class SettingsStore : IDisposable
     private Task _writer = Task.CompletedTask;
     private bool _writerRunning;
     private Exception? _writerFault;
+    /// <summary>Set under <see cref="_writeLock"/> while Flush retries only refused values: that retry does not warn
+    /// again (each failed write of a choice warns once).</summary>
+    private bool _quietRetry;
+    /// <summary>Hands the language in force to <c>L10n</c> (review p4-3 I1); null in tests that do not look.</summary>
+    private readonly Action<AppLanguage>? _applyLanguage;
 
     /// <param name="path">The settings file (<c>settings.json</c> in the data root).</param>
     /// <param name="overrides">This run's launch options; only the ones that name a setting are used.</param>
     /// <param name="warn">Hears, one line each, why a file present was not used and why a value was not saved.</param>
-    public SettingsStore(string path, LaunchOptions overrides, Action<string>? warn)
-        : this(path, overrides, warn, move: null)
+    /// <param name="applyLanguage">Receives the language in force: once here (the launch option, else the stored
+    /// choice, else <see cref="AppLanguage.System"/>) and on every real change of <see cref="Language"/>, before
+    /// <see cref="Changed"/> is raised, so every subscriber builds its text in the new language whatever the order of
+    /// subscription (the Mac sets it in the setter). The app passes <c>L10n.SetLanguage</c>.</param>
+    public SettingsStore(string path, LaunchOptions overrides, Action<string>? warn,
+                         Action<AppLanguage>? applyLanguage = null)
+        : this(path, overrides, warn, move: null, applyLanguage: applyLanguage)
     {
     }
 
     /// <param name="move">Tests: replaces the final move of the temp file over the settings file.</param>
     /// <param name="read">Tests: replaces the reading of the file (at launch and before each write).</param>
     internal SettingsStore(string path, LaunchOptions overrides, Action<string>? warn, Action<string, string>? move,
-                           Func<string, byte[]>? read = null)
+                           Func<string, byte[]>? read = null, Action<AppLanguage>? applyLanguage = null)
     {
         ArgumentNullException.ThrowIfNull(overrides);
-        _file = AppSettings.LoadFile(path, warn, move, read);
+        _warn = warn;
+        _applyLanguage = applyLanguage;
+        _file = AppSettings.LoadFile(path, line =>
+        {
+            if (!_quietRetry)
+            {
+                warn?.Invoke(line);
+            }
+        }, move, read);
         foreach (var key in Keys)
         {
             if (_file.Bool(key) is { } flag)
@@ -103,13 +122,16 @@ public sealed class SettingsStore : IDisposable
         {
             _overrides[LanguageKey] = JsonValue.Create(language.RawValue);
         }
+        ApplyLanguage(Language);
     }
 
     /// <summary>The store for <c>settings.json</c> in <paramref name="dataRoot"/>.</summary>
-    public static SettingsStore Open(string dataRoot, LaunchOptions overrides, Action<string>? warn)
+    /// <param name="applyLanguage">See the constructor: <c>L10n.SetLanguage</c> in the app.</param>
+    public static SettingsStore Open(string dataRoot, LaunchOptions overrides, Action<string>? warn,
+                                     Action<AppLanguage>? applyLanguage = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataRoot);
-        return new SettingsStore(Path.Combine(dataRoot, AppSettings.FileName), overrides, warn);
+        return new SettingsStore(Path.Combine(dataRoot, AppSettings.FileName), overrides, warn, applyLanguage);
     }
 
     /// <summary>Raised once per real change of size, hidden, bubbles or language, on the setter's thread.</summary>
@@ -154,7 +176,8 @@ public sealed class SettingsStore : IDisposable
     public AppLanguage Language
     {
         get => AppLanguage.TryParse(String(LanguageKey), out var language) ? language : AppLanguage.System;
-        set => Set(LanguageKey, JsonValue.Create(value.RawValue), () => Language == value, notify: true);
+        set => Set(LanguageKey, JsonValue.Create(value.RawValue), () => Language == value, notify: true,
+            beforeNotify: () => ApplyLanguage(value));
     }
 
     /// <summary>Mac <c>tourSeen</c>: the first-run tour was finished or skipped.</summary>
@@ -214,7 +237,8 @@ public sealed class SettingsStore : IDisposable
     /// <summary>Applies <paramref name="value"/> unless <paramref name="same"/> says the value in force already is
     /// it (compared as the getter reads, so setting a key's default over an absent or wrong-typed value is not a
     /// change).</summary>
-    private void Set(string key, JsonNode? value, Func<bool> same, bool notify)
+    /// <param name="beforeNotify">Runs after a real change, before <see cref="Changed"/>.</param>
+    private void Set(string key, JsonNode? value, Func<bool> same, bool notify, Action? beforeNotify = null)
     {
         lock (_lock)
         {
@@ -232,15 +256,32 @@ public sealed class SettingsStore : IDisposable
                 _writer = Task.Run(WriteLoop);
             }
         }
+        beforeNotify?.Invoke();
         if (notify)
         {
             Changed?.Invoke();
         }
     }
 
-    /// <summary>Waits until every value set so far has been written or refused (the app calls it at exit). A value
-    /// refused earlier is not tried again here; it goes with the next set. Rethrows a programming error the writer
-    /// met.</summary>
+    /// <summary>Hands <paramref name="language"/> to <see cref="_applyLanguage"/>; a failure is logged and never stops
+    /// the store or the notification.</summary>
+    private void ApplyLanguage(AppLanguage language)
+    {
+        try
+        {
+            _applyLanguage?.Invoke(language);
+        }
+#pragma warning disable CA1031 // The choice is still kept and notified; the text stays in the language before.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            _warn?.Invoke($"settings: the language could not be applied ({error.GetType().Name}: {error.Message})");
+        }
+    }
+
+    /// <summary>Waits until every value set so far has been written or refused, then tries the values a write
+    /// refused once more (one bounded retry, so a choice made while the file was locked is not lost at exit; a value
+    /// still refused goes with the next set). Rethrows a programming error the writer met.</summary>
     public void Flush()
     {
         Task writer;
@@ -257,12 +298,34 @@ public sealed class SettingsStore : IDisposable
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(fault);
             }
         }
-        // A set that raced the end of the writer: its own writer may still be starting; write it here.
-        WriteOnce();
+        // A set that raced the end of the writer (its own writer may still be starting), and the refused values once.
+        WriteOnce(includeRefused: true);
     }
 
     /// <summary>Flushes. The store keeps working afterwards (a later set is written as before).</summary>
     public void Dispose() => Flush();
+
+    /// <summary>The app's stop path (Quit, and the lifetime's exit): <see cref="Flush"/>, so a choice made just
+    /// before is on disk when the process ends (review p4-2 I-3), with its one retry of refused values (review p4-1
+    /// M-9, p4-2 M-6). Never throws: a writer's programming error is logged and the values still pending are
+    /// written.</summary>
+    public void FlushAtExit()
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                Flush();
+                break;
+            }
+#pragma warning disable CA1031 // The app is quitting: log and go on.
+            catch (Exception error)
+#pragma warning restore CA1031
+            {
+                _warn?.Invoke($"settings: the writer failed ({error.GetType().Name}: {error.Message})");
+            }
+        }
+    }
 
     /// <summary>The writer: writes until nothing new was set. A refused write is not retried in a loop.</summary>
     private void WriteLoop()
@@ -295,7 +358,8 @@ public sealed class SettingsStore : IDisposable
 
     /// <summary>One atomic write of the values set since the last one, with any refused before (newer win). Does
     /// nothing when nothing new was set. A refused write keeps its values for the next one.</summary>
-    private void WriteOnce()
+    /// <param name="includeRefused">Also write when only refused values are pending (at exit).</param>
+    private void WriteOnce(bool includeRefused = false)
     {
         lock (_writeLock)
         {
@@ -303,10 +367,11 @@ public sealed class SettingsStore : IDisposable
             Dictionary<string, JsonNode?> runValues;
             lock (_lock)
             {
-                if (_dirty.Count == 0)
+                if (_dirty.Count == 0 && !(includeRefused && _refused.Count > 0))
                 {
                     return;
                 }
+                _quietRetry = _dirty.Count == 0;
                 changes = new Dictionary<string, JsonNode?>(_refused, StringComparer.Ordinal);
                 foreach (var (key, value) in _dirty)
                 {
@@ -328,6 +393,7 @@ public sealed class SettingsStore : IDisposable
             }
             finally
             {
+                _quietRetry = false;
                 if (!saved)
                 {
                     lock (_lock)

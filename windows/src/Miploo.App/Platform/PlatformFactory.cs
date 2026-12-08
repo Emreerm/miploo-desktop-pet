@@ -6,5 +6,5 @@ public static class PlatformFactory
     /// <param name="windowMode">Click-through mode for pet windows (Windows only).</param>
     /// <param name="log">Diagnostic log for platform facts found while running.</param>
     public static IPlatform Create(WindowMode windowMode, AppLog log) =>
-        OperatingSystem.IsWindows() ? new Windows.WindowsPlatform(windowMode, log) : new FallbackPlatform();
+        OperatingSystem.IsWindows() ? new Windows.WindowsPlatform(windowMode, log) : new FallbackPlatform(log);
 }

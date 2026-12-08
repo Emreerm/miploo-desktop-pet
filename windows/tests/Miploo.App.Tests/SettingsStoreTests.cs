@@ -857,10 +857,10 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(JsonNode.Parse(File.ReadAllText(FilePath))!["tourSeen"]!.GetValue<bool>());
     }
 
-    /// <summary>A refused write is not retried in a loop, nor by <see cref="SettingsStore.Flush"/> (each try would
-    /// warn again); the value goes with the next set's write.</summary>
+    /// <summary>A refused write is not retried in a loop by the writer; <see cref="SettingsStore.Flush"/> tries it
+    /// once more (review p4-1 M-9), and that retry does not warn again.</summary>
     [Fact]
-    public void ARefusedValueWaitsForTheNextSet()
+    public void ARefusedValueIsTriedOnceMoreByFlush()
     {
         var attempts = 0;
         var store = Open(move: (from, to) =>
@@ -875,15 +875,10 @@ public sealed class SettingsStoreTests : IDisposable
         store.IsHidden = true;
         store.Flush();
         store.Flush();
-        Assert.Equal(1, attempts);
-        Assert.Single(Warnings());
-
-        store.TourSeen = true;
-        store.Flush();
 
         Assert.Equal(2, attempts);
+        Assert.Single(Warnings());
         Assert.True(OnDisk()["isHidden"]!.GetValue<bool>());
-        Assert.True(OnDisk()["tourSeen"]!.GetValue<bool>());
     }
 
     // Language
@@ -915,5 +910,299 @@ public sealed class SettingsStoreTests : IDisposable
         var store = SettingsStore.Open(_root.Path, new LaunchOptions(), _warnings.Add);
         Assert.Equal(FilePath, store.FilePath);
         Assert.True(store.IsHidden);
+    }
+
+    // The store hands the language to L10n itself (review p4-3 I1)
+
+    /// <summary>A store whose language goes to <paramref name="applied"/> (L10n.SetLanguage in the app).</summary>
+    private SettingsStore OpenApplying(List<AppLanguage> applied, LaunchOptions? overrides = null)
+    {
+        FlushAll();
+        var store = new SettingsStore(FilePath, overrides ?? new LaunchOptions(), Warn, applyLanguage: applied.Add);
+        _stores.Add(store);
+        return store;
+    }
+
+    [Theory]
+    [InlineData(null, AppLanguage.System)]
+    [InlineData("{ \"language\": \"tr\" }", AppLanguage.Turkish)]
+    [InlineData("{ \"language\": \"en\" }", AppLanguage.English)]
+    [InlineData("{ \"language\": 7 }", AppLanguage.System)]
+    public void TheLanguageIsAppliedOnceAtOpenWithNothingSubscribed(string? file, AppLanguage expected)
+    {
+        if (file is not null)
+        {
+            File.WriteAllText(FilePath, file);
+        }
+        var applied = new List<AppLanguage>();
+
+        _ = OpenApplying(applied);
+
+        Assert.Equal([expected], applied);
+    }
+
+    [Fact]
+    public void TheLaunchOptionWinsAtOpen()
+    {
+        File.WriteAllText(FilePath, "{ \"language\": \"tr\" }");
+        var applied = new List<AppLanguage>();
+
+        _ = OpenApplying(applied, new LaunchOptions(Language: AppLanguage.English));
+
+        Assert.Equal([AppLanguage.English], applied);
+    }
+
+    /// <summary>The tray refresh subscribes before the coordinator follows the store: inside its handler it already
+    /// reads the new language, whatever the order of the subscribers.</summary>
+    [Fact]
+    public void ASubscriberAttachedFirstReadsTheNewLanguageInsideItsHandler()
+    {
+        var applied = new List<AppLanguage>();
+        var store = OpenApplying(applied);
+        var seenFirst = new List<AppLanguage>();
+        var seenSecond = new List<AppLanguage>();
+        store.Changed += () => seenFirst.Add(applied[^1]);
+        store.Changed += () => seenSecond.Add(applied[^1]);
+
+        store.Language = AppLanguage.Turkish;
+        store.Language = AppLanguage.English;
+
+        Assert.Equal([AppLanguage.Turkish, AppLanguage.English], seenFirst);
+        Assert.Equal([AppLanguage.Turkish, AppLanguage.English], seenSecond);
+    }
+
+    /// <summary>Nothing follows the store yet (the library is still loading, or Follow failed): the choice still
+    /// reaches L10n, once per real change.</summary>
+    [Fact]
+    public void ASetBeforeAnythingFollowsReachesL10nOncePerChange()
+    {
+        var applied = new List<AppLanguage>();
+        var store = OpenApplying(applied);
+
+        store.Language = AppLanguage.Turkish;
+        store.Language = AppLanguage.Turkish;
+        store.PetSize = PetSize.Large;
+        store.Language = AppLanguage.System;
+
+        Assert.Equal([AppLanguage.System, AppLanguage.Turkish, AppLanguage.System], applied);
+    }
+
+    /// <summary>A set over the launch option replaces it for this run (as for every setting), and L10n hears it.</summary>
+    [Fact]
+    public void ASetOverTheLaunchOptionIsApplied()
+    {
+        var applied = new List<AppLanguage>();
+        var store = OpenApplying(applied, new LaunchOptions(Language: AppLanguage.Turkish));
+
+        store.Language = AppLanguage.English;
+
+        Assert.Equal([AppLanguage.Turkish, AppLanguage.English], applied);
+    }
+
+    /// <summary>A failing hand-over is logged and never stops the set or the notification.</summary>
+    [Fact]
+    public void AFailingHandOverIsLoggedAndTheSetStillNotifies()
+    {
+        var calls = 0;
+        var store = new SettingsStore(FilePath, new LaunchOptions(), Warn,
+            applyLanguage: _ => { calls++; throw new InvalidOperationException("boom"); });
+        _stores.Add(store);
+        var changes = 0;
+        store.Changed += () => changes++;
+
+        store.Language = AppLanguage.Turkish;
+
+        Assert.Equal(2, calls);
+        Assert.Equal(1, changes);
+        Assert.Equal(AppLanguage.Turkish, store.Language);
+        Assert.Equal(2, Warnings().Count(line => line.Contains("language could not be applied", StringComparison.Ordinal)));
+    }
+
+    // The app's stop path (review p4-2 I-3, M-6)
+
+    /// <summary>A menu choice made just before Quit is on disk when the stop path returns, even when the write is
+    /// slow: the process may end right after (the writer is a background thread).</summary>
+    [Fact]
+    public void ASetFollowedAtOnceByTheStopPathReachesTheDisk()
+    {
+        var store = Open(move: (from, to) =>
+        {
+            Thread.Sleep(300);
+            File.Move(from, to, overwrite: true);
+        });
+
+        store.PetSize = PetSize.Large;
+        store.FlushAtExit();
+
+        var written = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
+        Assert.Equal("large", written["petSize"]!.GetValue<string>());
+    }
+
+    /// <summary>A value refused once (a scanner held the file) gets one more try at exit.</summary>
+    [Fact]
+    public void AValueRefusedDuringTheRunIsTriedAgainAtExit()
+    {
+        var refuse = true;
+        var store = Open(move: (from, to) =>
+        {
+            if (Volatile.Read(ref refuse))
+            {
+                throw new IOException("The process cannot access the file because it is being used by another process.");
+            }
+            File.Move(from, to, overwrite: true);
+        });
+        store.SpeechBubbles = false;
+        store.Flush();
+        Assert.False(File.Exists(FilePath));
+
+        Volatile.Write(ref refuse, false);
+        store.FlushAtExit();
+
+        var written = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
+        Assert.False(written["speechBubbles"]!.GetValue<bool>());
+    }
+
+    /// <summary>A programming error on the writer thread is logged at exit, not thrown, and the value still pending
+    /// is written.</summary>
+    [Fact]
+    public void TheStopPathNeverThrowsAndStillWrites()
+    {
+        var calls = 0;
+        var store = Open(move: (from, to) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                throw new InvalidOperationException("writer bug");
+            }
+            File.Move(from, to, overwrite: true);
+        });
+        store.IsHidden = true;
+        // The first write fails on the writer thread; its fault waits in the store for the next Flush.
+        SpinWait.SpinUntil(() => Volatile.Read(ref calls) == 1, TimeSpan.FromSeconds(10));
+        Thread.Sleep(200);
+
+        store.FlushAtExit();
+
+        var written = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
+        Assert.True(written["isHidden"]!.GetValue<bool>());
+        Assert.Contains(Warnings(), line => line.Contains("writer bug", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheStopPathWithNothingSetWritesNothing()
+    {
+        var store = Open();
+
+        store.FlushAtExit();
+
+        Assert.False(File.Exists(FilePath));
+    }
+
+    // Review p4-1 M-9, M-11
+
+    /// <summary>A value refused once (the file was locked at that moment) is tried once more by Flush.</summary>
+    [Fact]
+    public void FlushTriesARefusedValueOnceMore()
+    {
+        var moves = 0;
+        var store = Open(move: (from, to) =>
+        {
+            if (Interlocked.Increment(ref moves) == 1)
+            {
+                throw new IOException("The process cannot access the file because it is being used by another process.");
+            }
+            File.Move(from, to, overwrite: true);
+        });
+
+        store.PetSize = PetSize.Large;
+        store.Flush();
+
+        Assert.Equal("large", JsonNode.Parse(File.ReadAllText(FilePath))!["petSize"]!.GetValue<string>());
+        Assert.Equal(2, Volatile.Read(ref moves));
+    }
+
+    /// <summary>The retry is bounded: a file that stays locked costs one more try per Flush, not a loop.</summary>
+    [Fact]
+    public void FlushRetriesOnlyOnce()
+    {
+        var moves = 0;
+        var store = Open(move: (_, _) =>
+        {
+            Interlocked.Increment(ref moves);
+            throw new IOException("locked");
+        });
+
+        store.PetSize = PetSize.Large;
+        store.Flush();
+        var afterOneFlush = Volatile.Read(ref moves);
+        store.Flush();
+
+        // The writer's write plus one retry (each with the file layer's own replace retries); a later Flush retries
+        // once more, never in a loop, and the retries do not warn again.
+        Assert.Equal(0, afterOneFlush % 2);
+        Assert.Equal(afterOneFlush * 3 / 2, Volatile.Read(ref moves));
+        Assert.Equal(PetSize.Large, store.PetSize);
+        Assert.Single(Warnings());
+    }
+
+    /// <summary>The read before a write is tried again a few milliseconds later (a scanner holds the file briefly).</summary>
+    [Fact]
+    public void TheReadBeforeAWriteIsRetried()
+    {
+        File.WriteAllText(FilePath, "{ \"isHidden\": true }");
+        var reads = 0;
+        var store = Open(read: path =>
+        {
+            // Read 1 is at launch; read 2 is the first try before the write.
+            if (Interlocked.Increment(ref reads) == 2)
+            {
+                throw new IOException("The process cannot access the file because it is being used by another process.");
+            }
+            return File.ReadAllBytes(path);
+        });
+
+        store.PetSize = PetSize.Small;
+        store.Flush();
+
+        var written = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
+        Assert.Equal("small", written["petSize"]!.GetValue<string>());
+        Assert.True(written["isHidden"]!.GetValue<bool>());
+        Assert.Empty(Warnings());
+    }
+
+    [Fact]
+    public void AReadThatKeepsFailingIsNotWrittenOver()
+    {
+        File.WriteAllText(FilePath, "{ \"isHidden\": true }");
+        var reads = 0;
+        var store = Open(read: path =>
+            Interlocked.Increment(ref reads) == 1 ? File.ReadAllBytes(path) : throw new IOException("locked"));
+
+        store.PetSize = PetSize.Small;
+        store.Flush();
+
+        Assert.Equal("{ \"isHidden\": true }", File.ReadAllText(FilePath));
+        Assert.Equal(1 + (2 * AppSettings.ReadAttempts), Volatile.Read(ref reads));
+    }
+
+    /// <summary>Review p4-1 M-11: when the backup copy of a damaged file fails, nothing throws and the damaged file is
+    /// left exactly as it was (it is not replaced); the value stays in force for this run.</summary>
+    [Fact]
+    public void ADamagedFileWhoseBackupFailsIsLeftAsItIs()
+    {
+        const string damaged = "{ \"petSize\": \"large\", oops";
+        File.WriteAllText(FilePath, damaged);
+        // A folder where the backup would go: the copy fails.
+        Directory.CreateDirectory(BackupPath);
+        var store = Open();
+
+        store.SpeechBubbles = false;
+        store.Flush();
+
+        Assert.Equal(damaged, File.ReadAllText(FilePath));
+        Assert.False(store.SpeechBubbles);
+        Assert.Contains(Warnings(), line => line.Contains("could not be kept", StringComparison.Ordinal)
+                                            && line.Contains("left as it is", StringComparison.Ordinal));
+        Assert.True(Directory.Exists(BackupPath));
     }
 }

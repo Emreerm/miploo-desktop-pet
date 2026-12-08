@@ -11,7 +11,18 @@ public sealed class WindowsPlatform : IPlatform
     {
         ArgumentNullException.ThrowIfNull(log);
         Windows = new WindowsWindowStyler(windowMode, log);
+        Clipboard = new AvaloniaClipboardText(log.Write);
+        var executable = Platform.StartWithWindows.ExecutableFor(Environment.ProcessPath, Path.GetTempPath());
+        if (executable is null)
+        {
+            log.Write($"start with Windows: unavailable for {Environment.ProcessPath ?? "an unknown executable"} (the dotnet host, or a copy under the temp folder such as an opened zip)");
+        }
+        StartWithWindows = new StartWithWindows(new WindowsRunKey(), executable, log.Write);
     }
+
+    public IStartWithWindows StartWithWindows { get; }
+
+    public IClipboardText Clipboard { get; }
 
     public IWindowStyler Windows { get; }
     public IPointer Pointer { get; } = new WindowsPointer();

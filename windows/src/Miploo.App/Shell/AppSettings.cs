@@ -12,8 +12,11 @@ namespace Miploo.App.Shell;
 /// <para>A write never destroys a file it could not read: the file is read again first and the change is merged
 /// into what it holds now (so a hand edit made while the app runs is kept). A damaged file is first copied once to
 /// <c>settings.json.damaged</c> (an existing backup is not overwritten) and then replaced by a fresh file holding
-/// this run's values. A file that cannot be read at all (locked, access denied) is not written: the write returns
-/// false with one warning, and the caller tries again with its next write.</para>
+/// this run's values. When that copy fails (and no earlier backup exists) the damaged file is NOT replaced: the write
+/// returns false with one warning, the file stays exactly as it was, and the caller tries again with its next write.
+/// A file that cannot be read at all (locked, access denied) is not written either: the read before a write is tried
+/// <see cref="ReadAttempts"/> times a few milliseconds apart (a scanner or a sync program holds a file briefly); if it
+/// still fails, the write returns false with one warning, and the caller tries again with its next write.</para>
 /// <para>Writing is atomic: a temp file in the same folder, flushed, then moved over <c>settings.json</c>; a reader
 /// sees the old file or the new one, never half of one. Setters never throw for a file-system failure
 /// (<see cref="FileErrors.IsFileSystem"/>: <see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>,
@@ -36,6 +39,9 @@ internal sealed class AppSettings
 
     /// <summary>Where a damaged file is kept before it is replaced (next to it).</summary>
     public const string DamagedSuffix = ".damaged";
+
+    /// <summary>How many times the read before a write is tried when the file cannot be read.</summary>
+    internal const int ReadAttempts = 3;
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
@@ -109,20 +115,29 @@ internal sealed class AppSettings
         return new AppSettings(filePath, warn, move, read);
     }
 
-    private Contents ReadContents()
+    /// <param name="attempts">How many times an unreadable file is tried, 20 ms then 40 ms apart.</param>
+    private Contents ReadContents(int attempts = 1)
     {
         byte[] bytes;
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            if (!File.Exists(_path))
+            try
             {
-                return new Contents(FileState.Missing, [], null);
+                if (!File.Exists(_path))
+                {
+                    return new Contents(FileState.Missing, [], null);
+                }
+                bytes = _readBytes(_path);
+                break;
             }
-            bytes = _readBytes(_path);
-        }
-        catch (Exception error) when (FileErrors.IsFileSystem(error))
-        {
-            return new Contents(FileState.Unreadable, [], $"{error.GetType().Name}: {error.Message}");
+            catch (Exception error) when (FileErrors.IsFileSystem(error))
+            {
+                if (attempt >= attempts)
+                {
+                    return new Contents(FileState.Unreadable, [], $"{error.GetType().Name}: {error.Message}");
+                }
+                Thread.Sleep(20 << (attempt - 1));
+            }
         }
         try
         {
@@ -183,7 +198,7 @@ internal sealed class AppSettings
     {
         ArgumentNullException.ThrowIfNull(changes);
         var keys = string.Join(", ", changes.Keys.Order(StringComparer.Ordinal));
-        var contents = ReadContents();
+        var contents = ReadContents(ReadAttempts);
         JsonObject updated;
         switch (contents.State)
         {
@@ -192,7 +207,10 @@ internal sealed class AppSettings
                 _warn?.Invoke($"settings: {keys} not saved ({FileName} could not be read: {contents.Reason})");
                 return false;
             case FileState.Damaged:
-                BackUpDamaged();
+                if (!BackUpDamaged(keys))
+                {
+                    return false;
+                }
                 updated = [];
                 Apply(updated, runValues);
                 break;
@@ -234,8 +252,9 @@ internal sealed class AppSettings
         }
     }
 
-    /// <summary>Keeps the damaged file's bytes once, next to it; an existing backup is kept as it is.</summary>
-    private void BackUpDamaged()
+    /// <summary>Keeps the damaged file's bytes once, next to it; an existing backup is kept as it is. False (one
+    /// warning) when the copy failed: the damaged file must then not be replaced.</summary>
+    private bool BackUpDamaged(string keys)
     {
         var backup = _path + DamagedSuffix;
         try
@@ -243,14 +262,16 @@ internal sealed class AppSettings
             if (File.Exists(backup))
             {
                 _warn?.Invoke($"settings: {FileName} is damaged; replaced ({FileName}{DamagedSuffix} kept from before)");
-                return;
+                return true;
             }
             File.Copy(_path, backup, overwrite: false);
             _warn?.Invoke($"settings: {FileName} is damaged; kept as {FileName}{DamagedSuffix} and replaced");
+            return true;
         }
         catch (Exception error) when (FileErrors.IsFileSystem(error))
         {
-            _warn?.Invoke($"settings: {FileName} is damaged and could not be kept ({error.GetType().Name}); replaced");
+            _warn?.Invoke($"settings: {keys} not saved ({FileName} is damaged and could not be kept as {FileName}{DamagedSuffix}: {error.GetType().Name}); the file is left as it is");
+            return false;
         }
     }
 

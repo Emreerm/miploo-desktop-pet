@@ -31,6 +31,8 @@ internal sealed class PetRuntime
     /// <summary>Read off the UI thread before the pets start (published by the dispatcher post); null until then.
     /// Launch options override its values for this run.</summary>
     private SettingsStore? _settings;
+    private TrayView? _trayView;
+    private TrayWiring? _trayWiring;
     private bool _stopped;
 
     private PetRuntime(LaunchContext context, IClassicDesktopStyleApplicationLifetime desktop)
@@ -55,11 +57,14 @@ internal sealed class PetRuntime
     }
 
     /// <summary>Starts loading; the pets appear once loaded. Call on the UI thread.</summary>
-    public static PetRuntime Start(LaunchContext context, IClassicDesktopStyleApplicationLifetime desktop)
+    /// <param name="tray">The tray icon's view; it gets the full menu once the settings are open (null: none).</param>
+    public static PetRuntime Start(LaunchContext context, IClassicDesktopStyleApplicationLifetime desktop,
+                                   TrayView? tray = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(desktop);
         var runtime = new PetRuntime(context, desktop);
+        runtime._trayView = tray;
         desktop.Exit += (_, _) => runtime.Stop();
         _ = Task.Run(runtime.LoadInBackground);
         return runtime;
@@ -73,6 +78,9 @@ internal sealed class PetRuntime
         }
         _stopped = true;
         _coordinator.Stop();
+        _trayWiring?.Dispose();
+        // A menu choice made just before quitting is written before the process ends (review p4-2 I-3).
+        _settings?.FlushAtExit();
         // After every pet's speech has ended (Stop closes the bubbles).
         _bubbles.Dispose();
         _screens.Dispose();
@@ -98,7 +106,9 @@ internal sealed class PetRuntime
     {
         try
         {
-            var settings = SettingsStore.Open(_context.DataRoot, _context.Options, line => Write($"{line}"));
+            // The store hands the language to L10n at once and before each Changed (review p4-3 I1).
+            var settings = SettingsStore.Open(_context.DataRoot, _context.Options, line => Write($"{line}"),
+                L10n.SetLanguage);
             _settings = settings;
             var count = _context.Options.DemoPets ?? 1;
             var outcome = SamplePet.InstallOnce(_library, settings, count);
@@ -149,6 +159,17 @@ internal sealed class PetRuntime
             catch (Exception error)
             {
                 Write($"settings: not followed ({error.GetType().Name}: {error.Message})");
+            }
+        }
+        if (_settings is { } store && _trayView is { } trayView)
+        {
+            try
+            {
+                _trayWiring = TrayWiring.Start(_context, _library, store, trayView, () => _desktop.Shutdown());
+            }
+            catch (Exception error)
+            {
+                Write($"menu: not started ({error.GetType().Name}: {error.Message})");
             }
         }
         try

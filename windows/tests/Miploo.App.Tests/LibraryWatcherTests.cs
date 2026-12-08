@@ -7,6 +7,7 @@ public sealed class LibraryWatcherRulesTests : IDisposable
 {
     private readonly TempDirectory _root = new("miploo-watch-rules");
     private readonly ManualScheduler _scheduler = new();
+    private readonly List<string> _warnings = [];
     private int _calls;
 
     public LibraryWatcherRulesTests()
@@ -17,7 +18,15 @@ public sealed class LibraryWatcherRulesTests : IDisposable
     public void Dispose() => _root.Dispose();
 
     private LibraryWatcher Watch() =>
-        new(_root.Path, TimeSpan.FromSeconds(0.3), () => Interlocked.Increment(ref _calls), _scheduler);
+        new(_root.Path, TimeSpan.FromSeconds(0.3), () => Interlocked.Increment(ref _calls), _scheduler, Warn);
+
+    private void Warn(string line)
+    {
+        lock (_warnings)
+        {
+            _warnings.Add(line);
+        }
+    }
 
     private static string P(params string[] parts) => Path.Combine(parts);
 
@@ -50,6 +59,11 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         { WatcherChangeTypes.Changed, "miploo.log", false },
         { WatcherChangeTypes.Created, P("other", "pets.json"), false },
         { WatcherChangeTypes.Created, "", false },
+        // 8.3 short names (review p4-2 M-2).
+        { WatcherChangeTypes.Deleted, "PETS~1.JSO", true },
+        { WatcherChangeTypes.Renamed, P("pets", "a1", "PET~1.JSO"), true },
+        { WatcherChangeTypes.Changed, "SETTIN~1.JSO", false },
+        { WatcherChangeTypes.Changed, P("pets", "a1", "FRAME-~1.PNG"), false },
     };
 
     [Theory]
@@ -109,13 +123,75 @@ public sealed class LibraryWatcherRulesTests : IDisposable
 
     /// <summary>A lost-events error (buffer overflow) means anything may have changed.</summary>
     [Fact]
-    public void AnErrorTriggersACallback()
+    public void ABufferOverflowTriggersACallback()
     {
         using var watcher = Watch();
 
-        watcher.ObserveError();
+        watcher.ObserveError(new InternalBufferOverflowException("too many changes at once"));
+
+        Assert.Equal(TimeSpan.FromSeconds(0.3), _scheduler.LastDelay);
+        _scheduler.RunAll();
+        Assert.Equal(1, _calls);
+    }
+
+    /// <summary>Review p4-2 I-2: a watch that keeps failing (a volume without change notifications) is set up again
+    /// every 2 s without calling back, so the library is not re-read every 0.3 s forever.</summary>
+    [Fact]
+    public void AnotherErrorWatchesAgainLaterWithoutACallback()
+    {
+        using var watcher = Watch();
+
+        for (var round = 0; round < 5; round++)
+        {
+            watcher.ObserveError(new IOException("The network request is not supported."));
+            Assert.Equal(1, _scheduler.Live);
+            Assert.Equal(TimeSpan.FromSeconds(2), _scheduler.LastDelay);
+            _scheduler.RunAll();
+        }
+
+        Assert.Equal(0, _calls);
+        Assert.Single(_warnings);
+        Assert.Contains("The network request is not supported.", _warnings[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EachDistinctErrorIsLoggedOnce()
+    {
+        using var watcher = Watch();
+
+        watcher.ObserveError(new IOException("first"));
+        watcher.ObserveError(new IOException("second"));
+        watcher.ObserveError(new IOException("first"));
+        watcher.ObserveError(null);
+
+        Assert.Equal(3, _warnings.Count);
+    }
+
+    /// <summary>An error while a change is settling does not swallow that change.</summary>
+    [Fact]
+    public void AnErrorDuringASettleKeepsTheCallback()
+    {
+        using var watcher = Watch();
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+
+        watcher.ObserveError(new IOException("gone"));
         _scheduler.RunAll();
 
+        Assert.Equal(1, _calls);
+    }
+
+    /// <summary>An event after an error is not held back by the 2 s retry.</summary>
+    [Fact]
+    public void AnEventAfterAnErrorSettlesAsUsual()
+    {
+        using var watcher = Watch();
+        watcher.ObserveError(new IOException("gone"));
+
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+
+        Assert.Equal(TimeSpan.FromSeconds(0.3), _scheduler.LastDelay);
+        Assert.Equal(1, _scheduler.Live);
+        _scheduler.RunAll();
         Assert.Equal(1, _calls);
     }
 
@@ -128,7 +204,8 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         watcher.Dispose();
         _scheduler.RunAll(includeCancelled: true);
         watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
-        watcher.ObserveError();
+        watcher.ObserveError(new InternalBufferOverflowException());
+        watcher.ObserveError(new IOException("x"));
         _scheduler.RunAll(includeCancelled: true);
 
         Assert.Equal(0, _calls);
@@ -157,7 +234,7 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         {
             calls++;
             throw new InvalidOperationException("caller bug");
-        }, _scheduler);
+        }, _scheduler, Warn);
 
         watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
         _scheduler.RunAll();
@@ -165,6 +242,9 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         _scheduler.RunAll();
 
         Assert.Equal(2, calls);
+        // Review p4-2 M-7: logged (once per distinct message), not swallowed without a trace.
+        Assert.Single(_warnings);
+        Assert.Contains("caller bug", _warnings[0], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -529,5 +609,29 @@ public sealed class LibraryWatcherRecreatedRootTests : LibraryWatcherFolders
 
         ReplaceAtomically(Path.Combine(Pets, "b2", "pet.json"), "{\"v\":6}");
         AssertExactlyOneCallback("a save in the recreated root");
+    }
+
+    /// <summary>Review p4-2 M-1: the Recycle Bin moves the root rather than deleting it. The root's own watcher
+    /// follows the moved folder and says nothing; only the parent's watch sees it go. Moved back (a restore), the
+    /// library is followed again.</summary>
+    [Fact]
+    public void ARootMovedAwayAndBackIsFollowed()
+    {
+        MakeLibrary("a1");
+        var bin = Path.Combine(_base.Path, "bin");
+        Directory.CreateDirectory(bin);
+        using var watcher = Watch();
+        DrainSetup();
+
+        Directory.Move(Root, Path.Combine(bin, "library"));
+        AssertCallback("the root moved away");
+        DrainSetup();
+
+        Directory.Move(Path.Combine(bin, "library"), Root);
+        AssertCallback("the root moved back");
+        DrainSetup();
+
+        ReplaceAtomically(Path.Combine(Pets, "a1", "pet.json"), "{\"v\":7}");
+        AssertExactlyOneCallback("a save in the restored root");
     }
 }

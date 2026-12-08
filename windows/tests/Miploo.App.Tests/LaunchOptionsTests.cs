@@ -164,6 +164,16 @@ public sealed class LaunchOptionsTests
     }
 
     [Fact]
+    public void ReadsTheDumpMenuFlag()
+    {
+        Assert.False(LaunchOptions.Parse([]).DumpMenu);
+        Assert.True(LaunchOptions.Parse(["--dump-menu"]).DumpMenu);
+        Assert.True(LaunchOptions.Parse(["--root", "/a", "--dump-menu", "--size", "large"]).DumpMenu);
+        Assert.Equal(PetSize.Large, LaunchOptions.Parse(["--dump-menu", "--size", "large"]).Size);
+        Assert.False(LaunchOptions.Parse(["--dump-menus"]).DumpMenu);
+    }
+
+    [Fact]
     public void ReadsTheDumpFramePath()
     {
         Assert.Equal("/tmp/frame.png", LaunchOptions.Parse(["--dump-frame", "/tmp/frame.png"]).DumpFrame);

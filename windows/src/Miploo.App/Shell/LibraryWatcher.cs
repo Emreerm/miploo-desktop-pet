@@ -13,16 +13,25 @@ internal interface ISettleScheduler
 /// <remarks>
 /// <para>What counts: <c>pets.json</c>; the <c>pets</c> folder created, deleted or renamed; a folder directly in
 /// <c>pets</c> created, deleted or renamed; <c>pets/&lt;folder&gt;/pet.json</c> in any way. A rename counts by
-/// either name. Frames, settings, the log and temp files do not. A lost-events error (buffer overflow) counts as
-/// a change.</para>
+/// either name. Frames, settings, the log and temp files do not. Any file or folder created directly in
+/// <c>pets</c> counts, since the event does not say which (Explorer's <c>desktop.ini</c> gives one extra reload with
+/// an empty diff). The 8.3 short names Windows may report instead (<c>PETS~1.JSO</c>, <c>PET~1.JSO</c>) count like
+/// the long ones.</para>
+/// <para>Errors: a lost-events error (<see cref="InternalBufferOverflowException"/>) counts as a change. Any other
+/// error (the watch stopped: a volume without change notifications, a folder gone) sets the watch up again after
+/// <see cref="RetryDelay"/> without calling back, and is logged once per distinct message, so a watch that keeps
+/// failing does not re-read the library every 0.3 s.</para>
 /// <para>One callback per burst: <see cref="DefaultSettle"/> (the Mac's 0.3 s) after the last event that counts.
 /// After each burst the watch is set up again, so a root or <c>pets</c> folder that appears, disappears or is
 /// replaced is followed. While the root does not exist its nearest existing parent is watched (only for the
-/// folders on the way to the root); while it exists its parent is watched too, so its deletion is seen.</para>
+/// folders on the way to the root); while it exists its parent is watched too, so its deletion is seen (a moved
+/// root, which is what the Recycle Bin does, gives its own watcher no event at all). That parent is usually
+/// <c>%LOCALAPPDATA%</c>: the watch is not recursive and only for folder names, but it keeps a handle open there for
+/// the app's lifetime.</para>
 /// <para>The callback runs on a background (thread-pool) thread, never two at once: the caller marshals to the
 /// UI thread, with a post, never a blocking invoke. No callback starts after <see cref="Dispose"/> returns;
 /// Dispose waits for one in progress (so a callback that blocks on the thread calling Dispose deadlocks). An
-/// exception from the callback is caught and dropped, so the watching goes on.</para>
+/// exception from the callback is caught and logged (once per distinct message), so the watching goes on.</para>
 /// </remarks>
 public sealed class LibraryWatcher : IDisposable
 {
@@ -31,7 +40,7 @@ public sealed class LibraryWatcher : IDisposable
 
     /// <summary>When no folder could be watched at all (a race with a deletion, a watch limit), set up again after
     /// this long.</summary>
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
     private const string IndexName = "pets.json";
     private const string PetsFolderName = "pets";
@@ -41,24 +50,31 @@ public sealed class LibraryWatcher : IDisposable
     private readonly TimeSpan _settle;
     private readonly Action _changed;
     private readonly ISettleScheduler _scheduler;
+    private readonly Action<string>? _warn;
+    /// <summary>Messages already logged; guarded by <see cref="_lock"/>.</summary>
+    private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
     /// <summary>Guards the state below.</summary>
     private readonly Lock _lock = new();
     /// <summary>Held while a callback runs and by <see cref="Dispose"/>.</summary>
     private readonly Lock _gate = new();
     private readonly List<FileSystemWatcher> _watchers = [];
     private IDisposable? _pending;
+    /// <summary>Whether <see cref="_pending"/> ends in a callback (a settle) rather than only a new watch (a retry).</summary>
+    private bool _pendingCallsBack;
     private long _generation;
     private bool _disposed;
 
     /// <param name="root">The library folder (the data root); it may not exist yet.</param>
     /// <param name="settle">How long after the last event to call back.</param>
     /// <param name="changed">Called on a background thread once per settled burst.</param>
-    public LibraryWatcher(string root, TimeSpan settle, Action changed)
-        : this(root, settle, changed, TimerScheduler.Instance)
+    /// <param name="warn">Gets a line for a watch error or a callback that threw (any thread, once per message).</param>
+    public LibraryWatcher(string root, TimeSpan settle, Action changed, Action<string>? warn = null)
+        : this(root, settle, changed, TimerScheduler.Instance, warn)
     {
     }
 
-    internal LibraryWatcher(string root, TimeSpan settle, Action changed, ISettleScheduler scheduler)
+    internal LibraryWatcher(string root, TimeSpan settle, Action changed, ISettleScheduler scheduler,
+        Action<string>? warn = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
         ArgumentNullException.ThrowIfNull(changed);
@@ -68,6 +84,7 @@ public sealed class LibraryWatcher : IDisposable
         _settle = settle;
         _changed = changed;
         _scheduler = scheduler;
+        _warn = warn;
         lock (_lock)
         {
             Arm();
@@ -81,10 +98,10 @@ public sealed class LibraryWatcher : IDisposable
         var structural = change is WatcherChangeTypes.Created or WatcherChangeTypes.Deleted or WatcherChangeTypes.Renamed;
         return parts switch
         {
-            [var name] when Is(name, IndexName) => true,
+            [var name] when Is(name, IndexName) || IsShortName(name, "PETS~") => true,
             [var name] when Is(name, PetsFolderName) => structural,
             [var pets, _] when Is(pets, PetsFolderName) => structural,
-            [var pets, _, var file] when Is(pets, PetsFolderName) => Is(file, ManifestName),
+            [var pets, _, var file] when Is(pets, PetsFolderName) => Is(file, ManifestName) || IsShortName(file, "PET~"),
             _ => false,
         };
     }
@@ -102,8 +119,27 @@ public sealed class LibraryWatcher : IDisposable
         }
     }
 
-    /// <summary>Tests: what a watcher error does.</summary>
-    internal void ObserveError() => Restart();
+    /// <summary>What a watcher's <see cref="FileSystemWatcher.Error"/> does (tests call it directly).</summary>
+    internal void ObserveError(Exception? error)
+    {
+        if (error is InternalBufferOverflowException)
+        {
+            Restart();
+            return;
+        }
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            Log($"library watch failed ({error?.GetType().Name ?? "unknown error"}: {error?.Message}); watching again in {RetryDelay.TotalSeconds:0} s");
+            if (!_pendingCallsBack)
+            {
+                Schedule(RetryDelay, callBack: false);
+            }
+        }
+    }
 
     /// <summary>Stops watching. No callback starts after this returns; one in progress is waited for.</summary>
     public void Dispose()
@@ -145,6 +181,7 @@ public sealed class LibraryWatcher : IDisposable
     {
         _pending?.Dispose();
         var generation = ++_generation;
+        _pendingCallsBack = callBack;
         _pending = _scheduler.Schedule(delay, () => Settled(generation, callBack));
     }
 
@@ -158,7 +195,9 @@ public sealed class LibraryWatcher : IDisposable
                 {
                     return;
                 }
+                _pending?.Dispose();
                 _pending = null;
+                _pendingCallsBack = false;
                 Arm();
             }
             if (!callBack)
@@ -170,9 +209,13 @@ public sealed class LibraryWatcher : IDisposable
                 _changed();
             }
 #pragma warning disable CA1031 // The caller's bug must not stop the watching; the caller logs on its own thread.
-            catch (Exception)
+            catch (Exception error)
 #pragma warning restore CA1031
             {
+                lock (_lock)
+                {
+                    Log($"library reload failed ({error.GetType().Name}: {error.Message})");
+                }
             }
         }
     }
@@ -253,7 +296,7 @@ public sealed class LibraryWatcher : IDisposable
                     ObserveAbove(folder, e.Name);
                 };
             }
-            watcher.Error += (_, _) => Restart();
+            watcher.Error += (_, e) => ObserveError(e.GetException());
             watcher.EnableRaisingEvents = true;
             _watchers.Add(watcher);
         }
@@ -299,6 +342,19 @@ public sealed class LibraryWatcher : IDisposable
     /// few fixed names compared here.</summary>
     private static StringComparison PathComparison =>
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    /// <summary>Call under <see cref="_lock"/>: logs a line the first time it is seen.</summary>
+    private void Log(string line)
+    {
+        if (_warn is not null && _logged.Add(line))
+        {
+            _warn(line);
+        }
+    }
+
+    /// <summary>An 8.3 short name ReadDirectoryChangesW may report for <c>pets.json</c> or <c>pet.json</c>.</summary>
+    private static bool IsShortName(string part, string prefix) =>
+        part.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && part.EndsWith(".JSO", StringComparison.OrdinalIgnoreCase);
 
     private static bool Is(string part, string name) => string.Equals(part, name, StringComparison.OrdinalIgnoreCase);
 

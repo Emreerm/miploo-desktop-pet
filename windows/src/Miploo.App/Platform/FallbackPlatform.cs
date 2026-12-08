@@ -9,7 +9,16 @@ namespace Miploo.App.Platform;
 /// <see cref="FallbackPointer.Observe"/>.</summary>
 public sealed class FallbackPlatform : IPlatform
 {
+    /// <param name="log">Gets clipboard failures; null for none.</param>
+    public FallbackPlatform(AppLog? log = null)
+    {
+        Clipboard = new AvaloniaClipboardText(log is null ? null : log.Write);
+    }
+
     public IWindowStyler Windows { get; } = new AvaloniaOnlyWindowStyler();
+
+    /// <summary>Avalonia's clipboard; there is no Run key, so start with Windows stays unavailable.</summary>
+    public IClipboardText Clipboard { get; }
     public FallbackPointer FallbackPointer { get; } = new();
     public IPointer Pointer => FallbackPointer;
     public IMonotonicClock Clock { get; } = new StopwatchClock();

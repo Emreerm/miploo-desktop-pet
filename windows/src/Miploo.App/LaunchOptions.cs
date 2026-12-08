@@ -43,6 +43,9 @@ namespace Miploo.App;
 /// <see cref="FullScreenDemo.Duration"/> seconds.</param>
 /// <param name="Scale"><c>--scale &lt;n&gt;</c>: the display scale <c>--dump-bubble</c> draws for (1, 1.25, ...);
 /// 1 when absent (2 physical pixels per bubble pixel).</param>
+/// <param name="DumpMenu"><c>--dump-menu</c> (development): the tray menu, once first built from the real state, is
+/// written to the log as indented text (<see cref="TrayMenu.Render"/>), for systems where the tray icon cannot be
+/// opened (the macOS development build).</param>
 public sealed record LaunchOptions(
     string? Root = null,
     AppLanguage? Language = null,
@@ -62,7 +65,8 @@ public sealed record LaunchOptions(
     double? DemoAway = null,
     double? DemoBack = null,
     double? DemoHour = null,
-    double? DemoFullScreen = null)
+    double? DemoFullScreen = null,
+    bool DumpMenu = false)
 {
     /// <summary>The scripted presence of the three demo options (values the Mac drops are dropped there).</summary>
     public PresenceDemo PresenceDemo => new(DemoAway, DemoBack, DemoHour);
@@ -108,6 +112,7 @@ public sealed record LaunchOptions(
                 "--demo-hour" => options with { DemoHour = Number(value) },
                 "--demo-fullscreen" => options with { DemoFullScreen = Number(value) is >= 0 and var at ? at : null },
                 "--demo-pets" => options with { DemoPets = DemoCount(value), DemoPetsRequested = true },
+                "--dump-menu" => options with { DumpMenu = true },
                 "--scale" => options with { Scale = Number(value) is > 0 and var scale ? scale : null },
                 _ => options,
             };

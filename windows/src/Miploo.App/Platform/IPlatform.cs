@@ -27,6 +27,14 @@ public interface IPlatform
     /// the platform has a source (Windows: <c>Windows.WindowsFullScreenWatch</c>).</summary>
     IFullScreenWatch FullScreen => NoFullScreenWatch.Instance;
 
+    /// <summary>The "Start with Windows" entry; <see cref="NoStartWithWindows"/> (unavailable) unless the platform has
+    /// a Run key (Windows: <see cref="StartWithWindows"/> over the current user's registry).</summary>
+    IStartWithWindows StartWithWindows => NoStartWithWindows.Instance;
+
+    /// <summary>The clipboard the menu's Copy Prompt writes to; <see cref="NoClipboardText"/> unless the platform
+    /// gives one.</summary>
+    IClipboardText Clipboard => NoClipboardText.Instance;
+
     /// <summary>The user's preferred UI languages, most preferred first (BCP 47 names such as <c>tr-TR</c>).
     /// Called on every string lookup through <c>L10n.SetSystemLanguages</c>, so it must be cheap and
     /// thread-safe.</summary>

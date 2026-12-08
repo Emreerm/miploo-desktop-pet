@@ -203,6 +203,177 @@ public sealed class StartWithWindowsTests
         Assert.Equal(same, StartWithWindows.SamePath(stored, exe));
     }
 
+    // ---- Task Manager's Startup tab: StartupApproved\Run (binary, same name; even first byte = enabled) ----
+
+    public static TheoryData<string, string, StartState> ApprovalTable()
+    {
+        var data = new TheoryData<string, string, StartState>();
+        foreach (var approval in new[] { "absent", "enabled", "enabled6", "disabled", "disabled7", "unreadable", "empty", "wrongType" })
+        {
+            var disabled = approval.StartsWith("disabled", StringComparison.Ordinal);
+            data.Add(approval, "absent", StartState.Off);
+            data.Add(approval, "equal", disabled ? StartState.Off : StartState.On);
+            data.Add(approval, "stale", StartState.Off);
+        }
+        return data;
+    }
+
+    private void Arrange(string approval, string run)
+    {
+        switch (run)
+        {
+            case "equal":
+                _key.Values["Miploo"] = $"\"{Exe}\"";
+                break;
+            case "stale":
+                _key.Values["Miploo"] = @"""D:\old\Miploo.exe""";
+                break;
+        }
+        switch (approval)
+        {
+            case "enabled":
+                _key.Approvals["Miploo"] = [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                break;
+            case "enabled6":
+                _key.Approvals["Miploo"] = [0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                break;
+            case "disabled":
+                _key.Approvals["Miploo"] = [0x03, 0, 0, 0, 0x10, 0x5B, 0xE2, 0x81, 0x6F, 0x67, 0xDA, 0x01];
+                break;
+            case "disabled7":
+                _key.Approvals["Miploo"] = [0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+                break;
+            case "unreadable":
+                _key.ApprovalReadFails = new UnauthorizedAccessException("denied");
+                break;
+            case "empty":
+                _key.Approvals["Miploo"] = [];
+                break;
+            case "wrongType":
+                // A value that is not REG_BINARY: the Windows key reports it as malformed (an empty array).
+                _key.Approvals["Miploo"] = [];
+                break;
+        }
+    }
+
+    /// <summary>The state crossed over the approval value: only a disabled approval (odd first byte) turns an equal
+    /// Run value Off; an unreadable or malformed approval is reported from the Run value alone.</summary>
+    [Theory]
+    [MemberData(nameof(ApprovalTable))]
+    public void TheStateFollowsTaskManagersApproval(string approval, string run, StartState expected)
+    {
+        Arrange(approval, run);
+
+        Assert.Equal(expected, Make().State);
+        Assert.Equal(0, _key.Writes + _key.Deletes + _key.ApprovalDeletes);
+    }
+
+    [Theory]
+    [MemberData(nameof(ApprovalTable))]
+    public void TurningOnWritesTheRunValueAndClearsOurApproval(string approval, string run, StartState before)
+    {
+        _ = before;
+        Arrange(approval, run);
+        _key.Approvals["OneDrive"] = [0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        var start = Make();
+
+        start.Set(true);
+
+        Assert.Equal($"\"{Exe}\"", _key.Values["Miploo"]);
+        Assert.False(_key.Approvals.ContainsKey("Miploo"));
+        Assert.True(_key.Approvals.ContainsKey("OneDrive"));
+        Assert.Equal(StartState.On, start.State);
+    }
+
+    [Theory]
+    [MemberData(nameof(ApprovalTable))]
+    public void TurningOffDeletesTheRunValueAndLeavesTheApprovalAlone(string approval, string run, StartState before)
+    {
+        _ = before;
+        Arrange(approval, run);
+        var approvalBefore = _key.Approvals.GetValueOrDefault("Miploo");
+        var start = Make();
+
+        start.Set(false);
+
+        Assert.False(_key.Values.ContainsKey("Miploo"));
+        Assert.Equal(approvalBefore, _key.Approvals.GetValueOrDefault("Miploo"));
+        Assert.Equal(0, _key.ApprovalDeletes);
+        Assert.Equal(StartState.Off, start.State);
+    }
+
+    /// <summary>The scenario of the review: disabled in Task Manager, then off and on again from the menu.</summary>
+    [Fact]
+    public void DisabledInTaskManagerThenOffAndOnAgainStartsAtLogin()
+    {
+        var start = Make();
+        start.Set(true);
+        _key.Approvals["Miploo"] = [0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Assert.Equal(StartState.Off, start.State);
+
+        start.Set(false);
+        start.Set(true);
+
+        Assert.Equal(StartState.On, start.State);
+        Assert.False(_key.Approvals.ContainsKey("Miploo"));
+    }
+
+    [Fact]
+    public void AnUnreadableApprovalWarnsOnceAndStaysAvailable()
+    {
+        _key.Values["Miploo"] = $"\"{Exe}\"";
+        _key.ApprovalReadFails = new IOException("locked");
+        var start = Make();
+
+        Assert.Equal(StartState.On, start.State);
+        Assert.Equal(StartState.On, start.State);
+        Assert.Single(_warnings);
+        start.Set(false);
+        Assert.Equal(StartState.Off, start.State);
+    }
+
+    [Theory]
+    [MemberData(nameof(Refusals))]
+    public void ARefusedApprovalDeleteIsUnavailableForTheSession(string kind)
+    {
+        _key.Approvals["Miploo"] = [0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        _key.ApprovalDeleteFails = Refusal(kind);
+        var start = Make();
+
+        start.Set(true);
+
+        Assert.Equal(StartState.Unavailable, start.State);
+        Assert.Single(_warnings);
+    }
+
+    [Fact]
+    public void ApprovalBytesAreReadByTheParityOfTheFirstByte()
+    {
+        Assert.False(StartWithWindows.DisabledByUser(null));
+        Assert.False(StartWithWindows.DisabledByUser([]));
+        Assert.False(StartWithWindows.DisabledByUser([0x02]));
+        Assert.False(StartWithWindows.DisabledByUser([0x00, 0x01]));
+        Assert.True(StartWithWindows.DisabledByUser([0x03]));
+        Assert.True(StartWithWindows.DisabledByUser([0x07, 0, 0, 0]));
+        Assert.True(StartWithWindows.DisabledByUser([0x01]));
+    }
+
+    // ---- which executable the entry may name (review M-5 c, d) ----
+
+    [Theory]
+    [InlineData(@"C:\Apps\Miploo\Miploo.exe", @"C:\Users\Ada\AppData\Local\Temp\", @"C:\Apps\Miploo\Miploo.exe")]
+    [InlineData(@"C:\Program Files\dotnet\dotnet.exe", @"C:\Temp\", null)]
+    [InlineData(@"/usr/local/share/dotnet/dotnet", "/tmp/", null)]
+    [InlineData(@"C:\Users\Ada\AppData\Local\Temp\Temp1_Miploo.zip\Miploo.exe", @"C:\Users\Ada\AppData\Local\Temp\", null)]
+    [InlineData(@"c:\users\ada\appdata\local\temp\Temp1_Miploo.zip\Miploo.exe", @"C:\Users\Ada\AppData\Local\Temp\", null)]
+    [InlineData(@"C:\Users\Ada\AppData\Local\TempApps\Miploo.exe", @"C:\Users\Ada\AppData\Local\Temp\", @"C:\Users\Ada\AppData\Local\TempApps\Miploo.exe")]
+    [InlineData(null, @"C:\Temp\", null)]
+    [InlineData("", @"C:\Temp\", null)]
+    public void OnlyAnInstalledAppIsOffered(string? processPath, string tempPath, string? expected)
+    {
+        Assert.Equal(expected, StartWithWindows.ExecutableFor(processPath, tempPath));
+    }
+
     private sealed class FakeRunKey : IRunKey
     {
         public Dictionary<string, string> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -247,6 +418,33 @@ public sealed class StartWithWindowsTests
                 throw error;
             }
             Values.Remove(name);
+        }
+
+        public Dictionary<string, byte[]> Approvals { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Exception? ApprovalReadFails { get; set; }
+
+        public Exception? ApprovalDeleteFails { get; set; }
+
+        public int ApprovalDeletes { get; private set; }
+
+        public byte[]? ReadApproval(string name)
+        {
+            if (ApprovalReadFails is { } error)
+            {
+                throw error;
+            }
+            return Approvals.GetValueOrDefault(name);
+        }
+
+        public void DeleteApproval(string name)
+        {
+            ApprovalDeletes++;
+            if (ApprovalDeleteFails is { } error)
+            {
+                throw error;
+            }
+            Approvals.Remove(name);
         }
     }
 }
