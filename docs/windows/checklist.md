@@ -1,7 +1,8 @@
 # Miploo Windows: ilk deneme listesi
 
-Bu liste ilk deneme sürümü içindir. Bu sürümde yalnızca örnek pet Boncuk vardır: yürür, sevilir, kaldırılıp
-bırakılır. Konuşma balonları, iki petin selamlaşması, ayarlar, kendi petini içe aktarma ve tur henüz yoktur.
+Bu liste deneme sürümleri içindir. Bu sürümde örnek pet Boncuk vardır: yürür, sevilir, kaldırılıp bırakılır,
+balonla konuşur ve başka bir petle karşılaşınca selamlaşır. Pati simgesinin tam menüsü, ayarlar, kendi petini
+içe aktarma ve tur henüz yoktur.
 
 ## İndirme ve çalıştırma
 
@@ -56,6 +57,45 @@ Varsa şunları da dene:
 | 19 | İkinci ekran | Pet ana ekranda yürür; ikinci ekrana sürüklenince boyutu değişmez | Boyutu değişir, tutma noktası kayar |
 | 20 | Dokunmatik ekran ya da kalem | Parmakla tutup sürükleyebilirsin | Sürükleme hemen kesilir |
 
+## Konuşma balonları
+
+Pet kendiliğinden arada bir konuşur; seversen ya da kaldırıp bırakırsan hemen tepki verir. Beklemeden görmek
+için çıkardığın klasörde adres çubuğuna `cmd` yazıp Enter'a bas, sonra:
+
+```
+Miploo.exe --demo-speech "Merhaba!"
+```
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 21 | Balondaki yazı | Keskin, okunaklı; ç, ğ, ş, ı, İ, ö, ü doğru | Bulanık, eksik ya da yanlış harf |
+| 22 | Balonun yeri | Petin hemen üstünde, kuyruğu pete bakar | Petten uzak, petin üstüne biner ya da petin arkasında kalır |
+| 23 | Pet ekran kenarındayken | Balon ekranın içinde kalır | Balonun bir kısmı ekran dışında |
+| 24 | Balona tıkla | Tıklama arkadaki pencereye geçer | Tıklama yutulur |
+| 25 | Balonun çevresi | Saydam | Siyah, beyaz ya da pembe kutu ya da kenar |
+| 26 | Balon belirirken ve yazı uzarken | Yumuşak, yerinde | Sıçrama, titreme, bir an eski yazı |
+| 27 | Pet yürürken konuşursa | Balon petle birlikte gider | Geride kalır ya da zıplar |
+
+## Selamlaşma
+
+İki pet gerekir. İçe aktarma penceresi henüz olmadığı için deneme seçeneği kullan. Önce çalışan Miploo'dan
+çık, sonra:
+
+```
+Miploo.exe --root C:\MiplooDeneme --demo-pets 2 --demo-meet
+```
+
+Bu komut ayrı bir klasör kullanır, kendi pet klasörüne dokunmaz. İki pet karşı karşıya başlar; buluşmaları
+birkaç dakika sürebilir, çünkü arada oturup uyuyabilirler. Denemeden sonra `C:\MiplooDeneme` klasörünü
+silebilirsin.
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 28 | İki pet yaklaşınca | Dururlar, birbirine dönerler | Birbirinin içinden geçer, yanlış yöne bakar |
+| 29 | Selam | Biri konuşur, diğeri yanıt verir; aynı anda tek balon | İki balon üst üste, hiç balon yok |
+| 30 | Sonra | Ayrılıp yürümeye devam ederler | Yerlerinde donup kalırlar |
+| 31 | Selamlaşırken birini sürükle | Selamlaşma biter, diğeri yürümeye devam eder | Diğeri donup kalır, balon asılı kalır |
+
 ## Bilinen eksikler
 
 - Pet tam ekran uygulamaların (video, oyun, sunum) üstünde kalır. Sonraki sürümde düzeltilecek.
@@ -66,7 +106,7 @@ Varsa şunları da dene:
 
 1. Uygulamadan çık.
 2. `%LOCALAPPDATA%\Miploo\miploo.log` dosyasını kopyala.
-3. 2. ya da 7. madde yanlışsa şunu da dene. Çıkardığın klasörde adres çubuğuna `cmd` yazıp Enter'a bas, sonra:
+3. 2., 7., 24. ya da 25. madde yanlışsa şunu da dene. Çıkardığın klasörde adres çubuğuna `cmd` yazıp Enter'a bas, sonra:
 
    ```
    Miploo.exe --window-mode region
