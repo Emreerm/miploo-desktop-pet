@@ -31,6 +31,10 @@
     <Content Include="../../../Tests/ScreenPetCoreTests/Fixtures/sample-grid8.png"
              Link="Fixtures/sample-grid8.png"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The one-row walk sheet the import window tests load. -->
+    <Content Include="../../../Tests/ScreenPetCoreTests/Fixtures/sample-walk.png"
+             Link="Fixtures/sample-walk.png"
+             CopyToOutputDirectory="PreserveNewest" />
     <!-- Speech bubbles rendered by the Mac's own code (Fixtures/bubbles/README.md), compared pixel for pixel. The
          generator (Swift, macOS only) stays out of the build and the output. -->
     <Content Include="Fixtures/bubbles/**/*"

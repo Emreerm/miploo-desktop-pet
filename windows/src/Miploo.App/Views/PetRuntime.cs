@@ -40,7 +40,7 @@ internal sealed class PetRuntime
     {
         _context = context;
         _desktop = desktop;
-        _library = new PetLibrary(context.DataRoot, new NoRecycleBin(), new NoChangeSignal(), LockTimeout);
+        _library = new PetLibrary(context.DataRoot, context.Platform.RecycleBin(context.DataRoot), new NoChangeSignal(), LockTimeout);
         _screens = new AvaloniaScreens();
         _bubbles = BubbleResources.Bundled(line => context.Log.Write(line));
         var speech = new SpeechWiring(
@@ -246,13 +246,6 @@ internal sealed class PetRuntime
         public bool CheckAccess() => Dispatcher.UIThread.CheckAccess();
 
         public void Post(Action action) => Dispatcher.UIThread.Post(action);
-    }
-
-    /// <summary>Nothing removes pets yet (the import window comes later).</summary>
-    private sealed class NoRecycleBin : IRecycleBin
-    {
-        public void MoveToRecycleBin(string folderPath) =>
-            throw new InvalidOperationException("Removing pets is not available in this version.");
     }
 
     /// <summary>No signal of its own: the library watcher sees every write, the app's own included.</summary>

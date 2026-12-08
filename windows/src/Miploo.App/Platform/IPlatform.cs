@@ -35,6 +35,11 @@ public interface IPlatform
     /// gives one.</summary>
     IClipboardText Clipboard => NoClipboardText.Instance;
 
+    /// <summary>Where a removed pet's folder goes: the Recycle Bin on Windows
+    /// (<see cref="Windows.WindowsRecycleBin"/>), otherwise <c>&lt;data root&gt;/.trash/</c>
+    /// (<see cref="TrashFolderRecycleBin"/>). Never a permanent delete.</summary>
+    Miploo.Core.IRecycleBin RecycleBin(string dataRoot) => new TrashFolderRecycleBin(dataRoot);
+
     /// <summary>The user's preferred UI languages, most preferred first (BCP 47 names such as <c>tr-TR</c>).
     /// Called on every string lookup through <c>L10n.SetSystemLanguages</c>, so it must be cheap and
     /// thread-safe.</summary>

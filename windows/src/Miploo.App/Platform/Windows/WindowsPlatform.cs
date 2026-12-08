@@ -24,6 +24,9 @@ public sealed class WindowsPlatform : IPlatform
 
     public IClipboardText Clipboard { get; }
 
+    /// <summary>The Recycle Bin (<c>SHFileOperationW</c>).</summary>
+    public Miploo.Core.IRecycleBin RecycleBin(string dataRoot) => new WindowsRecycleBin();
+
     public IWindowStyler Windows { get; }
     public IPointer Pointer { get; } = new WindowsPointer();
     public IMonotonicClock Clock { get; } = new StopwatchClock();
