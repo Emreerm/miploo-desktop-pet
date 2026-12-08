@@ -13,8 +13,11 @@ namespace Miploo.App.Views.Import;
 /// <param name="Panel">A raised surface (Mac <c>controlBackgroundColor</c>).</param>
 /// <param name="Hairline">Borders and dividers (Mac <c>separatorColor</c>).</param>
 /// <param name="Secondary">Secondary text and quiet outlines (Mac <c>Color.secondary</c>).</param>
+/// <param name="Orange">Warnings (Mac <c>Color.orange</c>).</param>
+/// <param name="Green">Saved (Mac <c>Color.green</c>).</param>
+/// <param name="Bar">The footer's background (Mac <c>.bar</c>).</param>
 internal sealed record ImportPalette(Color Accent, Color CheckerLight, Color CheckerDark, Color Panel, Color Hairline,
-                                     Color Secondary);
+                                     Color Secondary, Color Orange, Color Green, Color Bar);
 
 /// <summary>Visual tokens for the import window (Swift <c>ImportStyle</c>, Import/ImportStyle.swift): the Mac's
 /// colours in light and dark, and its sizes in DIPs (a Mac point is a DIP).</summary>
@@ -29,7 +32,10 @@ internal static class ImportStyle
         CheckerDark: Gray(0.93),
         Panel: Color.FromRgb(0xFF, 0xFF, 0xFF),
         Hairline: Color.FromArgb(0x1A, 0x00, 0x00, 0x00),
-        Secondary: Color.FromArgb(0x9E, 0x00, 0x00, 0x00));
+        Secondary: Color.FromArgb(0x9E, 0x00, 0x00, 0x00),
+        Orange: Color.FromRgb(0xFF, 0x95, 0x00),
+        Green: Color.FromRgb(0x34, 0xC7, 0x59),
+        Bar: Color.FromRgb(0xF3, 0xF3, 0xF3));
 
     public static ImportPalette Dark { get; } = new(
         Accent: Rgb(1.00, 0.42, 0.71),
@@ -37,7 +43,10 @@ internal static class ImportStyle
         CheckerDark: Gray(0.21),
         Panel: Color.FromRgb(0x2B, 0x2B, 0x2B),
         Hairline: Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF),
-        Secondary: Color.FromArgb(0xC5, 0xFF, 0xFF, 0xFF));
+        Secondary: Color.FromArgb(0xC5, 0xFF, 0xFF, 0xFF),
+        Orange: Color.FromRgb(0xFF, 0x9F, 0x0A),
+        Green: Color.FromRgb(0x30, 0xD1, 0x58),
+        Bar: Color.FromRgb(0x20, 0x20, 0x20));
 
     /// <summary>The Mac's window size; the height is the ideal one (<see cref="ImportWindowFit"/> fits it).</summary>
     public static Size WindowSize { get; } = new(ImportWindowFit.IdealWidth, ImportWindowFit.IdealHeight);
@@ -59,6 +68,15 @@ internal static class ImportStyle
 
     /// <summary>Dash and gap lengths of the drop outline, in DIPs.</summary>
     public static IReadOnlyList<double> DropDash { get; } = [6, 5];
+
+    /// <summary>Frame tiles in step 2 (Swift <c>FrameTile.side</c>).</summary>
+    public const double FrameTile = 62;
+
+    /// <summary>The animated preview in step 3.</summary>
+    public static Size PreviewSize { get; } = new(300, 184);
+
+    /// <summary>The ghost walk frame behind another action's preview.</summary>
+    public const double GhostOpacity = 0.3;
 
     public const double StepTitleSize = 13;
     public const double BadgeSize = 12;

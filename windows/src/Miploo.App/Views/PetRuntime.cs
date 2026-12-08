@@ -107,20 +107,21 @@ internal sealed class PetRuntime
         Dispatcher.UIThread.Post(() => ShowPets(pets));
     }
 
-    /// <summary>The tray's Import item and <c>--open-import [path]</c>: opens the import window or brings it forward
-    /// (part 5 Task 3, first slice: a chosen or dropped file is logged; the models load it from Task 4 on).</summary>
+    /// <summary>The tray's Import item and <c>--open-import [path]</c>: opens the import window or brings it forward;
+    /// a path is loaded as if dropped. Needs the settings (the selected pet is kept there).</summary>
     private void OpenImport(string? path)
     {
-        if (_stopped)
+        if (_stopped || _settings is not { } settings)
         {
             return;
         }
         try
         {
-            _import ??= new ImportWindowController(
-                () => new ImportWindow(StorageImageFilePicker.Instance, () => L10n.CurrentLanguage, line => Write($"{line}"),
-                    _context.Platform.Pointer),
-                chosen => Write($"import: file chosen ({Path.GetFileName(chosen)})"));
+            _import ??= new ImportWindowController(_library, settings, new SkiaImageFile(),
+                new BackgroundImportWork(new DispatcherUiThread()),
+                actions => new ImportWindow(actions, StorageImageFilePicker.Instance, () => L10n.CurrentLanguage,
+                    line => Write($"{line}"), _context.Platform.Pointer),
+                line => Write($"{line}"));
             _import.Open(path);
         }
         catch (Exception error)
@@ -202,8 +203,8 @@ internal sealed class PetRuntime
         }
         if (_settings is { } languageSource)
         {
-            // The import window draws its texts again when the language changes (it compares the language itself).
-            languageSource.Changed += () => Dispatcher.UIThread.Post(() => _import?.LanguageChanged());
+            // The import window draws itself again when a setting changes (the language, every pet hidden).
+            languageSource.Changed += () => Dispatcher.UIThread.Post(() => _import?.SettingsChanged());
         }
         if (_context.Options.OpenImport)
         {

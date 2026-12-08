@@ -594,9 +594,12 @@ public sealed class LibraryWatcherWriteTests : LibraryWatcherFolders
         AssertCallbackAndSettle("a pet.json save");
     }
 
-    /// <summary>Frames, settings and the log are not the library's index or manifests.</summary>
+    /// <summary>Frames, settings and the log written among the library's files: the watcher still calls back for the
+    /// index after them. Which names count is the rules test <c>OnlyTheIndexPetFoldersAndManifestsCount</c> (frames,
+    /// settings.json, the log, temp files, short names); a real watcher cannot show silence reliably, because a late
+    /// notification from the set-up is indistinguishable from one for these files (CI flake, part 5).</summary>
     [Fact]
-    public void OtherFilesDoNotCallBack()
+    public void OtherFilesAmongTheLibrarysLeaveTheIndexCallingBack()
     {
         MakeLibrary("a1");
         using var watcher = Watch();
@@ -605,8 +608,9 @@ public sealed class LibraryWatcherWriteTests : LibraryWatcherFolders
         File.WriteAllText(Path.Combine(Pets, "a1", "walk", "frame-00.png"), "x");
         File.WriteAllText(Path.Combine(Root, "settings.json"), "{}");
         File.WriteAllText(Path.Combine(Root, "miploo.log"), "line");
+        ReplaceAtomically(Path.Combine(Root, "pets.json"), "{\"v\":3}");
 
-        Assert.False(_signal.Wait(Quiet, TestContext.Current.CancellationToken), "a callback for files outside the library's index and manifests");
+        AssertCallbackAndSettle("a pets.json write after other files");
     }
 }
 

@@ -45,32 +45,43 @@ internal sealed class StorageImageFilePicker : IImageFilePicker
 }
 
 /// <summary>The import window (Swift <c>ImportWindowController.makeWindow</c> and <c>ImportWindowContent</c>): a normal
-/// titled window, not resizable, fitted to the work area of the display under the pointer and centred in it; the
-/// whole window takes a dropped file, and while a file is dragged over it the drop zone lights up (or, when the drop
-/// zone is not on screen, the whole window does).</summary>
-/// <remarks>Part 5 Task 3, first slice: the body is step 1's empty drop zone; the pet strip, action picker and steps
-/// come with the models. Light and dark follow the system. Call everything on the UI thread.</remarks>
+/// titled window, not resizable, fitted to the work area of the display under the pointer and centred in it. The pet
+/// strip runs along the top; below it the selected pet's import, or, with no pet selected, why not. The whole window
+/// takes a dropped file while a pet is selected; while a file is dragged over it the drop zone lights up (or, when the
+/// drop zone is not on screen, the whole window does).</summary>
+/// <remarks>Light and dark follow the system. The window draws what its models say, again on every change; the
+/// controller decides everything else. Call everything on the UI thread.</remarks>
 internal sealed class ImportWindow : Window, IImportWindowView
 {
+    private readonly IImportWindowActions _actions;
     private readonly IImageFilePicker _picker;
     private readonly Func<string> _language;
     private readonly Action<string> _warn;
     private readonly IPointer? _pointer;
     private readonly Panel _highlight;
     private readonly TextBlock _highlightLabel;
+    private readonly Panel _bodyHost = new();
+    private readonly Avalonia.Controls.Shapes.Rectangle _stripDivider = new() { Height = 1, IsHitTestVisible = false };
+    private PetLibraryModel? _pets;
+    private ImportModel? _model;
+    private ImportBodyView? _body;
     private string? _shownLanguage;
     private bool _picking;
     private bool _targeted;
 
+    /// <param name="actions">Hears every request (the controller).</param>
     /// <param name="picker">The file dialog.</param>
     /// <param name="language">The language texts are drawn in (<see cref="L10n.CurrentLanguage"/> in the app).</param>
     /// <param name="warn">Gets a line for a failure (the file dialog refused to open).</param>
     /// <param name="pointer">Chooses the display the window opens on; the primary display without it.</param>
-    public ImportWindow(IImageFilePicker picker, Func<string> language, Action<string> warn, IPointer? pointer = null)
+    public ImportWindow(IImportWindowActions actions, IImageFilePicker picker, Func<string> language, Action<string> warn,
+                        IPointer? pointer = null)
     {
+        ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(picker);
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(warn);
+        _actions = actions;
         _picker = picker;
         _language = language;
         _warn = warn;
@@ -82,13 +93,13 @@ internal sealed class ImportWindow : Window, IImportWindowView
         WindowStartupLocation = WindowStartupLocation.Manual;
         SizeToContent = SizeToContent.Manual;
 
-        DropZone = new DropZoneView(() => _ = ChooseFile());
-        var body = new ScrollViewer
-        {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-            Content = new Border { Padding = new Thickness(24, 18, 24, 18), Child = DropZone },
-        };
+        Strip = new PetStripView(actions);
+        var root = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(Strip, Dock.Top);
+        DockPanel.SetDock(_stripDivider, Dock.Top);
+        root.Children.Add(Strip);
+        root.Children.Add(_stripDivider);
+        root.Children.Add(_bodyHost);
         _highlightLabel = new TextBlock { FontSize = 13, FontWeight = FontWeight.SemiBold };
         _highlight = new Panel
         {
@@ -109,23 +120,32 @@ internal sealed class ImportWindow : Window, IImportWindowView
                 },
             },
         };
-        Content = new Panel { Children = { body, _highlight } };
+        Content = new Panel { Children = { root, _highlight } };
 
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragEnterEvent, OnDragOver);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => SetTargeted(false));
         AddHandler(DragDrop.DropEvent, OnDrop);
-        ActualThemeVariantChanged += (_, _) => ApplyLook();
+        ActualThemeVariantChanged += (_, _) => Refresh();
         Opened += (_, _) => FitToFrame();
-        Closed += (_, _) => ClosedView?.Invoke();
+        Closing += (_, e) =>
+        {
+            // The close button (and Alt+F4) asks; the controller's own Close and the app shutting down do not.
+            if (!e.IsProgrammatic && !_actions.CloseRequested())
+            {
+                e.Cancel = true;
+            }
+        };
+        Closed += (_, _) =>
+        {
+            Unbind();
+            ClosedView?.Invoke();
+        };
 
-        ShowTexts();
-        ApplyLook();
+        Refresh();
         Fit(ImportWindowFit.EstimatedTitleBarHeight);
     }
-
-    public event Action<string>? FileChosen;
 
     event Action? IImportWindowView.Closed
     {
@@ -135,8 +155,19 @@ internal sealed class ImportWindow : Window, IImportWindowView
 
     private event Action? ClosedView;
 
-    /// <summary>Step 1's drop zone.</summary>
-    internal DropZoneView DropZone { get; }
+    internal PetStripView Strip { get; }
+
+    /// <summary>The selected pet's import (null with no pet selected).</summary>
+    internal ImportBodyView? Body => _body;
+
+    /// <summary>Step 1's drop zone (null with no pet selected).</summary>
+    internal DropZoneView? DropZone => _body?.Sheet.DropZone;
+
+    /// <summary>The text shown with no pet selected (null while a pet is).</summary>
+    internal TextBlock? UnavailableText { get; private set; }
+
+    /// <summary>The question on screen (tests).</summary>
+    internal ConfirmDialog? Question { get; private set; }
 
     /// <summary>The window-wide drop highlight is on screen.</summary>
     internal bool ShowsWindowHighlight => _highlight.IsVisible;
@@ -144,9 +175,8 @@ internal sealed class ImportWindow : Window, IImportWindowView
     /// <summary>A file is being dragged over the window.</summary>
     internal bool IsDropTargeted => _targeted;
 
-    /// <summary>Step 1's large drop zone is on screen (always, until the models say otherwise); while it is, it
-    /// lights up itself instead of the whole window.</summary>
-    internal bool ShowsDropZone => DropZone.IsVisible;
+    /// <summary>Step 1's large drop zone is on screen; while it is, it lights up itself instead of the whole window.</summary>
+    internal bool ShowsDropZone => DropZone is { IsVisible: true };
 
     internal string HighlightText => _highlightLabel.Text ?? "";
 
@@ -165,17 +195,139 @@ internal sealed class ImportWindow : Window, IImportWindowView
         Activate();
     }
 
-    public void ShowTexts()
+    public void Show(PetLibraryModel pets, ImportModel? model)
+    {
+        ArgumentNullException.ThrowIfNull(pets);
+        if (!ReferenceEquals(pets, _pets))
+        {
+            if (_pets is not null)
+            {
+                _pets.Changed -= Refresh;
+            }
+            _pets = pets;
+            pets.Changed += Refresh;
+        }
+        if (!ReferenceEquals(model, _model))
+        {
+            if (_model is not null)
+            {
+                _model.Changed -= Refresh;
+            }
+            _model = model;
+            _body = null;
+            if (model is not null)
+            {
+                model.Changed += Refresh;
+                _body = new ImportBodyView(_actions, model);
+            }
+        }
+        Refresh();
+    }
+
+    /// <summary>Draws everything again from the models, in the current language and theme.</summary>
+    public void Refresh()
     {
         var language = _language();
-        if (language == _shownLanguage)
-        {
-            return;
-        }
+        var palette = ImportStyle.For(ActualThemeVariant);
         _shownLanguage = language;
         Title = L10n.String(L10n.Key.ImportWindowTitle, language);
-        DropZone.ShowTexts(language);
         _highlightLabel.Text = L10n.String(L10n.Key.ImportDropTitle, language);
+        _stripDivider.Fill = new ImmutableSolidColorBrush(palette.Hairline);
+        ApplyLook();
+        if (_pets is not { } pets)
+        {
+            Strip.IsVisible = false;
+            return;
+        }
+        Strip.IsVisible = true;
+        Strip.Update(pets, language, palette);
+        if (_body is { } body)
+        {
+            UnavailableText = null;
+            if (!ReferenceEquals(_bodyHost.Children.FirstOrDefault(), body))
+            {
+                _bodyHost.Children.Clear();
+                _bodyHost.Children.Add(body);
+            }
+            body.Update(language, palette);
+        }
+        else
+        {
+            _bodyHost.Children.Clear();
+            _bodyHost.Children.Add(Unavailable(pets, language, palette));
+        }
+        if (_targeted)
+        {
+            SetTargeted(true);
+        }
+    }
+
+    public void PickFile() => _ = ChooseFile();
+
+    public void Ask(ImportQuestion question, Action<bool> answer)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+        ArgumentNullException.ThrowIfNull(answer);
+        var dialog = new ConfirmDialog(question, _shownLanguage ?? _language(), ImportStyle.For(ActualThemeVariant), proceed =>
+        {
+            Question = null;
+            answer(proceed);
+        });
+        Question = dialog;
+        _ = dialog.ShowDialog(this);
+    }
+
+    void IImportWindowView.Close() => Close();
+
+    /// <summary>The library was unreadable when the window opened, or an outside change left it with no pets (the
+    /// window then waits for New Pet rather than creating one itself).</summary>
+    private StackPanel Unavailable(PetLibraryModel pets, string language, ImportPalette palette)
+    {
+        var problem = LibraryNotice(pets, language);
+        var icon = problem is null ? (Control)new PawGlyph(22, palette.Secondary) : Glyph.Of(Glyph.Warning, 22, palette.Orange);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        UnavailableText = Ui.Text(problem ?? L10n.String(L10n.Key.PetsEmpty, language), 12, palette.Secondary, wrap: true);
+        UnavailableText.TextAlignment = TextAlignment.Center;
+        UnavailableText.MaxWidth = 360;
+        UnavailableText.HorizontalAlignment = HorizontalAlignment.Center;
+        var panel = new StackPanel
+        {
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { icon, UnavailableText },
+        };
+        if (pets.Notice is { } notice)
+        {
+            var line = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 5,
+                Margin = new Thickness(0, 4, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { Glyph.Of(Glyph.Info, 12, palette.Secondary), Ui.Text(notice.String(language), 12, palette.Secondary) },
+            };
+            panel.Children.Add(line);
+        }
+        return panel;
+    }
+
+    /// <summary>Why the strip and Save are disabled, while the library cannot be read.</summary>
+    internal static string? LibraryNotice(PetLibraryModel pets, string language) =>
+        pets.LibraryProblem is { } key
+            ? $"{L10n.String(key, language)}. {L10n.String(L10n.Key.PetLibraryPaused, language)}"
+            : null;
+
+    private void Unbind()
+    {
+        if (_pets is not null)
+        {
+            _pets.Changed -= Refresh;
+        }
+        if (_model is not null)
+        {
+            _model.Changed -= Refresh;
+        }
     }
 
     /// <summary>Opens the file dialog (Choose File). One at a time; a dialog that cannot open is logged and leaves
@@ -192,7 +344,7 @@ internal sealed class ImportWindow : Window, IImportWindowView
             var path = await _picker.Pick(this, _shownLanguage ?? _language()).ConfigureAwait(true);
             if (!string.IsNullOrEmpty(path))
             {
-                FileChosen?.Invoke(path);
+                _actions.FileChosen(path);
             }
         }
 #pragma warning disable CA1031 // A dialog the system refuses must not take the window down; it is logged.
@@ -226,7 +378,8 @@ internal sealed class ImportWindow : Window, IImportWindowView
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        var accepts = e.DataTransfer.Contains(DataFormat.File);
+        // With no pet selected there is nothing to import into (Swift `handleDrop`).
+        var accepts = _model is not null && e.DataTransfer.Contains(DataFormat.File);
         e.DragEffects = accepts ? DragDropEffects.Copy : DragDropEffects.None;
         SetTargeted(accepts);
     }
@@ -234,19 +387,22 @@ internal sealed class ImportWindow : Window, IImportWindowView
     private void OnDrop(object? sender, DragEventArgs e)
     {
         SetTargeted(false);
-        var path = DroppedPath(e.DataTransfer);
+        var path = _model is null ? null : DroppedPath(e.DataTransfer);
         e.DragEffects = path is null ? DragDropEffects.None : DragDropEffects.Copy;
         e.Handled = true;
         if (path is not null)
         {
-            FileChosen?.Invoke(path);
+            _actions.DropFile(path);
         }
     }
 
     private void SetTargeted(bool targeted)
     {
         _targeted = targeted;
-        DropZone.IsTargeted = targeted && ShowsDropZone;
+        if (DropZone is { } zone)
+        {
+            zone.IsTargeted = targeted && ShowsDropZone;
+        }
         _highlight.IsVisible = targeted && !ShowsDropZone;
     }
 

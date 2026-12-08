@@ -1,21 +1,33 @@
+using System.Text.Json.Nodes;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Miploo.App.Shell.Import;
 using Miploo.App.Views.Import;
 using Miploo.Core;
 
 namespace Miploo.App.Tests.Import;
 
-/// <summary>Part 5 Task 3, first slice, on the headless platform: the import window's texts in both languages, its
-/// size, Choose File through the picker, and a file dropped anywhere on the window, with the drop zone or the
-/// whole window lit while a file is over it.</summary>
-public sealed class ImportWindowTests
+/// <summary>Part 5 Task 3 on the headless platform, with the real controller and models: the window's texts in both
+/// languages and its size; the pet strip, the action picker and step 1 show what the models say (empty, working,
+/// failed, loaded); Choose File and a file dropped anywhere reach the import; the drop zone, or the whole window,
+/// lights up while a file is over it; questions are asked in the window with Cancel as the default.</summary>
+public sealed class ImportWindowTests : IDisposable
 {
+    private readonly ImportHarness _harness = new();
+    private readonly List<string> _warnings = [];
+    private string _language = "en";
+
+    public void Dispose() => _harness.Dispose();
+
     private sealed class FakePicker : IImageFilePicker
     {
         public List<(TopLevel Owner, string Language)> Calls { get; } = [];
@@ -47,15 +59,9 @@ public sealed class ImportWindowTests
         public void Dispose() => Directory.Delete(_root, recursive: true);
     }
 
-    private static string FilePath(string name) =>
-        OperatingSystem.IsWindows() ? $@"C:\sheets\{name}" : $"/sheets/{name}";
-
     private static IStorageItem Item(TopLevel top, string path) =>
         top.StorageProvider.TryGetFileFromPathAsync(path).GetAwaiter().GetResult()
             ?? throw new InvalidOperationException($"no storage item for {path}");
-
-    private static ImportWindow Make(FakePicker picker, Func<string>? language = null, List<string>? warnings = null) =>
-        new(picker, language ?? (() => "en"), line => warnings?.Add(line));
 
     private static IDataTransfer Files(params IStorageItem[] items)
     {
@@ -77,6 +83,37 @@ public sealed class ImportWindowTests
     private static DragEventArgs Drag(RoutedEvent<DragEventArgs> routedEvent, IDataTransfer data, Interactive target) =>
         new(routedEvent, data, target, new Point(10, 10), KeyModifiers.None);
 
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    /// <summary>Opens the window through the controller and reads the library; with <paramref name="read"/> false the
+    /// library read is left pending.</summary>
+    private (ImportWindowController Controller, ImportWindow Window) Open(FakePicker? picker = null, bool read = true)
+    {
+        ImportWindow? window = null;
+        var controller = _harness.Controller(actions =>
+            window = new ImportWindow(actions, picker ?? new FakePicker(), () => _language, _warnings.Add));
+        controller.Open();
+        if (read)
+        {
+            _harness.Work.RunAll();
+        }
+        Dispatcher.UIThread.RunJobs();
+        return (controller, window!);
+    }
+
+    private void Run()
+    {
+        _harness.Work.RunAll();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static string Name(Control control) => AutomationProperties.GetName(control) ?? "";
+
+    private static IEnumerable<string> Texts(Control root) =>
+        root.GetLogicalDescendants().OfType<TextBlock>().Select(block => block.Text ?? "");
+
+    // MARK: - Texts and size
+
     [Theory]
     [InlineData("en")]
     [InlineData("tr")]
@@ -84,15 +121,23 @@ public sealed class ImportWindowTests
     {
         HeadlessApp.Run(() =>
         {
-            var window = Make(new FakePicker(), () => language);
+            _language = language;
+            var (_, window) = Open();
+            var zone = window.DropZone!;
 
             Assert.Equal(L10n.String(L10n.Key.ImportWindowTitle, language), window.Title);
-            Assert.Equal(L10n.String(L10n.Key.ImportDropTitle, language), window.DropZone.Title.Text);
-            Assert.Equal(L10n.String(L10n.Key.ImportDropSubtitle, language), window.DropZone.Subtitle.Text);
-            Assert.Equal(L10n.String(L10n.Key.ImportChooseFile, language), window.DropZone.ChooseButton.Content);
+            Assert.Equal(L10n.String(L10n.Key.ImportDropTitle, language), zone.Title.Text);
+            Assert.Equal(L10n.String(L10n.Key.ImportDropSubtitle, language), zone.Subtitle.Text);
+            Assert.Equal(L10n.String(L10n.Key.ImportChooseFile, language), zone.ChooseButton.Content);
             Assert.Equal(L10n.String(L10n.Key.ImportDropTitle, language), window.HighlightText);
-            Assert.Equal(L10n.String(L10n.Key.ImportDropAccessibility, language),
-                Avalonia.Automation.AutomationProperties.GetName(window.DropZone));
+            Assert.Equal(L10n.String(L10n.Key.ImportDropAccessibility, language), Name(zone));
+            Assert.Equal(PetAction.GridOrder.Select(action => L10n.String(ImportText.TitleKey(action), language)),
+                window.Body!.Picker.Chips.Select(Name));
+            Assert.Equal([L10n.String(L10n.Key.ImportStepSheet, language), L10n.String(L10n.Key.ImportStepFrames, language),
+                L10n.String(L10n.Key.ImportStepSize, language)], window.Body.Steps.Select(step => step.Title));
+            Assert.Equal(L10n.String(L10n.Key.PetNew, language), Name(window.Strip.AddButton!));
+            Assert.Equal([L10n.String(L10n.Key.PetRename, language), L10n.String(L10n.Key.PetDelete, language)],
+                window.Strip.TrailingButtons.Select(Name));
             window.Close();
         });
     }
@@ -102,17 +147,18 @@ public sealed class ImportWindowTests
     {
         HeadlessApp.Run(() =>
         {
-            var language = "en";
-            var window = Make(new FakePicker(), () => language);
+            var (controller, window) = Open();
             window.Show();
 
-            language = "tr";
-            ((IImportWindowView)window).ShowTexts();
+            _language = "tr";
+            controller.SettingsChanged();
 
             Assert.Equal(L10n.String(L10n.Key.ImportWindowTitle, "tr"), window.Title);
-            Assert.Equal(L10n.String(L10n.Key.ImportDropTitle, "tr"), window.DropZone.Title.Text);
+            Assert.Equal(L10n.String(L10n.Key.ImportDropTitle, "tr"), window.DropZone!.Title.Text);
             Assert.Equal(L10n.String(L10n.Key.ImportChooseFile, "tr"), window.DropZone.ChooseButton.Content);
             Assert.Equal(L10n.String(L10n.Key.ImportDropTitle, "tr"), window.HighlightText);
+            Assert.Equal(L10n.String(L10n.Key.ActionWalk, "tr"), Name(window.Body!.Picker.Chips.First()));
+            Assert.Equal(L10n.String(L10n.Key.PetNew, "tr"), Name(window.Strip.AddButton!));
             window.Close();
         });
     }
@@ -122,8 +168,7 @@ public sealed class ImportWindowTests
     {
         HeadlessApp.Run(() =>
         {
-            var window = Make(new FakePicker());
-            ((IImportWindowView)window).Open();
+            var (_, window) = Open();
 
             Assert.True(window.ShowInTaskbar);
             Assert.True(window.ShowActivated);
@@ -132,46 +177,437 @@ public sealed class ImportWindowTests
             Assert.Equal(ImportWindowFit.IdealWidth, window.Width);
             Assert.InRange(window.Height, ImportWindowFit.MinimumHeight, ImportWindowFit.IdealHeight);
             Assert.True(window.IsVisible);
+            Assert.Equal(ImportStyle.PetStripHeight, window.Strip.Height);
             window.Close();
         });
     }
 
     [Fact]
-    public void ChooseFileHandsThePickedFileOn()
+    public void ClosingTheWindowDropsItsModels()
     {
         HeadlessApp.Run(() =>
         {
-            var picker = new FakePicker { Answer = () => Task.FromResult<string?>(FilePath("cat.png")) };
-            var window = Make(picker, () => "tr");
-            var chosen = new List<string>();
-            window.FileChosen += chosen.Add;
-            window.Show();
+            var (controller, window) = Open();
 
-            window.DropZone.ChooseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.Close();
 
-            Assert.Equal([FilePath("cat.png")], chosen);
-            var call = Assert.Single(picker.Calls);
-            Assert.Same(window, call.Owner);
-            Assert.Equal("tr", call.Language);
+            Assert.False(controller.IsOpen);
+            Assert.Null(controller.Model);
+        });
+    }
+
+    // MARK: - Step 1's states
+
+    [Fact]
+    public void BeforeTheLibraryIsReadNoPetIsSelected()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (_, window) = Open(read: false);
+
+            Assert.Null(window.Body);
+            Assert.Equal(L10n.String(L10n.Key.PetsEmpty, "en"), window.UnavailableText?.Text);
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void WhileASheetIsReadTheDropZoneSaysSo(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            var (controller, window) = Open();
+
+            controller.FileChosen(ImportFiles.Walk);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(DropZoneView.State.Processing, window.DropZone!.Shown);
+            Assert.True(window.DropZone.Spinner.IsVisible);
+            Assert.False(window.DropZone.ChooseButton.IsVisible);
+            Assert.Equal(L10n.String(L10n.Key.ImportProcessing, language), window.DropZone.Subtitle.Text);
+            Assert.True(window.ShowsDropZone);
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void ASheetThatCannotBeUsedSaysWhyInTheDropZone(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            var (controller, window) = Open();
+            var photo = _harness.Files.Write("photo.png", ImportFiles.Photo());
+
+            controller.FileChosen(photo);
+            Run();
+
+            var error = controller.Model!.ErrorMessage;
+            Assert.NotNull(error);
+            Assert.Equal(DropZoneView.State.Failed, window.DropZone!.Shown);
+            Assert.Equal(L10n.String(L10n.Key.ImportFailedTitle, language), window.DropZone.Title.Text);
+            Assert.Equal(error.String(language), window.DropZone.Subtitle.Text);
+            Assert.True(window.DropZone.ChooseButton.IsVisible);
+            Assert.False(window.DropZone.Spinner.IsVisible);
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void ALoadedSheetCollapsesToARow(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            var (controller, window) = Open();
+
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+
+            var sheet = window.Body!.Sheet;
+            Assert.False(window.ShowsDropZone);
+            Assert.NotNull(sheet.LoadedRow);
+            Assert.Equal("sample-walk.png", sheet.LoadedName?.Text);
+            Assert.Equal(L10n.Format(L10n.Key.ImportFoundFrames, language, controller.Model!.DetectedCount), sheet.LoadedFound?.Text);
+            Assert.Equal(L10n.String(L10n.Key.ImportChooseAnother, language), sheet.ChooseAnother?.Content);
+            Assert.Contains(sheet.LoadedRow.GetLogicalDescendants().OfType<PixelImage>(),
+                image => ReferenceEquals(image.Sprite, controller.Model.SourceImage));
+            Assert.All(window.Body.Steps, step => Assert.True(step.IsActive));
             window.Close();
         });
     }
 
     [Fact]
-    public void ACancelledPickerChoosesNothing()
+    public void AGridSheetSaysHowManyRowsAndReviewsThem()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+
+            controller.FileChosen(ImportFiles.Grid);
+            Run();
+
+            var grid = controller.Model!.Grid!;
+            Assert.Equal(L10n.Format(L10n.Key.ImportGridFoundRows, "en", grid.Rows.Count), window.Body!.Sheet.LoadedFound?.Text);
+            Assert.Null(window.Body.Banner);
+            Assert.Equal(L10n.String(L10n.Key.ImportStepReview, "en"), window.Body.Steps.Last().Title);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void ASingleRowSheetOffersTheOneImagePath()
     {
         HeadlessApp.Run(() =>
         {
             var picker = new FakePicker();
-            var window = Make(picker);
-            var chosen = new List<string>();
-            window.FileChosen += chosen.Add;
-            window.Show();
+            var (controller, window) = Open(picker);
+            Assert.Null(window.Body!.Banner);
 
-            window.DropZone.ChooseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+            var banner = window.Body.Banner;
+            Assert.NotNull(banner);
+            Assert.Contains(L10n.String(L10n.Key.ImportOneImageTitle, "en"), Texts(banner));
+            Assert.Equal(L10n.String(L10n.Key.ImportOneImageButton, "en"), banner.Button.Content);
+
+            // Unsaved work: the button asks first, like Choose File.
+            Click(banner.Button);
+            Assert.NotNull(window.Question);
+            Click(window.Question.ProceedButton);
+            Assert.Single(picker.Calls);
+            window.Close();
+        });
+    }
+
+    // MARK: - The action picker
+
+    [Fact]
+    public void TheSelectedActionIsTheAccentChipAndPickingAnotherAsksTheController()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+            var chips = window.Body!.Picker.Chips.ToList();
+
+            Assert.Equal(PetAction.GridOrder, chips.Select(chip => (PetAction)chip.Tag!));
+            Click(chips[2]);
+
+            Assert.Equal(PetAction.GridOrder[2], controller.Model!.SelectedAction);
+            var selected = window.Body.Picker.Chips.Single(chip => (PetAction)chip.Tag! == PetAction.GridOrder[2]);
+            Assert.Equal(ImportStyle.For(window.ActualThemeVariant).Accent,
+                ((ISolidColorBrush)((Border)selected.Content!).Background!).Color);
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void ASavedActionIsMarkedImported(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            var (controller, window) = Open();
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+
+            controller.Save();
+            Run();
+
+            Assert.Contains(PetAction.Walk, controller.Model!.ImportedActions);
+            var walk = window.Body!.Picker.Chips.Single(chip => (PetAction)chip.Tag! == PetAction.Walk);
+            Assert.Equal($"{L10n.String(L10n.Key.ActionWalk, language)}, {L10n.String(L10n.Key.ImportActionImported, language)}",
+                Name(walk));
+            Assert.Equal(ActionPickerView.Marker.Imported, ActionPickerView.MarkerFor(controller.Model, PetAction.Walk));
+            Assert.Equal(ActionPickerView.Marker.None, ActionPickerView.MarkerFor(controller.Model, PetAction.Run));
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void AGridRowSaveWillSkipIsMarkedOrange(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            var (controller, window) = Open();
+            // Eight rows, the fourth with a single frame: too few to animate, so Save skips it.
+            var sheet = ImportFiles.Rows(8);
+            for (var y = 5 + 3 * 35; y < 35 + 3 * 35; y++)
+            {
+                for (var x = 5 + 35; x < sheet.Width; x++)
+                {
+                    sheet.SetPixel(x, y, ImportFiles.Magenta);
+                }
+            }
+            controller.FileChosen(_harness.Files.Write("gap.png", sheet));
+            Run();
+
+            var grid = controller.Model!.Grid!;
+            var skipped = PetAction.GridOrder[3];
+            Assert.NotNull(grid.SkipReason(skipped));
+            Assert.Equal(ActionPickerView.Marker.Skipped, ActionPickerView.MarkerFor(controller.Model, skipped));
+            Assert.Equal(ActionPickerView.Marker.None, ActionPickerView.MarkerFor(controller.Model, PetAction.GridOrder[0]));
+            var chip = window.Body!.Picker.Chips.Single(button => (PetAction)button.Tag! == skipped);
+            Assert.Equal($"{L10n.String(ImportText.TitleKey(skipped), language)}, {L10n.String(L10n.Key.ImportGridWontSave, language)}",
+                Name(chip));
+            Assert.Equal(ImportStyle.WithOpacity(ImportStyle.For(window.ActualThemeVariant).Orange, 0.6),
+                ((ISolidColorBrush)((Border)chip.Content!).BorderBrush!).Color);
+            window.Close();
+        });
+    }
+
+    // MARK: - The pet strip
+
+    [Fact]
+    public void TheStripShowsEveryPetWithTheSelectedOneOutlined()
+    {
+        HeadlessApp.Run(() =>
+        {
+            _harness.Library.AddPet("Pamuk");
+            var zeytin = _harness.Library.AddPet("Zeytin").Id;
+            var (controller, window) = Open();
+
+            Assert.Equal(["Pamuk", "Zeytin"], window.Strip.Chips.Select(Name));
+            Click(window.Strip.Chips.Last());
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(zeytin, controller.Pets!.SelectedId);
+            var accent = ImportStyle.For(window.ActualThemeVariant).Accent;
+            var outlines = window.Strip.Chips.Select(chip => ((ISolidColorBrush)((Border)chip.Content!).BorderBrush!).Color).ToList();
+            Assert.Equal([Colors.Transparent, accent], outlines);
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void AHiddenPetSaysSo(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            var id = _harness.Library.AddPet("Pamuk").Id;
+            _harness.Library.SetHidden(true, id);
+            var (_, window) = Open();
+
+            var chip = Assert.Single(window.Strip.Chips);
+            Assert.Equal($"Pamuk, {L10n.String(L10n.Key.PetHidden, language)}", Name(chip));
+            Assert.Equal(L10n.String(L10n.Key.PetHiddenHelp, language), ToolTip.GetTip(chip));
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void NewPetIsOffMoreThanTheLimit(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            for (var index = 0; index < PetLibrary.MaximumPets; index++)
+            {
+                _harness.Library.AddPet(null);
+            }
+            var (_, window) = Open();
+
+            var add = window.Strip.AddButton!;
+            Assert.False(add.IsEnabled);
+            Assert.Equal(L10n.Format(L10n.Key.PetNewLimit, language, PetLibrary.MaximumPets), ToolTip.GetTip(add));
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void NewPetAddsAndOpensItsName()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+
+            Click(window.Strip.AddButton!);
+            Run();
+
+            // The new pet's chip is its name field; Pet 1 stays a chip.
+            Assert.Equal(["Pet 1"], window.Strip.Chips.Select(Name));
+            Assert.Equal("Pet 2", controller.Pets!.SelectedPet?.Name);
+            Assert.Equal("Pet 2", window.Strip.NameField?.Text);
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void AnUnreadableLibraryTurnsTheStripOffAndSaysWhy(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            _harness.Library.AddPet("Pamuk");
+            var index = Path.Combine(_harness.Library.Root, "pets.json");
+            var json = JsonNode.Parse(File.ReadAllText(index))!.AsObject();
+            json["version"] = 99;
+            File.WriteAllText(index, json.ToJsonString());
+
+            var (_, window) = Open();
+
+            Assert.False(window.Strip.IsEnabled);
+            Assert.Equal(0.55, window.Strip.Opacity);
+            Assert.Null(window.Body);
+            Assert.Equal($"{L10n.String(L10n.Key.PetLibraryNewer, language)}. {L10n.String(L10n.Key.PetLibraryPaused, language)}",
+                window.UnavailableText?.Text);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void RenamingTypesIntoTheChipAndReturnSavesTheName()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+
+            Click(window.Strip.TrailingButtons.First());
+            Dispatcher.UIThread.RunJobs();
+            var field = window.Strip.NameField!;
+            Assert.Equal("Pet 1", field.Text);
+            Assert.True(field.IsFocused);
+            field.Text = "Mia";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Mia", controller.Pets!.Rename?.Draft);
+            // Typing keeps the same field, focused: no focus loss ends the name early.
+            Assert.Same(field, window.Strip.NameField);
+            Assert.True(field.IsFocused);
+            Assert.Equal(0, _harness.Work.Pending);
+
+            field.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Run();
+
+            Assert.Null(window.Strip.NameField);
+            Assert.Equal("Mia", Assert.Single(_harness.Library.Pets()).Name);
+            Assert.Equal(["Mia"], window.Strip.Chips.Select(Name));
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void AnInvalidNameStaysOpenWithItsReason(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            var (controller, window) = Open();
+            Click(window.Strip.TrailingButtons.First());
+            Dispatcher.UIThread.RunJobs();
+
+            window.Strip.NameField!.Text = "  ";
+            window.Strip.NameField!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.NotNull(window.Strip.NameField);
+            Assert.Equal(controller.Pets!.RenameProblem!.Message(language), window.Strip.ProblemText?.Text);
+            Assert.Equal(L10n.String(L10n.Key.PetRenameCancel, language), Name(window.Strip.TrailingButtons.Single()));
+
+            window.Strip.NameField.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(window.Strip.NameField);
+            Assert.Equal("Pet 1", Assert.Single(_harness.Library.Pets()).Name);
+            window.Close();
+        });
+    }
+
+    // MARK: - Choosing and dropping files
+
+    [Fact]
+    public void ChooseFileLoadsThePickedFile()
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = "tr";
+            var picker = new FakePicker { Answer = () => Task.FromResult<string?>(ImportFiles.Walk) };
+            var (controller, window) = Open(picker);
+
+            Click(window.DropZone!.ChooseButton);
+            Run();
+
+            var call = Assert.Single(picker.Calls);
+            Assert.Same(window, call.Owner);
+            Assert.Equal("tr", call.Language);
+            Assert.Equal(1, _harness.Images.Reads);
+            Assert.NotNull(controller.Model!.SourceImage);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void ACancelledPickerLoadsNothing()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var picker = new FakePicker();
+            var (_, window) = Open(picker);
+
+            Click(window.DropZone!.ChooseButton);
+            Run();
 
             Assert.Single(picker.Calls);
-            Assert.Empty(chosen);
+            Assert.Equal(0, _harness.Images.Reads);
             window.Close();
         });
     }
@@ -181,20 +617,17 @@ public sealed class ImportWindowTests
     {
         HeadlessApp.Run(() =>
         {
-            var warnings = new List<string>();
             var picker = new FakePicker { Answer = () => throw new InvalidOperationException("no dialog") };
-            var window = Make(picker, warnings: warnings);
-            var chosen = new List<string>();
-            window.FileChosen += chosen.Add;
-            window.Show();
+            var (controller, window) = Open(picker);
 
-            window.DropZone.ChooseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            picker.Answer = () => Task.FromResult<string?>(FilePath("dog.png"));
-            window.DropZone.ChooseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(window.DropZone!.ChooseButton);
+            picker.Answer = () => Task.FromResult<string?>(ImportFiles.Walk);
+            Click(window.DropZone.ChooseButton);
+            Run();
 
-            var warning = Assert.Single(warnings);
+            var warning = Assert.Single(_warnings);
             Assert.Contains("no dialog", warning, StringComparison.Ordinal);
-            Assert.Equal([FilePath("dog.png")], chosen);
+            Assert.NotNull(controller.Model!.SourceImage);
             window.Close();
         });
     }
@@ -206,48 +639,78 @@ public sealed class ImportWindowTests
         {
             var answer = new TaskCompletionSource<string?>();
             var picker = new FakePicker { Answer = () => answer.Task };
-            var window = Make(picker);
-            var chosen = new List<string>();
-            window.FileChosen += chosen.Add;
-            window.Show();
+            var (_, window) = Open(picker);
 
-            window.DropZone.ChooseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            window.DropZone.ChooseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(window.DropZone!.ChooseButton);
+            Click(window.DropZone.ChooseButton);
             Assert.Single(picker.Calls);
-            answer.SetResult(FilePath("cat.png"));
-            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            answer.SetResult(null);
+            Dispatcher.UIThread.RunJobs();
 
-            Assert.Equal([FilePath("cat.png")], chosen);
-            window.DropZone.ChooseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(window.DropZone.ChooseButton);
             Assert.Equal(2, picker.Calls.Count);
             window.Close();
         });
     }
 
     [Fact]
-    public void AFileDroppedAnywhereIsChosen()
+    public void AFileDroppedAnywhereIsLoaded()
     {
         HeadlessApp.Run(() =>
         {
             using var files = new TempFiles();
-            var window = Make(new FakePicker());
-            var chosen = new List<string>();
-            window.FileChosen += chosen.Add;
-            window.Show();
-            var data = Files(Item(window, files.Path("cat.png")), Item(window, files.Path("dog.png")));
+            var (_, window) = Open();
+            var data = Files(Item(window, ImportFiles.Walk), Item(window, files.Path("dog.png")));
 
             // On the drop zone's text, deep inside the window: the event bubbles up to the window.
-            var over = Drag(DragDrop.DragOverEvent, data, window.DropZone.Title);
+            var over = Drag(DragDrop.DragOverEvent, data, window.DropZone!.Title);
             window.DropZone.Title.RaiseEvent(over);
             Assert.Equal(DragDropEffects.Copy, over.DragEffects);
             Assert.True(window.IsDropTargeted);
             var drop = Drag(DragDrop.DropEvent, data, window.DropZone.Title);
             window.DropZone.Title.RaiseEvent(drop);
+            Run();
 
-            Assert.Equal([files.Path("cat.png")], chosen);
             Assert.Equal(DragDropEffects.Copy, drop.DragEffects);
             Assert.False(window.IsDropTargeted);
-            Assert.False(window.DropZone.IsTargeted);
+            Assert.Equal(1, _harness.Images.Reads);
+            Assert.Equal("sample-walk.png", window.Body!.Sheet.LoadedName?.Text);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void AFileDroppedOnTheStripIsLoadedToo()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+            var data = Files(Item(window, ImportFiles.Walk));
+
+            window.Strip.RaiseEvent(Drag(DragDrop.DropEvent, data, window.Strip));
+            Run();
+
+            Assert.NotNull(controller.Model!.SourceImage);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void WithNoPetSelectedADropIsRefused()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (_, window) = Open(read: false);
+            var data = Files(Item(window, ImportFiles.Walk));
+
+            var over = Drag(DragDrop.DragOverEvent, data, window);
+            window.RaiseEvent(over);
+            var drop = Drag(DragDrop.DropEvent, data, window);
+            window.RaiseEvent(drop);
+
+            Assert.Equal(DragDropEffects.None, over.DragEffects);
+            Assert.Equal(DragDropEffects.None, drop.DragEffects);
+            Assert.False(window.ShowsWindowHighlight);
             window.Close();
         });
     }
@@ -257,10 +720,7 @@ public sealed class ImportWindowTests
     {
         HeadlessApp.Run(() =>
         {
-            var window = Make(new FakePicker());
-            var chosen = new List<string>();
-            window.FileChosen += chosen.Add;
-            window.Show();
+            var (_, window) = Open();
 
             var over = Drag(DragDrop.DragOverEvent, Text("hello"), window);
             window.RaiseEvent(over);
@@ -269,8 +729,8 @@ public sealed class ImportWindowTests
             var drop = Drag(DragDrop.DropEvent, Text("hello"), window);
             window.RaiseEvent(drop);
 
-            Assert.Empty(chosen);
             Assert.Equal(DragDropEffects.None, drop.DragEffects);
+            Assert.Equal(0, _harness.Work.Pending);
             window.Close();
         });
     }
@@ -281,48 +741,106 @@ public sealed class ImportWindowTests
         HeadlessApp.Run(() =>
         {
             using var files = new TempFiles();
-            var window = Make(new FakePicker());
+            var (_, window) = Open();
             window.RequestedThemeVariant = ThemeVariant.Light;
-            window.Show();
+            var zone = window.DropZone!;
             var data = Files(Item(window, files.Path("cat.png")));
-            var idle = ((ISolidColorBrush)window.DropZone.Outline.Stroke!).Color;
+            var idle = ((ISolidColorBrush)zone.Outline.Stroke!).Color;
 
             window.RaiseEvent(Drag(DragDrop.DragEnterEvent, data, window));
 
-            Assert.True(window.DropZone.IsTargeted);
+            Assert.True(zone.IsTargeted);
             Assert.False(window.ShowsWindowHighlight);
-            Assert.Equal(ImportStyle.Light.Accent, ((ISolidColorBrush)window.DropZone.Outline.Stroke!).Color);
-            Assert.Equal(ImportStyle.DropTargetLineWidth, window.DropZone.Outline.StrokeThickness);
+            Assert.Equal(ImportStyle.Light.Accent, ((ISolidColorBrush)zone.Outline.Stroke!).Color);
+            Assert.Equal(ImportStyle.DropTargetLineWidth, zone.Outline.StrokeThickness);
             Assert.Equal(ImportStyle.WithOpacity(ImportStyle.Light.Accent, ImportStyle.DropTargetWash),
-                ((ISolidColorBrush)window.DropZone.Outline.Fill!).Color);
+                ((ISolidColorBrush)zone.Outline.Fill!).Color);
 
             window.RaiseEvent(Drag(DragDrop.DragLeaveEvent, data, window));
 
-            Assert.False(window.DropZone.IsTargeted);
-            Assert.Equal(idle, ((ISolidColorBrush)window.DropZone.Outline.Stroke!).Color);
-            Assert.Equal(ImportStyle.DropZoneLineWidth, window.DropZone.Outline.StrokeThickness);
+            Assert.False(zone.IsTargeted);
+            Assert.Equal(idle, ((ISolidColorBrush)zone.Outline.Stroke!).Color);
+            Assert.Equal(ImportStyle.DropZoneLineWidth, zone.Outline.StrokeThickness);
             window.Close();
         });
     }
 
     [Fact]
-    public void WithoutTheDropZoneTheWholeWindowLightsUp()
+    public void WithALoadedSheetTheWholeWindowLightsUp()
     {
         HeadlessApp.Run(() =>
         {
             using var files = new TempFiles();
-            var window = Make(new FakePicker());
-            window.Show();
-            window.DropZone.IsVisible = false;
+            var (controller, window) = Open();
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
             var data = Files(Item(window, files.Path("cat.png")));
 
             window.RaiseEvent(Drag(DragDrop.DragOverEvent, data, window));
             Assert.True(window.ShowsWindowHighlight);
-            Assert.False(window.DropZone.IsTargeted);
+            Assert.False(window.DropZone!.IsTargeted);
 
-            window.RaiseEvent(Drag(DragDrop.DropEvent, data, window));
+            window.RaiseEvent(Drag(DragDrop.DragLeaveEvent, data, window));
             Assert.False(window.ShowsWindowHighlight);
             window.Close();
+        });
+    }
+
+    [Fact]
+    public void ASheetLoadedDuringADragMovesTheHighlightToTheWindow()
+    {
+        HeadlessApp.Run(() =>
+        {
+            using var files = new TempFiles();
+            var (controller, window) = Open();
+            var data = Files(Item(window, files.Path("cat.png")));
+            window.RaiseEvent(Drag(DragDrop.DragOverEvent, data, window));
+            Assert.True(window.DropZone!.IsTargeted);
+
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+
+            Assert.True(window.ShowsWindowHighlight);
+            Assert.False(window.DropZone!.IsTargeted);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void ReprocessingALoadedSheetShowsTheWorkingDropZone()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+
+            controller.Model!.Reprocess();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(controller.Model.IsProcessing);
+            Assert.True(window.ShowsDropZone);
+            Assert.Equal(DropZoneView.State.Processing, window.DropZone!.Shown);
+            Assert.Null(window.Body!.Sheet.LoadedRow);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void ClosingFromTheAppDoesNotAsk()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+
+            // The controller's own Close and the app shutting down close the window programmatically.
+            window.Close();
+
+            Assert.False(window.IsVisible);
+            Assert.Null(window.Question);
+            Assert.False(controller.IsOpen);
         });
     }
 
@@ -332,15 +850,14 @@ public sealed class ImportWindowTests
         HeadlessApp.Run(() =>
         {
             using var files = new TempFiles();
-            var window = Make(new FakePicker());
+            var (_, window) = Open();
             window.RequestedThemeVariant = ThemeVariant.Dark;
-            window.Show();
 
             window.RaiseEvent(Drag(DragDrop.DragOverEvent, Files(Item(window, files.Path("cat.png"))), window));
 
-            Assert.Equal(ImportStyle.Dark.Accent, ((ISolidColorBrush)window.DropZone.Outline.Stroke!).Color);
+            Assert.Equal(ImportStyle.Dark.Accent, ((ISolidColorBrush)window.DropZone!.Outline.Stroke!).Color);
             window.RequestedThemeVariant = ThemeVariant.Light;
-            Assert.Equal(ImportStyle.Light.Accent, ((ISolidColorBrush)window.DropZone.Outline.Stroke!).Color);
+            Assert.Equal(ImportStyle.Light.Accent, ((ISolidColorBrush)window.DropZone!.Outline.Stroke!).Color);
             window.Close();
         });
     }
@@ -363,6 +880,88 @@ public sealed class ImportWindowTests
                 ImportWindow.DroppedPath(Files(Item(window, files.Path("b.png")), Item(window, files.Path("a.png")))));
             // A folder is handed on as it is; reading it fails in the import with its own message (as on the Mac).
             Assert.Equal(folder, ImportWindow.DroppedPath(Files(folderItem))?.TrimEnd(Path.DirectorySeparatorChar));
+        });
+    }
+
+    // MARK: - Questions in the window (Task 5)
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void TheDiscardQuestionDefaultsToCancel(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            var picker = new FakePicker();
+            var (controller, window) = Open(picker);
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+
+            controller.ChooseFile();
+
+            var question = window.Question!;
+            Assert.Equal(L10n.String(L10n.Key.DiscardTitle, language), question.MessageText.Text);
+            Assert.Equal(L10n.Format(L10n.Key.DiscardImageDetail, language, "Pet 1"), question.DetailText.Text);
+            Assert.Equal(L10n.String(L10n.Key.DiscardCancel, language), question.CancelButton.Content);
+            Assert.Equal(L10n.String(L10n.Key.DiscardConfirm, language), question.ProceedButton.Content);
+            Assert.True(question.CancelButton.IsDefault);
+            Assert.True(question.CancelButton.IsCancel);
+            Assert.False(question.ProceedButton.IsDefault);
+
+            question.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(window.Question);
+            Assert.False(controller.IsConfirming);
+            Assert.Empty(picker.Calls);
+            Assert.NotNull(controller.Model!.SourceImage);
+            window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("tr")]
+    public void TheDeleteQuestionNamesThePet(string language)
+    {
+        HeadlessApp.Run(() =>
+        {
+            _language = language;
+            _harness.Library.AddPet("Pamuk");
+            _harness.Library.AddPet("Zeytin");
+            var (_, window) = Open();
+
+            Click(window.Strip.TrailingButtons.Last());
+            var question = window.Question!;
+            Assert.Equal(L10n.Format(L10n.Key.PetDeleteTitle, language, "Pamuk"), question.MessageText.Text);
+            Assert.Equal(L10n.String(L10n.Key.PetDeleteDetail, language), question.DetailText.Text);
+            Assert.Equal(L10n.String(L10n.Key.PetDeleteConfirm, language), question.ProceedButton.Content);
+            Assert.True(question.CancelButton.IsDefault);
+
+            Click(question.ProceedButton);
+            Run();
+            Assert.Equal(["Zeytin"], _harness.Library.Pets().Select(pet => pet.Name));
+            Assert.Equal(["Zeytin"], window.Strip.Chips.Select(Name));
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void ClosingTheQuestionIsCancel()
+    {
+        HeadlessApp.Run(() =>
+        {
+            _harness.Library.AddPet("Pamuk");
+            var (controller, window) = Open();
+
+            controller.Delete(controller.Pets!.SelectedId!);
+            window.Question!.Close();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(controller.IsConfirming);
+            Assert.Equal(0, _harness.Work.Pending);
+            Assert.Single(_harness.Library.Pets());
+            window.Close();
         });
     }
 }

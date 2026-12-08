@@ -16,6 +16,10 @@ internal sealed class DropZoneView : Panel
     private readonly Rectangle _outline;
     private readonly TextBlock _title;
     private readonly TextBlock _subtitle;
+    private readonly Control _glyph;
+    private readonly ProgressBar _spinner;
+    private readonly TextBlock _warning;
+    private State _state = State.Empty;
     private bool _targeted;
 
     public DropZoneView(Action chooseFile)
@@ -45,6 +49,11 @@ internal sealed class DropZoneView : Panel
         };
         ChooseButton = new Button { HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(16, 6) };
         ChooseButton.Click += (_, _) => chooseFile();
+        _glyph = new SheetGlyph { HorizontalAlignment = HorizontalAlignment.Center };
+        _spinner = new ProgressBar { IsIndeterminate = true, Width = 120, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
+        _warning = Glyph.Of(Glyph.Warning, 26, default);
+        _warning.HorizontalAlignment = HorizontalAlignment.Center;
+        _warning.IsVisible = false;
         var content = new StackPanel
         {
             Spacing = 14,
@@ -53,7 +62,9 @@ internal sealed class DropZoneView : Panel
             HorizontalAlignment = HorizontalAlignment.Center,
             Children =
             {
-                new SheetGlyph { HorizontalAlignment = HorizontalAlignment.Center },
+                _glyph,
+                _spinner,
+                _warning,
                 new StackPanel { Spacing = 4, Children = { _title, _subtitle } },
                 ChooseButton,
             },
@@ -87,13 +98,51 @@ internal sealed class DropZoneView : Panel
     /// <summary>The outline's stroke, its thickness and fill as drawn now (tests).</summary>
     internal Rectangle Outline => _outline;
 
-    public void ShowTexts(string language)
+    /// <summary>What the drop zone shows (Swift <c>SheetSection.dropZone</c>).</summary>
+    internal enum State
     {
-        _title.Text = L10n.String(L10n.Key.ImportDropTitle, language);
-        _subtitle.Text = L10n.String(L10n.Key.ImportDropSubtitle, language);
+        Empty,
+        Processing,
+        Failed,
+    }
+
+    internal State Shown => _state;
+
+    internal ProgressBar Spinner => _spinner;
+
+    /// <summary>Empty (title, what to drop, Choose File), working (a spinner and "Processing…") or failed (the warning,
+    /// "Could not import", the reason, Choose File).</summary>
+    public void Show(State state, string language, string? error = null)
+    {
+        _state = state;
+        var empty = state == State.Empty;
+        _glyph.IsVisible = empty;
+        _spinner.IsVisible = state == State.Processing;
+        _warning.IsVisible = state == State.Failed;
+        ChooseButton.IsVisible = state != State.Processing;
+        _title.IsVisible = state != State.Processing;
+        switch (state)
+        {
+            case State.Processing:
+                _subtitle.Text = L10n.String(L10n.Key.ImportProcessing, language);
+                break;
+            case State.Failed:
+                _title.Text = L10n.String(L10n.Key.ImportFailedTitle, language);
+                _subtitle.Text = error ?? "";
+                break;
+            default:
+                _title.Text = L10n.String(L10n.Key.ImportDropTitle, language);
+                _subtitle.Text = L10n.String(L10n.Key.ImportDropSubtitle, language);
+                break;
+        }
+        _title.FontSize = state == State.Failed ? 14 : 15;
+        _subtitle.MaxWidth = 460;
         ChooseButton.Content = L10n.String(L10n.Key.ImportChooseFile, language);
         Avalonia.Automation.AutomationProperties.SetName(this, L10n.String(L10n.Key.ImportDropAccessibility, language));
+        ApplyLook();
     }
+
+    public void ShowTexts(string language) => Show(_state, language, _state == State.Failed ? _subtitle.Text : null);
 
     private void ApplyLook()
     {
@@ -108,6 +157,7 @@ internal sealed class DropZoneView : Panel
         _outline.StrokeThickness = line;
         _outline.StrokeDashArray = ImportStyle.Dash(line);
         _subtitle.Foreground = new ImmutableSolidColorBrush(palette.Secondary);
+        _warning.Foreground = new ImmutableSolidColorBrush(palette.Orange);
     }
 
     /// <summary>The empty state's picture (Swift <c>SheetGlyph</c>): four frame cells with a paw on a magenta
