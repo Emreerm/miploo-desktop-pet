@@ -15,7 +15,8 @@ internal sealed class TrayWiring : IDisposable
     private readonly TrayView _view;
     private readonly TrayPopup _popup;
 
-    private TrayWiring(LaunchContext context, PetLibrary library, SettingsStore settings, TrayView view, Action quit)
+    private TrayWiring(LaunchContext context, PetLibrary library, SettingsStore settings, TrayView view, Action quit,
+                       Action? openImport)
     {
         _settings = settings;
         _view = view;
@@ -23,10 +24,11 @@ internal sealed class TrayWiring : IDisposable
         var platform = context.Platform;
         void Warn(string line) => context.Log.Write(line);
         var feedback = new CopyFeedback(new DispatcherScheduler(), view.ShowCheck);
+        var hooks = new TrayHooks(quit, OpenImport: openImport);
         _commands = new TrayCommands(settings, library, platform.StartWithWindows, platform.Clipboard, feedback.Copied,
-            ThreadPoolWork.Instance, ui, new TrayHooks(quit), Warn);
+            ThreadPoolWork.Instance, ui, hooks, Warn);
         var source = new TrayMenuSource(library, settings, platform.StartWithWindows, platform.PreferredUiLanguages,
-            tourRunning: () => false, TrayMenuFeatures.None, Warn);
+            tourRunning: () => false, hooks.Features, Warn);
         _popup = new TrayPopup(platform.Pointer, platform.Clock);
         var dump = context.Options.DumpMenu;
         _refresh = new TrayMenuRefresh(source.Build, items =>
@@ -48,15 +50,16 @@ internal sealed class TrayWiring : IDisposable
     }
 
     /// <summary>Call on the UI thread after the settings store is open.</summary>
+    /// <param name="openImport">Opens the import window; the Import item is disabled without it.</param>
     public static TrayWiring Start(LaunchContext context, PetLibrary library, SettingsStore settings, TrayView view,
-                                   Action quit)
+                                   Action quit, Action? openImport = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(quit);
-        return new TrayWiring(context, library, settings, view, quit);
+        return new TrayWiring(context, library, settings, view, quit, openImport);
     }
 
     /// <summary>The hook for a library change seen elsewhere (the coordinator's reload, the import window): builds

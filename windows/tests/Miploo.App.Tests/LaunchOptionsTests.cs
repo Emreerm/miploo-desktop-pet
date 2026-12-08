@@ -174,6 +174,25 @@ public sealed class LaunchOptionsTests
     }
 
     [Fact]
+    public void ReadsTheOpenImportFlagAndItsPath()
+    {
+        Assert.False(LaunchOptions.Parse([]).OpenImport);
+        Assert.Null(LaunchOptions.Parse([]).OpenImportPath);
+        var bare = LaunchOptions.Parse(["--open-import"]);
+        Assert.True(bare.OpenImport);
+        Assert.Null(bare.OpenImportPath);
+        var withPath = LaunchOptions.Parse(["--open-import", @"C:\sheets\cat.png", "--size", "large"]);
+        Assert.True(withPath.OpenImport);
+        Assert.Equal(@"C:\sheets\cat.png", withPath.OpenImportPath);
+        Assert.Equal(PetSize.Large, withPath.Size);
+        var followedByOption = LaunchOptions.Parse(["--open-import", "--root", "/a"]);
+        Assert.True(followedByOption.OpenImport);
+        Assert.Null(followedByOption.OpenImportPath);
+        Assert.Equal("/a", followedByOption.Root);
+        Assert.False(LaunchOptions.Parse(["--open-imports"]).OpenImport);
+    }
+
+    [Fact]
     public void ReadsTheDumpFramePath()
     {
         Assert.Equal("/tmp/frame.png", LaunchOptions.Parse(["--dump-frame", "/tmp/frame.png"]).DumpFrame);

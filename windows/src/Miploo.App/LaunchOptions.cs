@@ -46,6 +46,9 @@ namespace Miploo.App;
 /// <param name="DumpMenu"><c>--dump-menu</c> (development): the tray menu, once first built from the real state, is
 /// written to the log as indented text (<see cref="TrayMenu.Render"/>), for systems where the tray icon cannot be
 /// opened (the macOS development build).</param>
+/// <param name="OpenImport"><c>--open-import [path]</c> (Mac option): the import window opens at launch.</param>
+/// <param name="OpenImportPath">The path after <c>--open-import</c>, when given: that file is then handled as if chosen
+/// in the window.</param>
 public sealed record LaunchOptions(
     string? Root = null,
     AppLanguage? Language = null,
@@ -66,7 +69,9 @@ public sealed record LaunchOptions(
     double? DemoBack = null,
     double? DemoHour = null,
     double? DemoFullScreen = null,
-    bool DumpMenu = false)
+    bool DumpMenu = false,
+    bool OpenImport = false,
+    string? OpenImportPath = null)
 {
     /// <summary>The scripted presence of the three demo options (values the Mac drops are dropped there).</summary>
     public PresenceDemo PresenceDemo => new(DemoAway, DemoBack, DemoHour);
@@ -113,6 +118,7 @@ public sealed record LaunchOptions(
                 "--demo-fullscreen" => options with { DemoFullScreen = Number(value) is >= 0 and var at ? at : null },
                 "--demo-pets" => options with { DemoPets = DemoCount(value), DemoPetsRequested = true },
                 "--dump-menu" => options with { DumpMenu = true },
+                "--open-import" => options with { OpenImport = true, OpenImportPath = string.IsNullOrEmpty(value) ? null : value },
                 "--scale" => options with { Scale = Number(value) is > 0 and var scale ? scale : null },
                 _ => options,
             };

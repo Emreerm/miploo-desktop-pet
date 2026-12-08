@@ -378,6 +378,18 @@ public sealed class TrayCommandsTests : IDisposable
         Assert.Equal(0, _work.Pending + _ui.Pending);
     }
 
+    /// <summary>The menu offers Import only when its hook is there, and the tour items only with both tour hooks
+    /// (part 5 Task 3: the import window enables its item).</summary>
+    [Fact]
+    public void TheHooksSayWhichItemsAreOffered()
+    {
+        Assert.Equal(TrayMenuFeatures.None, new TrayHooks(() => { }).Features);
+        Assert.Equal(new TrayMenuFeatures(ImportWindow: true, Tour: false), new TrayHooks(() => { }, OpenImport: () => { }).Features);
+        Assert.Equal(new TrayMenuFeatures(ImportWindow: false, Tour: false), new TrayHooks(() => { }, ShowTour: () => { }).Features);
+        Assert.Equal(new TrayMenuFeatures(ImportWindow: false, Tour: true),
+            new TrayHooks(() => { }, ShowTour: () => { }, SkipTour: () => { }).Features);
+    }
+
     private sealed class NoRecycle : IRecycleBin
     {
         public void MoveToRecycleBin(string folderPath) => throw new InvalidOperationException("not in this test");

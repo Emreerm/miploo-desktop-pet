@@ -4,6 +4,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Miploo.App.Platform;
 using Miploo.App.Shell;
+using Miploo.App.Shell.Import;
+using Miploo.App.Views.Import;
 using Miploo.Core;
 
 namespace Miploo.App.Views;
@@ -33,6 +35,7 @@ internal sealed class PetRuntime
     private SettingsStore? _settings;
     private TrayView? _trayView;
     private TrayWiring? _trayWiring;
+    private ImportWindowController? _import;
     private LibraryWatcher? _libraryWatcher;
     private bool _stopped;
 
@@ -104,6 +107,28 @@ internal sealed class PetRuntime
         Dispatcher.UIThread.Post(() => ShowPets(pets));
     }
 
+    /// <summary>The tray's Import item and <c>--open-import [path]</c>: opens the import window or brings it forward
+    /// (part 5 Task 3, first slice: a chosen or dropped file is logged; the models load it from Task 4 on).</summary>
+    private void OpenImport(string? path)
+    {
+        if (_stopped)
+        {
+            return;
+        }
+        try
+        {
+            _import ??= new ImportWindowController(
+                () => new ImportWindow(StorageImageFilePicker.Instance, () => L10n.CurrentLanguage, line => Write($"{line}"),
+                    _context.Platform.Pointer),
+                chosen => Write($"import: file chosen ({Path.GetFileName(chosen)})"));
+            _import.Open(path);
+        }
+        catch (Exception error)
+        {
+            Write($"import: window not opened ({error.GetType().Name}: {error.Message})");
+        }
+    }
+
     private void InstallSamplePet()
     {
         try
@@ -167,12 +192,22 @@ internal sealed class PetRuntime
         {
             try
             {
-                _trayWiring = TrayWiring.Start(_context, _library, store, trayView, () => _desktop.Shutdown());
+                _trayWiring = TrayWiring.Start(_context, _library, store, trayView, () => _desktop.Shutdown(),
+                    openImport: () => OpenImport(null));
             }
             catch (Exception error)
             {
                 Write($"menu: not started ({error.GetType().Name}: {error.Message})");
             }
+        }
+        if (_settings is { } languageSource)
+        {
+            // The import window draws its texts again when the language changes (it compares the language itself).
+            languageSource.Changed += () => Dispatcher.UIThread.Post(() => _import?.LanguageChanged());
+        }
+        if (_context.Options.OpenImport)
+        {
+            OpenImport(_context.Options.OpenImportPath);
         }
         try
         {

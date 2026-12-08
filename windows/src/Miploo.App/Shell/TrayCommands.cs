@@ -23,7 +23,12 @@ public sealed class ThreadPoolWork : IBackgroundWork
 
 /// <summary>What the menu opens that this part does not own: the import window and the tour (part 5) and the
 /// app's shutdown. A null hook does nothing (its item is disabled by <see cref="TrayMenuFeatures"/>).</summary>
-public sealed record TrayHooks(Action Quit, Action? OpenImport = null, Action? ShowTour = null, Action? SkipTour = null);
+public sealed record TrayHooks(Action Quit, Action? OpenImport = null, Action? ShowTour = null, Action? SkipTour = null)
+{
+    /// <summary>The menu items these hooks make available: Import with <see cref="OpenImport"/>, the tour items with
+    /// both <see cref="ShowTour"/> and <see cref="SkipTour"/>.</summary>
+    public TrayMenuFeatures Features => new(ImportWindow: OpenImport is not null, Tour: ShowTour is not null && SkipTour is not null);
+}
 
 /// <summary>What each tray menu item does (Swift <c>StatusMenu</c> actions, StatusMenu.swift:212-296). Call
 /// <see cref="Run"/> on the UI thread. Settings go through <see cref="SettingsStore"/>, whose setters return at once
