@@ -1,0 +1,533 @@
+using Miploo.App.Shell;
+
+namespace Miploo.App.Tests;
+
+/// <summary>Which file-system events concern the library, and the settle logic, without real events.</summary>
+public sealed class LibraryWatcherRulesTests : IDisposable
+{
+    private readonly TempDirectory _root = new("miploo-watch-rules");
+    private readonly ManualScheduler _scheduler = new();
+    private int _calls;
+
+    public LibraryWatcherRulesTests()
+    {
+        Directory.CreateDirectory(_root.Path);
+    }
+
+    public void Dispose() => _root.Dispose();
+
+    private LibraryWatcher Watch() =>
+        new(_root.Path, TimeSpan.FromSeconds(0.3), () => Interlocked.Increment(ref _calls), _scheduler);
+
+    private static string P(params string[] parts) => Path.Combine(parts);
+
+    public static TheoryData<WatcherChangeTypes, string, bool> Events => new()
+    {
+        { WatcherChangeTypes.Changed, "pets.json", true },
+        { WatcherChangeTypes.Created, "pets.json", true },
+        { WatcherChangeTypes.Renamed, "pets.json", true },
+        { WatcherChangeTypes.Deleted, "pets.json", true },
+        { WatcherChangeTypes.Changed, "PETS.JSON", true },
+        { WatcherChangeTypes.Created, "pets", true },
+        { WatcherChangeTypes.Deleted, "pets", true },
+        { WatcherChangeTypes.Renamed, "pets", true },
+        { WatcherChangeTypes.Changed, "pets", false },
+        { WatcherChangeTypes.Created, P("pets", "a1"), true },
+        { WatcherChangeTypes.Deleted, P("pets", "a1"), true },
+        { WatcherChangeTypes.Renamed, P("pets", "a1"), true },
+        { WatcherChangeTypes.Changed, P("pets", "a1"), false },
+        { WatcherChangeTypes.Changed, P("pets", "a1", "pet.json"), true },
+        { WatcherChangeTypes.Created, P("pets", "a1", "pet.json"), true },
+        { WatcherChangeTypes.Renamed, P("pets", "a1", "pet.json"), true },
+        { WatcherChangeTypes.Deleted, P("pets", "a1", "pet.json"), true },
+        { WatcherChangeTypes.Created, "pets/a1/pet.json", true },
+        { WatcherChangeTypes.Created, P("pets", "a1", "walk"), false },
+        { WatcherChangeTypes.Created, P("pets", "a1", "walk", "frame-00.png"), false },
+        { WatcherChangeTypes.Changed, P("pets", "a1", ".pet.json-1234.tmp"), false },
+        { WatcherChangeTypes.Changed, P("pets", "a1", "walk", "pet.json"), false },
+        { WatcherChangeTypes.Changed, "settings.json", false },
+        { WatcherChangeTypes.Changed, ".pets.json-5.tmp", false },
+        { WatcherChangeTypes.Changed, "miploo.log", false },
+        { WatcherChangeTypes.Created, P("other", "pets.json"), false },
+        { WatcherChangeTypes.Created, "", false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Events))]
+    public void OnlyTheIndexPetFoldersAndManifestsCount(WatcherChangeTypes change, string name, bool expected)
+    {
+        Assert.Equal(expected, LibraryWatcher.IsLibraryEvent(change, name));
+    }
+
+    /// <summary>A rename counts when either its old or its new name concerns the library (a temp file renamed over
+    /// <c>pets.json</c>, a pet folder renamed away).</summary>
+    [Fact]
+    public void ARenameCountsByEitherName()
+    {
+        Assert.True(LibraryWatcher.IsLibraryRename(".pets.json-5.tmp", "pets.json"));
+        Assert.True(LibraryWatcher.IsLibraryRename(P("pets", "a1"), "trash-a1"));
+        Assert.False(LibraryWatcher.IsLibraryRename("a.tmp", "b.tmp"));
+    }
+
+    [Fact]
+    public void ABurstGivesOneCallbackAfterTheLastEvent()
+    {
+        using var watcher = Watch();
+
+        for (var index = 0; index < 50; index++)
+        {
+            watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+        }
+
+        Assert.Equal(1, _scheduler.Live);
+        Assert.Equal(TimeSpan.FromSeconds(0.3), _scheduler.LastDelay);
+        Assert.Equal(0, _calls);
+        _scheduler.RunAll();
+        Assert.Equal(1, _calls);
+    }
+
+    [Fact]
+    public void AnEventAfterTheCallbackStartsANewBurst()
+    {
+        using var watcher = Watch();
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+        _scheduler.RunAll();
+
+        watcher.Observe(WatcherChangeTypes.Created, P("pets", "x"));
+        _scheduler.RunAll();
+
+        Assert.Equal(2, _calls);
+    }
+
+    [Fact]
+    public void UnrelatedEventsScheduleNothing()
+    {
+        using var watcher = Watch();
+        watcher.Observe(WatcherChangeTypes.Changed, "settings.json");
+        Assert.Equal(0, _scheduler.Live);
+    }
+
+    /// <summary>A lost-events error (buffer overflow) means anything may have changed.</summary>
+    [Fact]
+    public void AnErrorTriggersACallback()
+    {
+        using var watcher = Watch();
+
+        watcher.ObserveError();
+        _scheduler.RunAll();
+
+        Assert.Equal(1, _calls);
+    }
+
+    [Fact]
+    public void NothingIsCalledAfterDispose()
+    {
+        var watcher = Watch();
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+
+        watcher.Dispose();
+        _scheduler.RunAll(includeCancelled: true);
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+        watcher.ObserveError();
+        _scheduler.RunAll(includeCancelled: true);
+
+        Assert.Equal(0, _calls);
+        watcher.Dispose();
+    }
+
+    /// <summary>A settle that fires late (its timer already queued when a newer event came) does nothing: only the
+    /// newest one calls back.</summary>
+    [Fact]
+    public void AStaleSettleDoesNothing()
+    {
+        using var watcher = Watch();
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+
+        _scheduler.RunAll(includeCancelled: true);
+
+        Assert.Equal(1, _calls);
+    }
+
+    [Fact]
+    public void ACallbackThatThrowsDoesNotStopTheWatcher()
+    {
+        var calls = 0;
+        using var watcher = new LibraryWatcher(_root.Path, TimeSpan.FromSeconds(0.3), () =>
+        {
+            calls++;
+            throw new InvalidOperationException("caller bug");
+        }, _scheduler);
+
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+        _scheduler.RunAll();
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+        _scheduler.RunAll();
+
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void TheDefaultSettleIsTheMacs()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(0.3), LibraryWatcher.DefaultSettle);
+    }
+
+    [Fact]
+    public void ArgumentsAreChecked()
+    {
+        Assert.Throws<ArgumentException>(() => new LibraryWatcher("", TimeSpan.FromSeconds(0.3), () => { }));
+        Assert.Throws<ArgumentNullException>(() => new LibraryWatcher(_root.Path, TimeSpan.FromSeconds(0.3), null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LibraryWatcher(_root.Path, TimeSpan.FromSeconds(-1), () => { }));
+    }
+
+    /// <summary>Runs scheduled actions by hand.</summary>
+    internal sealed class ManualScheduler : ISettleScheduler
+    {
+        private readonly List<(Action Action, Entry Entry)> _scheduled = [];
+
+        public TimeSpan LastDelay { get; private set; }
+
+        public int Live
+        {
+            get
+            {
+                lock (_scheduled)
+                {
+                    return _scheduled.Count(item => !item.Entry.Cancelled);
+                }
+            }
+        }
+
+        public IDisposable Schedule(TimeSpan delay, Action action)
+        {
+            var entry = new Entry();
+            lock (_scheduled)
+            {
+                LastDelay = delay;
+                _scheduled.Add((action, entry));
+            }
+            return entry;
+        }
+
+        /// <param name="includeCancelled">Also runs cancelled ones, like a timer that had already fired.</param>
+        public void RunAll(bool includeCancelled = false)
+        {
+            List<(Action Action, Entry Entry)> due;
+            lock (_scheduled)
+            {
+                due = [.. _scheduled];
+                _scheduled.Clear();
+            }
+            foreach (var (action, entry) in due)
+            {
+                if (includeCancelled || !entry.Cancelled)
+                {
+                    action();
+                }
+            }
+        }
+
+        private sealed class Entry : IDisposable
+        {
+            public bool Cancelled { get; private set; }
+
+            public void Dispose() => Cancelled = true;
+        }
+    }
+}
+
+/// <summary>The watcher on real temp folders. File-system events differ by OS (ReadDirectoryChangesW on Windows,
+/// FSEvents on macOS, inotify on Linux), so these tests assert only "a callback within a generous time" and
+/// "exactly one callback per settled burst", never event kinds or raw event counts.</summary>
+public abstract class LibraryWatcherFolders : IDisposable
+{
+    private protected static readonly TimeSpan Settle = TimeSpan.FromSeconds(0.3);
+    private protected static readonly TimeSpan Arrives = TimeSpan.FromSeconds(15);
+    /// <summary>How long silence is waited for after a callback to say "no second one".</summary>
+    private protected static readonly TimeSpan Quiet = TimeSpan.FromSeconds(2);
+    /// <summary>Silence that ends the swallowing of set-up events.</summary>
+    private protected static readonly TimeSpan SetupQuiet = TimeSpan.FromSeconds(1);
+
+    private protected readonly TempDirectory _base = new("miploo-watch");
+    private protected readonly SemaphoreSlim _signal = new(0);
+    private protected readonly List<bool> _threads = [];
+    private protected int _calls;
+
+    protected LibraryWatcherFolders()
+    {
+        Directory.CreateDirectory(_base.Path);
+    }
+
+    public void Dispose()
+    {
+        _base.Dispose();
+        _signal.Dispose();
+    }
+
+    protected string Root => Path.Combine(_base.Path, "library");
+
+    protected string Pets => Path.Combine(Root, "pets");
+
+    protected LibraryWatcher Watch(string? root = null) => new(root ?? Root, Settle, () =>
+    {
+        lock (_threads)
+        {
+            _threads.Add(Thread.CurrentThread.IsThreadPoolThread || Thread.CurrentThread.IsBackground);
+        }
+        Interlocked.Increment(ref _calls);
+        _signal.Release();
+    });
+
+    protected void MakeLibrary(params string[] pets)
+    {
+        Directory.CreateDirectory(Pets);
+        File.WriteAllText(Path.Combine(Root, "pets.json"), "{}");
+        foreach (var pet in pets)
+        {
+            Directory.CreateDirectory(Path.Combine(Pets, pet, "walk"));
+            File.WriteAllText(Path.Combine(Pets, pet, "pet.json"), "{}");
+        }
+    }
+
+    protected void AssertCallback(string what)
+    {
+        Assert.True(_signal.Wait(Arrives, TestContext.Current.CancellationToken), $"no callback within {Arrives.TotalSeconds} s after {what}");
+    }
+
+    /// <summary>Waits for the callback of the change just made, then for silence: the burst gave exactly one.</summary>
+    protected void AssertExactlyOneCallback(string what)
+    {
+        var before = Volatile.Read(ref _calls);
+        AssertCallback(what);
+        Assert.False(_signal.Wait(Quiet, TestContext.Current.CancellationToken), $"a second callback after {what}");
+        Assert.Equal(before + 1, Volatile.Read(ref _calls));
+    }
+
+    /// <summary>Lets the events of the set-up settle and be swallowed, so a test starts from silence.</summary>
+    protected void DrainSetup()
+    {
+        while (_signal.Wait(SetupQuiet, TestContext.Current.CancellationToken))
+        {
+        }
+    }
+
+    protected static void ReplaceAtomically(string path, string content)
+    {
+        var temp = Path.Combine(Path.GetDirectoryName(path)!, $".{Path.GetFileName(path)}-{Guid.NewGuid():N}.tmp");
+        File.WriteAllText(temp, content);
+        File.Move(temp, path, overwrite: true);
+    }
+}
+
+public sealed class LibraryWatcherWriteTests : LibraryWatcherFolders
+{
+    [Fact]
+    public void AnIndexWriteCallsBackOnceOnABackgroundThread()
+    {
+        MakeLibrary("a1");
+        using var watcher = Watch();
+        DrainSetup();
+
+        ReplaceAtomically(Path.Combine(Root, "pets.json"), "{\"v\":1}");
+
+        AssertExactlyOneCallback("a pets.json write");
+        lock (_threads)
+        {
+            Assert.All(_threads, Assert.True);
+        }
+    }
+
+    [Fact]
+    public void ABurstOfFiftyWritesGivesOneCallback()
+    {
+        MakeLibrary("a1", "b2");
+        using var watcher = Watch();
+        DrainSetup();
+
+        for (var index = 0; index < 50; index++)
+        {
+            ReplaceAtomically(Path.Combine(Root, "pets.json"), $"{{\"v\":{index}}}");
+            File.WriteAllText(Path.Combine(Pets, index % 2 == 0 ? "a1" : "b2", "pet.json"), $"{{\"v\":{index}}}");
+        }
+
+        AssertExactlyOneCallback("50 writes");
+    }
+
+    [Fact]
+    public void AManifestSaveCallsBack()
+    {
+        MakeLibrary("a1");
+        using var watcher = Watch();
+        DrainSetup();
+
+        ReplaceAtomically(Path.Combine(Pets, "a1", "pet.json"), "{\"v\":2}");
+
+        AssertExactlyOneCallback("a pet.json save");
+    }
+
+    /// <summary>Frames, settings and the log are not the library's index or manifests.</summary>
+    [Fact]
+    public void OtherFilesDoNotCallBack()
+    {
+        MakeLibrary("a1");
+        using var watcher = Watch();
+        DrainSetup();
+
+        File.WriteAllText(Path.Combine(Pets, "a1", "walk", "frame-00.png"), "x");
+        File.WriteAllText(Path.Combine(Root, "settings.json"), "{}");
+        File.WriteAllText(Path.Combine(Root, "miploo.log"), "line");
+
+        Assert.False(_signal.Wait(Quiet, TestContext.Current.CancellationToken), "a callback for files outside the library's index and manifests");
+    }
+}
+
+public sealed class LibraryWatcherPetFolderTests : LibraryWatcherFolders
+{
+    [Fact]
+    public void APetFolderAddedRemovedAndRenamedCallsBack()
+    {
+        MakeLibrary("a1");
+        using var watcher = Watch();
+        DrainSetup();
+
+        Directory.CreateDirectory(Path.Combine(Pets, "n3"));
+        File.WriteAllText(Path.Combine(Pets, "n3", "pet.json"), "{}");
+        AssertExactlyOneCallback("a pet folder added");
+
+        Directory.Move(Path.Combine(Pets, "n3"), Path.Combine(Pets, "m4"));
+        AssertExactlyOneCallback("a pet folder renamed");
+
+        Directory.Delete(Path.Combine(Pets, "m4"), recursive: true);
+        AssertExactlyOneCallback("a pet folder deleted");
+    }
+
+    /// <summary>The Recycle Bin's Restore (and a folder dragged back in Explorer) moves a pet folder in from
+    /// elsewhere on the volume.</summary>
+    [Fact]
+    public void APetFolderMovedBackInCallsBack()
+    {
+        MakeLibrary("a1");
+        var outside = Path.Combine(_base.Path, "bin", "a1");
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        Directory.Move(Path.Combine(Pets, "a1"), outside);
+        using var watcher = Watch();
+        DrainSetup();
+
+        Directory.Move(outside, Path.Combine(Pets, "a1"));
+
+        AssertExactlyOneCallback("a pet folder moved back in");
+    }
+
+    [Fact]
+    public void NoCallbackArrivesAfterDispose()
+    {
+        MakeLibrary("a1");
+        var watcher = Watch();
+        DrainSetup();
+
+        ReplaceAtomically(Path.Combine(Root, "pets.json"), "{\"v\":7}");
+        watcher.Dispose();
+        // Dispose waits for a callback in flight; whatever came before it is drained here.
+        var calls = Volatile.Read(ref _calls);
+        while (_signal.Wait(0, TestContext.Current.CancellationToken))
+        {
+        }
+        ReplaceAtomically(Path.Combine(Root, "pets.json"), "{\"v\":8}");
+        Directory.CreateDirectory(Path.Combine(Pets, "z9"));
+
+        Assert.False(_signal.Wait(Quiet, TestContext.Current.CancellationToken), "a callback after Dispose");
+        Assert.Equal(calls, Volatile.Read(ref _calls));
+    }
+}
+
+public sealed class LibraryWatcherMissingRootTests : LibraryWatcherFolders
+{
+    [Fact]
+    public void AMissingRootIsFollowedOnceCreated()
+    {
+        using var watcher = Watch();
+        DrainSetup();
+
+        MakeLibrary("a1");
+        AssertCallback("the root created");
+        DrainSetup();
+
+        ReplaceAtomically(Path.Combine(Root, "pets.json"), "{\"v\":3}");
+        AssertExactlyOneCallback("a write in the new root");
+    }
+
+    [Fact]
+    public void ARootSeveralLevelsDownIsFollowedOnceCreated()
+    {
+        var deep = Path.Combine(_base.Path, "a", "b", "library");
+        using var watcher = Watch(deep);
+        DrainSetup();
+
+        Directory.CreateDirectory(Path.Combine(deep, "pets"));
+        File.WriteAllText(Path.Combine(deep, "pets.json"), "{}");
+        AssertCallback("the deep root created");
+        DrainSetup();
+
+        ReplaceAtomically(Path.Combine(deep, "pets.json"), "{\"v\":4}");
+        AssertExactlyOneCallback("a write in the deep root");
+    }
+}
+
+public sealed class LibraryWatcherRecreatedRootTests : LibraryWatcherFolders
+{
+    /// <summary>An empty root has nothing inside to report its deletion: only the watch on its parent sees it go
+    /// and come back.</summary>
+    [Fact]
+    public void AnEmptyRootDeletedAndCreatedAgainIsFollowed()
+    {
+        Directory.CreateDirectory(Root);
+        using var watcher = Watch();
+        DrainSetup();
+
+        Directory.Delete(Root);
+        AssertCallback("the empty root deleted");
+        DrainSetup();
+        Directory.CreateDirectory(Root);
+        AssertCallback("the root created again");
+        DrainSetup();
+
+        File.WriteAllText(Path.Combine(Root, "pets.json"), "{}");
+        AssertExactlyOneCallback("a write in the recreated root");
+    }
+
+    [Fact]
+    public void AMissingPetsFolderIsFollowedOnceCreated()
+    {
+        Directory.CreateDirectory(Root);
+        using var watcher = Watch();
+        DrainSetup();
+
+        Directory.CreateDirectory(Path.Combine(Pets, "a1"));
+        File.WriteAllText(Path.Combine(Pets, "a1", "pet.json"), "{}");
+        AssertCallback("pets/ created");
+        DrainSetup();
+
+        File.WriteAllText(Path.Combine(Pets, "a1", "pet.json"), "{\"v\":5}");
+        AssertExactlyOneCallback("a save in the new pets/");
+    }
+
+    [Fact]
+    public void ARootDeletedAndCreatedAgainIsFollowed()
+    {
+        MakeLibrary("a1");
+        using var watcher = Watch();
+        DrainSetup();
+
+        Directory.Delete(Root, recursive: true);
+        AssertCallback("the root deleted");
+        DrainSetup();
+
+        MakeLibrary("b2");
+        AssertCallback("the root created again");
+        DrainSetup();
+
+        ReplaceAtomically(Path.Combine(Pets, "b2", "pet.json"), "{\"v\":6}");
+        AssertExactlyOneCallback("a save in the recreated root");
+    }
+}

@@ -8,6 +8,7 @@ public sealed class SettingsStoreTests : IDisposable
 {
     private readonly TempDirectory _root = new("miploo-settings-store");
     private readonly List<string> _warnings = [];
+    private readonly List<SettingsStore> _stores = [];
 
     public SettingsStoreTests()
     {
@@ -18,12 +19,50 @@ public sealed class SettingsStoreTests : IDisposable
 
     private string FilePath => Path.Combine(_root.Path, AppSettings.FileName);
 
-    private SettingsStore Open(LaunchOptions? overrides = null, Action<string, string>? move = null) =>
-        new(FilePath, overrides ?? new LaunchOptions(), _warnings.Add, move);
+    /// <summary>A store on the test file. Earlier stores are flushed first, so a reopened store reads what the
+    /// earlier ones wrote (their writes run on the store's writer thread).</summary>
+    private SettingsStore Open(LaunchOptions? overrides = null, Action<string, string>? move = null)
+    {
+        FlushAll();
+        var store = new SettingsStore(FilePath, overrides ?? new LaunchOptions(), Warn, move);
+        _stores.Add(store);
+        return store;
+    }
 
-    private JsonObject OnDisk() => JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
+    /// <summary>The warning callback may run on the writer thread.</summary>
+    private void Warn(string line)
+    {
+        lock (_warnings)
+        {
+            _warnings.Add(line);
+        }
+    }
 
-    private string[] Entries() => Directory.GetFileSystemEntries(_root.Path).Select(Path.GetFileName).Order().ToArray()!;
+    private void FlushAll()
+    {
+        foreach (var store in _stores)
+        {
+            store.Flush();
+        }
+    }
+
+    private JsonObject OnDisk()
+    {
+        FlushAll();
+        return JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
+    }
+
+    private string[] Entries()
+    {
+        FlushAll();
+        return Directory.GetFileSystemEntries(_root.Path).Select(Path.GetFileName).Order().ToArray()!;
+    }
+
+    private List<string> Warnings()
+    {
+        FlushAll();
+        return _warnings;
+    }
 
     private static void AssertDefaults(SettingsStore store)
     {
@@ -205,6 +244,7 @@ public sealed class SettingsStoreTests : IDisposable
     {
         var store = Open();
         store.SelectedPetId = "pet-7";
+        store.Flush();
 
         store.SelectedPetId = null;
 
@@ -270,6 +310,7 @@ public sealed class SettingsStoreTests : IDisposable
         store.PetSize = PetSize.Large;
         store.SpeechBubbles = true;
         store.Language = AppLanguage.System;
+        store.Flush();
 
         Assert.Equal(old, File.GetLastWriteTimeUtc(FilePath));
     }
@@ -289,7 +330,7 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.Equal(PetSize.Large, store.PetSize);
         Assert.Equal(1, changes);
-        var warning = Assert.Single(_warnings);
+        var warning = Assert.Single(Warnings());
         Assert.StartsWith("settings: petSize not saved (", warning, StringComparison.Ordinal);
         Assert.True(Directory.Exists(FilePath));
         Assert.Equal([AppSettings.FileName], Entries());
@@ -304,9 +345,10 @@ public sealed class SettingsStoreTests : IDisposable
         var store = Open();
 
         store.PetSize = PetSize.Large;
+        store.Flush();
         store.IsHidden = true;
 
-        Assert.Equal(2, _warnings.Count);
+        Assert.Equal(2, Warnings().Count);
         Assert.Equal(PetSize.Large, store.PetSize);
         Assert.True(store.IsHidden);
     }
@@ -324,8 +366,8 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.Equal(PetSize.Large, store.PetSize);
         Assert.Equal(AppLanguage.Turkish, store.Language);
+        Assert.Single(Warnings());
         Assert.Equal(old, File.ReadAllText(FilePath));
-        Assert.Single(_warnings);
         Assert.Equal([AppSettings.FileName], Entries());
     }
 
@@ -345,6 +387,7 @@ public sealed class SettingsStoreTests : IDisposable
         });
 
         store.PetSize = PetSize.Large;
+        store.Flush();
         refuse = false;
         store.IsHidden = true;
 
@@ -353,11 +396,15 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(json["isHidden"]!.GetValue<bool>());
     }
 
+    /// <summary>A bug in the writer is not swallowed: it surfaces at the next <see cref="SettingsStore.Flush"/>.</summary>
     [Fact]
     public void AProgrammingErrorInTheWriterIsNotSwallowed()
     {
-        var store = Open(move: (_, _) => throw new InvalidOperationException("bug"));
-        Assert.Throws<InvalidOperationException>(() => store.IsHidden = true);
+        var store = new SettingsStore(FilePath, new LaunchOptions(), Warn, (_, _) => throw new InvalidOperationException("bug"));
+        store.IsHidden = true;
+        Assert.True(store.IsHidden);
+        Assert.Throws<InvalidOperationException>(store.Flush);
+        Assert.Empty(_warnings);
     }
 
     // Changed
@@ -456,6 +503,7 @@ public sealed class SettingsStoreTests : IDisposable
     public void OverridesDoNotCreateTheFile()
     {
         _ = Open(new LaunchOptions(Language: AppLanguage.Turkish, Size: PetSize.Large, SpeechBubbles: false));
+        FlushAll();
         Assert.False(File.Exists(FilePath));
     }
 
@@ -507,10 +555,142 @@ public sealed class SettingsStoreTests : IDisposable
         store.Changed += () => changes++;
 
         store.PetSize = PetSize.Large;
+        store.Flush();
 
         Assert.Equal(0, changes);
         Assert.False(File.Exists(FilePath));
         Assert.True(store.IsOverridden(SettingsStore.PetSizeKey));
+    }
+
+    // Writing off the caller's thread (Task 5: menu clicks on the UI thread)
+
+    /// <summary>A write that hangs (a scanner holding the file) and then fails does not hold up the setter: the
+    /// value and <see cref="SettingsStore.Changed"/> are there at once; the warning comes when the write gives up.</summary>
+    [Fact]
+    public void ASlowFailingWriteDoesNotDelayTheSetter()
+    {
+        using var release = new ManualResetEventSlim();
+        var store = Open(move: (_, _) =>
+        {
+            release.Wait(TimeSpan.FromSeconds(30));
+            throw new System.Security.SecurityException("refused");
+        });
+        var changes = 0;
+        store.Changed += () => changes++;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        store.PetSize = PetSize.Large;
+        store.IsHidden = true;
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"setters took {clock.Elapsed}");
+        Assert.Equal(PetSize.Large, store.PetSize);
+        Assert.True(store.IsHidden);
+        Assert.Equal(2, changes);
+        release.Set();
+        store.Flush();
+        Assert.NotEmpty(_warnings);
+        Assert.False(File.Exists(FilePath));
+    }
+
+    /// <summary>Writes run one at a time in the order of the sets; the file never goes back to an older value and
+    /// ends with the last one.</summary>
+    [Fact]
+    public void WritesRunInOrderAndTheLastValueWins()
+    {
+        var written = new List<string>();
+        var running = 0;
+        var overlapped = false;
+        var store = Open(move: (from, to) =>
+        {
+            if (Interlocked.Increment(ref running) > 1)
+            {
+                overlapped = true;
+            }
+            Thread.Sleep(5);
+            lock (written)
+            {
+                written.Add(JsonNode.Parse(File.ReadAllText(from))!["petSize"]!.GetValue<string>());
+            }
+            File.Move(from, to, overwrite: true);
+            Interlocked.Decrement(ref running);
+        });
+        PetSize[] sequence = [PetSize.Small, PetSize.Large, PetSize.Medium, PetSize.Small, PetSize.Large];
+
+        foreach (var size in sequence)
+        {
+            store.PetSize = size;
+        }
+        store.Flush();
+
+        Assert.False(overlapped);
+        Assert.Equal("large", OnDisk()["petSize"]!.GetValue<string>());
+        Assert.Equal("large", written[^1]);
+        // Coalesced (a write takes the latest value) but never out of order: what was written is a subsequence of
+        // what was set.
+        var next = 0;
+        foreach (var value in written)
+        {
+            while (next < sequence.Length && sequence[next].RawValue != value)
+            {
+                next++;
+            }
+            Assert.True(next < sequence.Length, $"written out of order: {string.Join(", ", written)}");
+            next++;
+        }
+        Assert.Equal(PetSize.Large, Open().PetSize);
+    }
+
+    [Fact]
+    public void FlushWritesWhatIsPendingAndReturnsAtOnceWhenNothingIs()
+    {
+        var store = Open();
+        store.Flush();
+        Assert.False(File.Exists(FilePath));
+
+        store.Language = AppLanguage.English;
+        store.Flush();
+
+        Assert.Equal("en", JsonNode.Parse(File.ReadAllText(FilePath))!["language"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void DisposeFlushes()
+    {
+        var store = new SettingsStore(FilePath, new LaunchOptions(), Warn);
+        store.TourSeen = true;
+
+        store.Dispose();
+
+        Assert.True(JsonNode.Parse(File.ReadAllText(FilePath))!["tourSeen"]!.GetValue<bool>());
+    }
+
+    /// <summary>A refused write is not retried in a loop, nor by <see cref="SettingsStore.Flush"/> (each try would
+    /// warn again); the value goes with the next set's write.</summary>
+    [Fact]
+    public void ARefusedValueWaitsForTheNextSet()
+    {
+        var attempts = 0;
+        var store = Open(move: (from, to) =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                throw new System.Security.SecurityException("refused");
+            }
+            File.Move(from, to, overwrite: true);
+        });
+
+        store.IsHidden = true;
+        store.Flush();
+        store.Flush();
+        Assert.Equal(1, attempts);
+        Assert.Single(Warnings());
+
+        store.TourSeen = true;
+        store.Flush();
+
+        Assert.Equal(2, attempts);
+        Assert.True(OnDisk()["isHidden"]!.GetValue<bool>());
+        Assert.True(OnDisk()["tourSeen"]!.GetValue<bool>());
     }
 
     // Language

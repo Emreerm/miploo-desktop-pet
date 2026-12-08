@@ -13,16 +13,22 @@ namespace Miploo.App.Shell;
 /// <para>Launch options (<c>--size</c>, <c>--speech-bubbles</c>, <c>--language</c>) win over the file for this run
 /// and are never written (the Mac's argument domain). A set on an overridden key is the user's choice: it is written
 /// and applies, and the option no longer applies to that key.</para>
-/// <para>A setter writes its key at once, atomically. A write the file system refuses (a locked or read-only file)
-/// never throws: the new value applies for this run, one warning line is reported per failure, the old file stays
-/// whole, and the value is written again with the next write that succeeds.</para>
+/// <para>A setter applies its value and raises <see cref="Changed"/> at once and never waits for the disk: the
+/// file is written off the caller's thread, one write at a time, in the order of the sets (a write takes the latest
+/// value of every key set since the last one, so the file ends with the last value). Each write is atomic and
+/// changes only the keys that were set. <see cref="Flush"/> (also <see cref="Dispose"/>) waits for the pending
+/// write; the app calls it at exit. A write the file system refuses (a locked or read-only file) never throws: the
+/// new value applies for this run, one warning line is reported per failed write, the old file stays whole, and
+/// the value is written again with the write of the next set (not in a loop, not by <see cref="Flush"/>, so a locked
+/// file warns once per set). The warning callback may
+/// run on the writer thread. A programming error in the writer is rethrown by the next <see cref="Flush"/>.</para>
 /// <para><see cref="Changed"/> is raised once per real change of a value the screen shows (size, hidden, bubbles,
 /// language), on the setter's thread, after the value is in place; never for a same-value set. As on the Mac
 /// (Settings.swift:88-105, PetLibraryModel.swift:231) <c>tourSeen</c>, <c>samplePetInstalled</c> and
 /// <c>selectedPetID</c> do not raise it.</para>
-/// <para>Thread-safe: values and writes are serialized by a lock; handlers run outside it.</para>
+/// <para>Thread-safe: values are guarded by a lock that no disk work holds; handlers run outside it.</para>
 /// </remarks>
-public sealed class SettingsStore
+public sealed class SettingsStore : IDisposable
 {
     public const string PetSizeKey = "petSize";
     public const string IsHiddenKey = "isHidden";
@@ -32,12 +38,29 @@ public sealed class SettingsStore
     public const string SamplePetInstalledKey = AppSettings.SamplePetInstalledKey;
     public const string SelectedPetIdKey = "selectedPetID";
 
+    private static readonly string[] Keys =
+        [PetSizeKey, IsHiddenKey, SpeechBubblesKey, LanguageKey, TourSeenKey, SamplePetInstalledKey, SelectedPetIdKey];
+
+    /// <summary>Guards the values below; never held during disk work.</summary>
     private readonly Lock _lock = new();
+    /// <summary>Serializes the file writes (the writer task and <see cref="Flush"/>); only the writer touches
+    /// <see cref="_file"/> after construction.</summary>
+    private readonly Lock _writeLock = new();
     private readonly AppSettings _file;
+    /// <summary>The known keys as the file held them at launch (absent keys are not listed).</summary>
+    private readonly Dictionary<string, JsonNode> _loaded = new(StringComparer.Ordinal);
     /// <summary>Launch-option values still in force, by key.</summary>
     private readonly Dictionary<string, JsonNode> _overrides = new(StringComparer.Ordinal);
-    /// <summary>Values set in this run that the file does not hold yet (a refused write), by key; null removes.</summary>
-    private readonly Dictionary<string, JsonNode?> _unsaved = new(StringComparer.Ordinal);
+    /// <summary>Values set in this run, by key; null removes. They are what the getters read from then on.</summary>
+    private readonly Dictionary<string, JsonNode?> _set = new(StringComparer.Ordinal);
+    /// <summary>Values set since the last write took the pending ones.</summary>
+    private readonly Dictionary<string, JsonNode?> _dirty = new(StringComparer.Ordinal);
+    /// <summary>Values a write could not save; written again with the next write a set starts.</summary>
+    private readonly Dictionary<string, JsonNode?> _refused = new(StringComparer.Ordinal);
+    /// <summary>The running writer; completed when idle.</summary>
+    private Task _writer = Task.CompletedTask;
+    private bool _writerRunning;
+    private Exception? _writerFault;
 
     /// <param name="path">The settings file (<c>settings.json</c> in the data root).</param>
     /// <param name="overrides">This run's launch options; only the ones that name a setting are used.</param>
@@ -52,6 +75,17 @@ public sealed class SettingsStore
     {
         ArgumentNullException.ThrowIfNull(overrides);
         _file = AppSettings.LoadFile(path, warn, move);
+        foreach (var key in Keys)
+        {
+            if (_file.Bool(key) is { } flag)
+            {
+                _loaded[key] = JsonValue.Create(flag);
+            }
+            else if (_file.String(key) is { } text)
+            {
+                _loaded[key] = JsonValue.Create(text);
+            }
+        }
         if (overrides.Size is { } size)
         {
             _overrides[PetSizeKey] = JsonValue.Create(size.RawValue);
@@ -155,7 +189,7 @@ public sealed class SettingsStore
     private string? String(string key) =>
         Current(key) is JsonValue value && value.TryGetValue<string>(out var result) ? result : null;
 
-    /// <summary>The value in force: a launch option, else a value not saved yet, else the file's.</summary>
+    /// <summary>The value in force: a launch option, else a value set in this run, else the file's at launch.</summary>
     private JsonNode? Current(string key)
     {
         lock (_lock)
@@ -164,13 +198,11 @@ public sealed class SettingsStore
             {
                 return forced;
             }
-            if (_unsaved.TryGetValue(key, out var pending))
+            if (_set.TryGetValue(key, out var value))
             {
-                return pending;
+                return value;
             }
-            return _file.Bool(key) is { } flag ? JsonValue.Create(flag)
-                : _file.String(key) is { } text ? JsonValue.Create(text)
-                : null;
+            return _loaded.GetValueOrDefault(key);
         }
     }
 
@@ -187,16 +219,118 @@ public sealed class SettingsStore
                 return;
             }
             _overrides.Remove(key);
-            _unsaved[key] = value;
-            // The key and anything an earlier refused write left behind, in one atomic write.
-            if (_file.TrySet(new Dictionary<string, JsonNode?>(_unsaved, StringComparer.Ordinal)))
+            _set[key] = value;
+            _dirty[key] = value;
+            if (!_writerRunning)
             {
-                _unsaved.Clear();
+                _writerRunning = true;
+                _writer = Task.Run(WriteLoop);
             }
         }
         if (notify)
         {
             Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Waits until every value set so far has been written or refused (the app calls it at exit). A value
+    /// refused earlier is not tried again here; it goes with the next set. Rethrows a programming error the writer
+    /// met.</summary>
+    public void Flush()
+    {
+        Task writer;
+        lock (_lock)
+        {
+            writer = _writer;
+        }
+        writer.Wait();
+        lock (_lock)
+        {
+            if (_writerFault is { } fault)
+            {
+                _writerFault = null;
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(fault);
+            }
+        }
+        // A set that raced the end of the writer: its own writer may still be starting; write it here.
+        WriteOnce();
+    }
+
+    /// <summary>Flushes. The store keeps working afterwards (a later set is written as before).</summary>
+    public void Dispose() => Flush();
+
+    /// <summary>The writer: writes until nothing new was set. A refused write is not retried in a loop.</summary>
+    private void WriteLoop()
+    {
+        while (true)
+        {
+            try
+            {
+                WriteOnce();
+            }
+            catch (Exception error)
+            {
+                lock (_lock)
+                {
+                    _writerFault = error;
+                    _writerRunning = false;
+                }
+                return;
+            }
+            lock (_lock)
+            {
+                if (_dirty.Count == 0)
+                {
+                    _writerRunning = false;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>One atomic write of the values set since the last one, with any refused before (newer win). Does
+    /// nothing when nothing new was set. A refused write keeps its values for the next one.</summary>
+    private void WriteOnce()
+    {
+        lock (_writeLock)
+        {
+            Dictionary<string, JsonNode?> changes;
+            lock (_lock)
+            {
+                if (_dirty.Count == 0)
+                {
+                    return;
+                }
+                changes = new Dictionary<string, JsonNode?>(_refused, StringComparer.Ordinal);
+                foreach (var (key, value) in _dirty)
+                {
+                    changes[key] = value;
+                }
+                _dirty.Clear();
+                _refused.Clear();
+            }
+            var saved = false;
+            try
+            {
+                saved = _file.TrySet(changes);
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    lock (_lock)
+                    {
+                        foreach (var (key, value) in changes)
+                        {
+                            // A newer value set meanwhile is pending in _dirty and wins.
+                            if (!_dirty.ContainsKey(key))
+                            {
+                                _refused[key] = value;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

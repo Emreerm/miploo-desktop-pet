@@ -75,6 +75,8 @@ public static class SamplePet
             return Outcome.LibraryHasPets;
         }
         settings.SamplePetInstalled = true;
+        // Waited for here (off the UI thread): a flag lost to a quick exit would bring Boncuk back at the next launch.
+        settings.Flush();
         return Outcome.Installed;
     }
 
