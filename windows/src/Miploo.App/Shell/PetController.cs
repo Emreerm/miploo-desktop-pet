@@ -41,6 +41,8 @@ public sealed class PetController
     /// <summary>Opaque area of the drawn frame in core points (Swift <c>hitRect</c>).</summary>
     private RectD _hitRect;
     private (PetAction Action, LoadedAction? Loaded, int Index, Facing Facing) _shown;
+    /// <summary>The window frame the shown frame was presented in (Swift <c>shownPose.frame</c>), core points.</summary>
+    private RectD _poseFrame;
 
     /// <param name="pet">The loaded pet; it must have walk (<see cref="PetLoader"/> guarantees it).</param>
     /// <param name="size">The Pet Size setting.</param>
@@ -82,6 +84,41 @@ public sealed class PetController
 
     /// <summary>The drawn frame's opaque area in core points.</summary>
     public RectD HitRect => _hitRect;
+
+    /// <summary>The opaque area of every frame of the shown action (shown facing) in the window it was last presented
+    /// in, core points: where the speech bubble goes, so it does not bob with each frame (Swift <c>poseRect</c>,
+    /// PetController+Speech.swift:271-276). Empty frames are left out; <see cref="HitRect"/> when none is opaque or
+    /// nothing is shown yet.</summary>
+    public RectD PoseRect
+    {
+        get
+        {
+            if (_shown.Loaded is not { } loaded)
+            {
+                return _hitRect;
+            }
+            var count = (_shown.Facing == Facing.Left ? loaded.Flipped : loaded.Frames).Count;
+            RectD? union = null;
+            for (var index = 0; index < count; index++)
+            {
+                var rect = PetMetrics.HitRect(loaded, index, _shown.Facing, _poseFrame);
+                if (!(rect.Width > 0) || !(rect.Height > 0))
+                {
+                    continue;
+                }
+                if (union is not { } current)
+                {
+                    union = rect;
+                    continue;
+                }
+                var minX = Math.Min(current.MinX, rect.MinX);
+                var minY = Math.Min(current.MinY, rect.MinY);
+                union = new RectD(minX, minY, Math.Max(current.MaxX, rect.MaxX) - minX,
+                    Math.Max(current.MaxY, rect.MaxY) - minY);
+            }
+            return union ?? _hitRect;
+        }
+    }
 
     public PetSize Size => _size;
 
@@ -227,6 +264,7 @@ public sealed class PetController
             return;
         }
         _window = placement;
+        _poseFrame = placement.Frame;
         _hitRect = PetMetrics.HitRect(loaded, index, facing, placement.Frame);
         _shown = (action, loaded, index, facing);
         Frame = MakeFrame();

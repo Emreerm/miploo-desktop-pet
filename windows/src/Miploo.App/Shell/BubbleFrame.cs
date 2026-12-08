@@ -1,0 +1,100 @@
+using Miploo.App.Bubbles;
+using Miploo.Core;
+using ScreenPixelPoint = Avalonia.PixelPoint;
+using ScreenPixelSize = Avalonia.PixelSize;
+
+namespace Miploo.App.Shell;
+
+/// <summary>What a bubble bitmap shows; equal keys give equal bitmaps, so a view can keep the last bitmap and
+/// redraw only when the key changes (Swift <c>BubbleDrawing</c> as <c>Equatable</c>, PetController+Speech.swift:254-258,
+/// plus the text and the scale the drawing is made for).</summary>
+/// <param name="Text">The whole line.</param>
+/// <param name="Width">Bubble width in bubble pixels, from the line laid out at <paramref name="PixelsPerBubblePixel"/>
+/// (the width can depend on the scale, see <see cref="BubbleRaster.SizeFor"/>).</param>
+/// <param name="TailX">The tail's left edge in bubble pixels from the bubble's left edge.</param>
+/// <param name="PopIn">The pop-in stage: half size at the tail's tip, no text.</param>
+/// <param name="Visible">Characters (grapheme clusters) shown; 0 during the pop-in.</param>
+/// <param name="PixelsPerBubblePixel">Physical pixels per bubble pixel (<see cref="BubblePlacement.PixelsPerBubblePixel"/>).</param>
+public readonly record struct BubbleImageKey(string Text, int Width, int TailX, bool PopIn, int Visible,
+                                             int PixelsPerBubblePixel)
+{
+    /// <summary>The bitmap, one image pixel per physical pixel: <c>Width × PixelsPerBubblePixel</c> by
+    /// <c>art height × PixelsPerBubblePixel</c>, the size of <see cref="BubbleFrame.WindowPixelSize"/>. Draw it one to
+    /// one, never stretched (Swift <c>BubbleDrawing.image</c>).</summary>
+    public RgbaImage Render(BubbleRaster raster)
+    {
+        ArgumentNullException.ThrowIfNull(raster);
+        return PopIn
+            ? raster.RenderPopIn(Width, TailX, PixelsPerBubblePixel)
+            : raster.Render(raster.Layout(Text, PixelsPerBubblePixel), TailX, Visible);
+    }
+}
+
+/// <summary>Everything a bubble window needs for one tick, decided by <see cref="PetSpeech"/>; the view applies it as
+/// it is. Value equality: an unchanged frame needs no work (Swift redraws only when the drawing changes and moves the
+/// window only when its frame changes, PetController+Speech.swift:255-263).</summary>
+/// <param name="Image">The bitmap to show (render it with <see cref="BubbleImageKey.Render"/>).</param>
+/// <param name="WindowPosition">The window's top-left corner in physical screen pixels.</param>
+/// <param name="WindowPixelSize">The window's size in physical pixels, equal to the bitmap's size.</param>
+/// <param name="PopIn">The bubble is in its 0.08 s pop-in (also in <see cref="BubbleImageKey.PopIn"/>).</param>
+public readonly record struct BubbleFrame(BubbleImageKey Image, ScreenPixelPoint WindowPosition,
+                                          ScreenPixelSize WindowPixelSize, bool PopIn);
+
+/// <summary>Where a bubble goes on screen: the core's <see cref="BubbleLayout"/> over the head half of the pet's pose
+/// rect, laid out in pixel space (<see cref="ScreenSpace.WorkAreaPixelSpace"/>) so every result is a whole physical
+/// pixel (Swift <c>showSpeech</c>, PetController+Speech.swift:240-254).</summary>
+public static class BubblePlacement
+{
+    /// <summary>Points (DIPs) between the tail's tip and the top of the pet's visible pixels (Swift
+    /// <c>bubbleGap</c>, PetController+Speech.swift:41).</summary>
+    public const double Gap = 2;
+
+    /// <summary>The bubble's window and tail.</summary>
+    /// <param name="Position">Top-left corner, physical pixels.</param>
+    /// <param name="PixelSize">Width and height in physical pixels (bubble size × pixels per bubble pixel).</param>
+    /// <param name="TailX">The tail's left edge in bubble pixels.</param>
+    /// <param name="PixelsPerBubblePixel">See <see cref="BubblePlacement.PixelsPerBubblePixel"/>.</param>
+    public readonly record struct Result(ScreenPixelPoint Position, ScreenPixelSize PixelSize, int TailX,
+                                         int PixelsPerBubblePixel);
+
+    /// <summary>Physical pixels per bubble pixel at display <paramref name="scale"/>: the Mac's
+    /// <see cref="BubbleRaster.PointsPerPixel"/> (2) points per bubble pixel times the scale, rounded half away from
+    /// zero to a whole number, at least 1. 100 % → 2, 125 % → 3, 150 % → 3, 175 % → 4, 200 % → 4. Whole, so every
+    /// bubble pixel is a square of whole physical pixels and the text is rasterized at that scale directly, never
+    /// stretched; the nearest whole number keeps the bubble within half a physical pixel per bubble pixel of the
+    /// Mac's size, ties (125 %) going to the larger, more legible size.</summary>
+    public static int PixelsPerBubblePixel(double scale)
+    {
+        var exact = BubbleRaster.PointsPerPixel * scale;
+        if (!double.IsFinite(exact) || exact < 1)
+        {
+            return 1;
+        }
+        return (int)Math.Min(Math.Round(exact, MidpointRounding.AwayFromZero), 64);
+    }
+
+    /// <summary>Places a bubble <paramref name="width"/> × <paramref name="height"/> bubble pixels above the head half
+    /// of <paramref name="poseRect"/> (core points; Swift <c>BubbleLayout.headArea(of: poseRect, facing:)</c>),
+    /// <see cref="Gap"/> points above it, kept inside the work area, the tail centred on the head when the caps
+    /// allow.</summary>
+    /// <param name="tailWidth">The art's tail width in bubble pixels.</param>
+    /// <param name="capInset">The art's cap width in bubble pixels, which the tail stays inside of.</param>
+    public static Result Place(ScreenSpace space, RectD poseRect, Facing facing, int width, int height, int tailWidth,
+                               int capInset)
+    {
+        ArgumentNullException.ThrowIfNull(space);
+        var perPixel = PixelsPerBubblePixel(space.Scale);
+        var pixelSize = new ScreenPixelSize(Math.Max(width, 1) * perPixel, Math.Max(height, 1) * perPixel);
+        var head = BubbleLayout.HeadArea(space.ToPixelSpace(poseRect), facing);
+        var placement = BubbleLayout.Place(head, new SizeD(pixelSize.Width, pixelSize.Height),
+            tailWidth: tailWidth * perPixel, bodyInset: capInset * perPixel, gap: Gap * space.Scale,
+            screen: space.WorkAreaPixelSpace);
+        // Swift: Int((placement.tailX / points).rounded()).
+        // A pose rect that is not finite cannot happen from a laid-out pet; the art clamps the tail anyway.
+        var tailX = double.IsFinite(placement.TailX)
+            ? (int)Math.Round(placement.TailX / perPixel, MidpointRounding.AwayFromZero)
+            : capInset;
+        var position = ScreenSpace.PixelSpaceTopLeft(placement.Origin, pixelSize.Height);
+        return new Result(position, pixelSize, tailX, perPixel);
+    }
+}

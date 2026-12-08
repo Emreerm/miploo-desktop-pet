@@ -18,6 +18,29 @@ public sealed class LaunchOptionsTests
         Assert.Null(options.Size);
         Assert.Null(options.WindowMode);
         Assert.Null(options.DumpFrame);
+        Assert.Null(options.SpeechBubbles);
+    }
+
+    [Theory]
+    [InlineData("on", true)]
+    [InlineData("off", false)]
+    public void ReadsSpeechBubblesOnOrOff(string value, bool expected)
+    {
+        Assert.Equal(expected, LaunchOptions.Parse(["--speech-bubbles", value]).SpeechBubbles);
+    }
+
+    [Theory]
+    [InlineData("ON")]
+    [InlineData("yes")]
+    [InlineData("NO")]
+    [InlineData("1")]
+    [InlineData("")]
+    public void AnUnknownSpeechBubblesValueIsIgnored(string value)
+    {
+        Assert.Null(LaunchOptions.Parse(["--speech-bubbles", value]).SpeechBubbles);
+        Assert.Null(LaunchOptions.Parse(["--speech-bubbles"]).SpeechBubbles);
+        Assert.Null(LaunchOptions.Parse(["--speech-bubbles", "--root", "/a"]).SpeechBubbles);
+        Assert.False(LaunchOptions.Parse(["--speech-bubbles", "on", "--speech-bubbles", "off"]).SpeechBubbles);
     }
 
     [Fact]

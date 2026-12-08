@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Miploo.App.Shell;
 
 /// <summary>The app's settings file, <c>settings.json</c> in the data root (the Mac keeps these in UserDefaults; key
-/// names are the Mac's). For now it holds one key, <c>samplePetInstalled</c>.</summary>
+/// names are the Mac's). For now it holds <c>samplePetInstalled</c> and reads <c>speechBubbles</c>.</summary>
 /// <remarks>
 /// <para>Reading is tolerant: a missing, unreadable or corrupt file, or a key of the wrong type, reads as the default
 /// (and is reported through the warning callback). Keys this version does not know are kept when the file is
@@ -24,6 +24,9 @@ public sealed class AppSettings
 
     /// <summary>Mac key: the sample pet Boncuk was installed once; it is never installed again at launch.</summary>
     public const string SamplePetInstalledKey = "samplePetInstalled";
+
+    /// <summary>Mac key: speech bubbles on or off (Settings.swift:27).</summary>
+    public const string SpeechBubblesKey = "speechBubbles";
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
@@ -88,6 +91,14 @@ public sealed class AppSettings
     /// case one warning line is reported and the file and <see cref="SamplePetInstalled"/> are unchanged. Never throws
     /// for a file-system failure.</summary>
     public bool SetSamplePetInstalled(bool value) => SetBool(SamplePetInstalledKey, value);
+
+    /// <summary>Whether pets speak in pixel bubbles: on unless the file says <c>false</c> (Swift
+    /// <c>Settings.speechBubbles</c>, Settings.swift:60-67: true when the key is absent). A value that is not a
+    /// boolean, or a file that cannot be read, reads as on. Read from memory (the file is read once at
+    /// <see cref="Load(string, Action{string}?)"/>), so pets may read it on every tick as the Mac does with its
+    /// cache.</summary>
+    public bool SpeechBubbles =>
+        !(_values[SpeechBubblesKey] is JsonValue value && value.TryGetValue<bool>(out var result)) || result;
 
     private bool GetBool(string key) =>
         _values[key] is JsonValue value && value.TryGetValue<bool>(out var result) && result;

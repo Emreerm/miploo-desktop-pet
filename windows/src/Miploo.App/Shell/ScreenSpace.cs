@@ -105,6 +105,22 @@ public sealed class ScreenSpace
     /// <see cref="FromPixels"/>.</summary>
     public ScreenPixelPoint ToPixels(PointD point) => new(Round(point.X * Scale), Round(-point.Y * Scale));
 
+    /// <summary>The work area in <b>pixel space</b>: physical pixels with y UP (a pixel row <c>py</c> is at
+    /// <c>y = -py</c>). It is <see cref="VisibleFrame"/> times <see cref="Scale"/>, whole numbers. Pixel space is
+    /// where a speech bubble is laid out with the core's y-up <see cref="BubbleLayout"/>, so its whole-unit rounding
+    /// gives whole physical pixels at every display scale.</summary>
+    public RectD WorkAreaPixelSpace => new(WorkArea.X, -WorkArea.Bottom, WorkArea.Width, WorkArea.Height);
+
+    /// <summary><paramref name="rect"/> (core points) in pixel space (see <see cref="WorkAreaPixelSpace"/>).</summary>
+    public RectD ToPixelSpace(RectD rect) => new(rect.X * Scale, rect.Y * Scale, rect.Width * Scale, rect.Height * Scale);
+
+    /// <summary>The top-left physical pixel corner of a box whose bottom-left is <paramref name="bottomLeft"/> in pixel
+    /// space and that is <paramref name="heightPixels"/> tall (the window position of a bubble placed in pixel
+    /// space). Coordinates are rounded half away from zero; a placement from <see cref="BubbleLayout"/> is already
+    /// whole.</summary>
+    public static ScreenPixelPoint PixelSpaceTopLeft(PointD bottomLeft, int heightPixels) =>
+        new(Round(bottomLeft.X), Round(-bottomLeft.Y) - heightPixels);
+
     /// <summary>The walking layout of Swift <c>PetController.update</c>: a frame of <paramref name="size"/> centred on
     /// <paramref name="centreX"/> but kept inside the work area (centred on it when wider, see
     /// <see cref="FitsWidth"/>), its feet <paramref name="feetHeight"/> points above the floor (a negative or

@@ -18,6 +18,8 @@ namespace Miploo.App;
 /// clicks on Windows (see <see cref="Platform.WindowMode"/>), so a PC can try another way without a new build.</param>
 /// <param name="DumpFrame"><c>--dump-frame &lt;png&gt;</c> (development): about two seconds after the first pet shows,
 /// write its current frame, drawn by the pet view at its window's pixel size, to this PNG file and quit.</param>
+/// <param name="SpeechBubbles"><c>--speech-bubbles on|off</c>: overrides the stored <c>speechBubbles</c> setting for
+/// this run (the Mac's <c>-speechBubbles YES|NO</c> argument-domain override).</param>
 public sealed record LaunchOptions(
     string? Root = null,
     AppLanguage? Language = null,
@@ -25,7 +27,8 @@ public sealed record LaunchOptions(
     double? DemoHover = null,
     PetSize? Size = null,
     WindowMode? WindowMode = null,
-    string? DumpFrame = null)
+    string? DumpFrame = null,
+    bool? SpeechBubbles = null)
 {
     private const string OptionPrefix = "--";
 
@@ -45,6 +48,7 @@ public sealed record LaunchOptions(
                 "--size" => options with { Size = PetSize.TryParse(value, out var size) ? size : null },
                 "--window-mode" => options with { WindowMode = WindowModes.TryParse(value, out var mode) ? mode : null },
                 "--dump-frame" => options with { DumpFrame = string.IsNullOrEmpty(value) ? null : value },
+                "--speech-bubbles" => options with { SpeechBubbles = OnOff(value) },
                 _ => options,
             };
         }
@@ -63,6 +67,15 @@ public sealed record LaunchOptions(
         }
         return args[next];
     }
+
+    /// <summary><c>on</c> or <c>off</c>, exactly (option values are case-sensitive like the names); anything else is
+    /// not set.</summary>
+    private static bool? OnOff(string? value) => value switch
+    {
+        "on" => true,
+        "off" => false,
+        _ => null,
+    };
 
     private static double? Number(string? value) =>
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)

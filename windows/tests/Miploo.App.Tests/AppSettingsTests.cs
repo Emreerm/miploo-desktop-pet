@@ -156,4 +156,36 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => settings.SetSamplePetInstalled(true));
         Assert.Empty(_warnings);
     }
+    [Fact]
+    public void SpeechBubblesAreOnWhenTheKeyIsAbsent()
+    {
+        Assert.True(Load().SpeechBubbles);
+        File.WriteAllText(FilePath, "{ \"samplePetInstalled\": true }");
+        Assert.True(Load().SpeechBubbles);
+    }
+
+    [Theory]
+    [InlineData("{ \"speechBubbles\": false }", false)]
+    [InlineData("{ \"speechBubbles\": true }", true)]
+    [InlineData("{ \"speechBubbles\": \"NO\" }", true)]
+    [InlineData("{ \"speechBubbles\": 0 }", true)]
+    [InlineData("{ \"speechBubbles\": null }", true)]
+    [InlineData("{ not json", true)]
+    [InlineData("[false]", true)]
+    public void SpeechBubblesReadTolerantlyOnlyAStoredFalseTurnsThemOff(string content, bool expected)
+    {
+        File.WriteAllText(FilePath, content);
+
+        Assert.Equal(expected, Load().SpeechBubbles);
+    }
+
+    [Fact]
+    public void WritingAnotherKeyKeepsSpeechBubbles()
+    {
+        File.WriteAllText(FilePath, "{ \"speechBubbles\": false }");
+
+        Assert.True(Load().SetSamplePetInstalled(true));
+
+        Assert.False(Load().SpeechBubbles);
+    }
 }
