@@ -13,6 +13,10 @@ public static class SingleInstanceRule
     public const string TemporaryHomeVariable = "CFFIXED_USER_HOME";
     public const string ForceCheckVariable = "SCREENPET_SINGLE_INSTANCE";
 
+    /// <remarks>Lookups in <paramref name="environment"/> use the dictionary's own comparer. Windows environment
+    /// variable names are case-insensitive, so the Windows caller must build the dictionary with
+    /// <see cref="StringComparer.OrdinalIgnoreCase"/> (for example from
+    /// <see cref="Environment.GetEnvironmentVariables()"/>); on macOS the names are case-sensitive, as in Swift.</remarks>
     public static bool ChecksForOtherCopies(string? bundleIdentifier, IReadOnlyDictionary<string, string> environment)
     {
         ArgumentNullException.ThrowIfNull(environment);

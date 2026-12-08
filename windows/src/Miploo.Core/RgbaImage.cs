@@ -14,7 +14,8 @@ public enum ImageErrorKind
 }
 
 /// <summary>Swift <c>ImageError</c> (<c>.unreadable(String)</c> / <c>.unwritable(String)</c>).
-/// <see cref="Detail"/> is the associated string: the file path, or "PNG data".</summary>
+/// <see cref="Detail"/> is the associated string: the file path, or "PNG data". Swift's <c>Equatable</c>
+/// conformance has no counterpart on this exception: compare <see cref="Kind"/> and <see cref="Detail"/>.</summary>
 public sealed class ImageError : Exception
 {
     public ImageError(ImageErrorKind kind, string detail, Exception? innerException = null)
@@ -43,6 +44,10 @@ public sealed class RgbaImage : IEquatable<RgbaImage>
     private const int BytesPerPixel = 4;
     private const byte OpaqueThreshold = 128;
 
+    /// <summary>Wraps <paramref name="pixels"/> (row-major RGBA, straight alpha).</summary>
+    /// <remarks>Takes ownership of <paramref name="pixels"/> (no copy): the image and the caller share the array
+    /// afterwards. Pass a fresh array, or <c>(byte[])other.Pixels.Clone()</c> / <see cref="Clone"/> to start from
+    /// another image. Swift's <c>init(width:height:pixels:)</c> takes a value copy instead.</remarks>
     public RgbaImage(int width, int height, byte[] pixels)
     {
         ArgumentNullException.ThrowIfNull(pixels);
@@ -69,6 +74,9 @@ public sealed class RgbaImage : IEquatable<RgbaImage>
     public int Height { get; }
 
     /// <summary>Row-major RGBA bytes, straight alpha.</summary>
+    /// <remarks>The live buffer the image owns, not a copy: writing to it changes this image (and every holder of
+    /// the same array). Code ported from Swift's <c>var copy = image</c> followed by a mutation must call
+    /// <see cref="Clone"/> first.</remarks>
     public byte[] Pixels { get; }
 
     /// <summary>Swift <c>init(contentsOf:)</c>: loads any file the codec reads and converts it to straight-alpha
@@ -89,6 +97,11 @@ public sealed class RgbaImage : IEquatable<RgbaImage>
             throw ImageError.Unreadable(path, error);
         }
 
+        // An empty file is rejected here, so the codec never sees zero bytes (Swift: ImageIO fails, .unreadable).
+        if (encoded.Length == 0)
+        {
+            throw ImageError.Unreadable(path);
+        }
         using var data = SKData.CreateCopy(encoded);
         using var codec = data is null ? null : SKCodec.Create(data);
         if (codec is null)

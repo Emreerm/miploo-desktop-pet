@@ -67,13 +67,23 @@ public static class SpawnLayout
         return chosen;
     }
 
-    /// <summary>Distance to the nearest of <paramref name="others"/>; unbounded when there are none.</summary>
+    /// <summary>Distance to the nearest of <paramref name="others"/>; unbounded when there are none.
+    /// Swift <c>others.map { abs($0 - x) }.min() ?? .infinity</c>: <c>Sequence.min()</c> starts from the first
+    /// element and replaces it only when a later one is smaller, so a NaN first distance stays NaN.</summary>
     private static double Distance(double x, List<double> others)
     {
-        var nearest = double.PositiveInfinity;
-        foreach (var other in others)
+        if (others.Count == 0)
         {
-            nearest = SwiftMath.Min(nearest, Math.Abs(other - x));
+            return double.PositiveInfinity;
+        }
+        var nearest = Math.Abs(others[0] - x);
+        for (var i = 1; i < others.Count; i++)
+        {
+            var d = Math.Abs(others[i] - x);
+            if (d < nearest)
+            {
+                nearest = d;
+            }
         }
         return nearest;
     }

@@ -18,7 +18,7 @@ public sealed class RgbaImageTests : IDisposable
         {
             Directory.Delete(_tempDirectory, recursive: true);
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Best effort, as the Swift tearDown's `try?`.
         }
@@ -81,5 +81,39 @@ public sealed class RgbaImageTests : IDisposable
         Assert.Equal(2172, img.Width);
         Assert.Equal(724, img.Height);
         Assert.Equal(2172 * 724 * 4, img.Pixels.Length);
+    }
+
+    // C#-only (task 2 review I1): RgbaImage is a reference type; Clone() is the Swift value copy.
+    [Fact]
+    public void CloneIsIndependent()
+    {
+        var original = new RgbaImage(2, 1, [1, 2, 3, 255, 4, 5, 6, 255]);
+        var clone = original.Clone();
+        Assert.Equal(original, clone);
+        Assert.NotSame(original.Pixels, clone.Pixels);
+
+        clone.SetPixel(0, 0, (9, 9, 9, 9));
+        Assert.True(original.Pixel(0, 0) == (1, 2, 3, 255));
+        Assert.NotEqual(original, clone);
+        Assert.True(original != clone);
+    }
+
+    // C#-only (task 2 review M6): any file the codec rejects is Unreadable, as ImageIO's failure is in Swift.
+    [Fact]
+    public void EmptyFileIsUnreadable()
+    {
+        File.WriteAllBytes(_tempPath, []);
+        var error = Assert.Throws<ImageError>(() => RgbaImage.Load(_tempPath));
+        Assert.Equal(ImageErrorKind.Unreadable, error.Kind);
+        Assert.Equal(_tempPath, error.Detail);
+    }
+
+    [Fact]
+    public void TextFileIsUnreadable()
+    {
+        File.WriteAllText(_tempPath, "not a png, just some text\n");
+        var error = Assert.Throws<ImageError>(() => RgbaImage.Load(_tempPath));
+        Assert.Equal(ImageErrorKind.Unreadable, error.Kind);
+        Assert.Equal(_tempPath, error.Detail);
     }
 }

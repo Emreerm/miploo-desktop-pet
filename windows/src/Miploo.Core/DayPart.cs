@@ -12,8 +12,13 @@ public enum DayPart
 
 public static class DayPartExtensions
 {
+    private static readonly DayPart[] AllCasesArray = [DayPart.Morning, DayPart.Day, DayPart.Evening, DayPart.Night];
+
     extension(DayPart)
     {
+        /// <summary>Every part in declaration order (Swift <c>allCases</c>).</summary>
+        public static IReadOnlyList<DayPart> AllCases => AllCasesArray;
+
         /// <summary>Swift <c>DayPart(hour:)</c>. <paramref name="hour"/> is a local hour 0...23; values
         /// outside wrap around the day. <c>long</c> mirrors the 64-bit Swift <c>Int</c>.</summary>
         public static DayPart FromHour(long hour) => Wrapped(hour) switch

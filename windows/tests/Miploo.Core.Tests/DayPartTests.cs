@@ -56,4 +56,11 @@ public class DayPartTests
         Assert.True(DayPart.IsLunch(-11));
         Assert.False(DayPart.IsLunch(14));
     }
+
+    // C#-only (task 2 review M1): Swift `DayPart: CaseIterable`, declaration order.
+    [Fact]
+    public void AllCasesAreInDeclarationOrder()
+    {
+        Assert.Equal([DayPart.Morning, DayPart.Day, DayPart.Evening, DayPart.Night], DayPart.AllCases);
+    }
 }

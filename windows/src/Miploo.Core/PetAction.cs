@@ -2,6 +2,8 @@ namespace Miploo.Core;
 
 /// <summary>Everything a pet can do. Raw values (<c>RawValue</c>, lowercase) name the on-disk folders and
 /// manifest keys. Declaration order is the Swift <c>allCases</c> order.</summary>
+/// <remarks>Swift <c>PetAction: Codable</c> encodes as the raw string. A C# enum serialises as a number by default,
+/// so JSON code must convert through <c>RawValue</c> / <c>TryParse</c> and skip unknown keys.</remarks>
 public enum PetAction
 {
     Idle,
