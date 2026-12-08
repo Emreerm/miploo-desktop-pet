@@ -29,7 +29,7 @@ require_tool() {
 
 [[ $# -eq 1 ]] || die "usage: scripts/store-package.sh <version>  (for example 0.1.0)"
 VERSION="$1"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version must look like 1.2.3, got '$VERSION'"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || die "version must look like 1.2 or 1.2.3, got '$VERSION'"
 BUILD="${BUILD:-1}"
 [[ "$BUILD" =~ ^[1-9][0-9]*$ ]] || die "BUILD must be a positive integer, got '$BUILD'"
 
