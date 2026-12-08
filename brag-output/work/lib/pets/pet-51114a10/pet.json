@@ -1,0 +1,77 @@
+{
+  "actions" : {
+    "fall" : {
+      "excludedFrames" : [
+
+      ],
+      "fps" : 10,
+      "frameCount" : 6,
+      "frameCountHint" : 6,
+      "scale" : 1
+    },
+    "idle" : {
+      "excludedFrames" : [
+
+      ],
+      "fps" : 5,
+      "frameCount" : 6,
+      "frameCountHint" : 6,
+      "scale" : 1
+    },
+    "petted" : {
+      "excludedFrames" : [
+
+      ],
+      "fps" : 8,
+      "frameCount" : 6,
+      "frameCountHint" : 6,
+      "scale" : 1
+    },
+    "run" : {
+      "excludedFrames" : [
+
+      ],
+      "fps" : 12,
+      "frameCount" : 6,
+      "frameCountHint" : 6,
+      "scale" : 1
+    },
+    "sit" : {
+      "excludedFrames" : [
+
+      ],
+      "fps" : 5,
+      "frameCount" : 6,
+      "frameCountHint" : 6,
+      "scale" : 1
+    },
+    "sleep" : {
+      "excludedFrames" : [
+
+      ],
+      "fps" : 3,
+      "frameCount" : 6,
+      "frameCountHint" : 6,
+      "scale" : 1
+    },
+    "stretch" : {
+      "excludedFrames" : [
+
+      ],
+      "fps" : 8,
+      "frameCount" : 6,
+      "frameCountHint" : 6,
+      "scale" : 1
+    },
+    "walk" : {
+      "excludedFrames" : [
+
+      ],
+      "fps" : 9,
+      "frameCount" : 6,
+      "frameCountHint" : 6,
+      "scale" : 1
+    }
+  },
+  "version" : 1
+}
