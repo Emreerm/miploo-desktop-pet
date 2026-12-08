@@ -195,6 +195,9 @@ public sealed class PetCoordinator
     /// <summary>The pets' own time for monotonic <paramref name="now"/>: the time spent hidden is left out, and it
     /// stands still while hidden. Equal to <paramref name="now"/> until the first cover. Every speech, floor and
     /// encounter time is pet time; presence and the error throttle use the monotonic clock.</summary>
+    /// <summary>Pet time now, for tests.</summary>
+    internal double PetTime => PetNow(_platform.Clock.Seconds);
+
     private double PetNow(double now) => (_coveredSince ?? now) - _pausedFor;
 
     /// <summary>The pet's window is open, it has not failed and the pets are not hidden: one value for its speech, the

@@ -50,6 +50,27 @@ public sealed class FullScreenTests : IDisposable
 
     private double Now => _platform.Clock.Seconds;
 
+    private readonly FakeWallClock _wall = new(new DateTime(2026, 12, 8, 15, 0, 0));
+
+    private IEnumerable<(string Pet, SpeechSession Session, double At)> Welcomes =>
+        _said.Where(line => line.Session.Event == SpeechEvent.WelcomedBack);
+
+    private static bool IsMorningWelcome(string text) =>
+        SpeechLines.Lines(SpeechEvent.WelcomedBack, "en", 8, true).Contains(text)
+        && !SpeechLines.Lines(SpeechEvent.WelcomedBack, "en", 8, false).Contains(text);
+
+    private void GoAway()
+    {
+        _platform.Idle.Seconds = 1000;
+        TickUntil(() => Coordinator.Presence!.Current.IsAway);
+    }
+
+    private void ComeBack()
+    {
+        _platform.Idle.Seconds = 0;
+        TickUntil(() => !Coordinator.Presence!.Current.IsAway);
+    }
+
     private string Log => File.Exists(Path.Combine(_logRoot.Path, AppLog.FileName))
         ? File.ReadAllText(Path.Combine(_logRoot.Path, AppLog.FileName))
         : "";
@@ -78,7 +99,7 @@ public sealed class FullScreenTests : IDisposable
         var speech = new SpeechWiring(_bubbleWindows, _bubbles, () => true, () => "en", demoSpeech);
         _coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens, _log,
             () => new SplitMix64(seeds++), speech, new EncounterWiring(new SplitMix64(303), meet),
-            new PresenceWiring(new FakeWallClock(new DateTime(2026, 12, 8, 15, 0, 0))), demoFullScreen);
+            new PresenceWiring(_wall), demoFullScreen);
         _coordinator.Start(_coordinator.LoadShown());
         return _coordinator;
     }
@@ -483,6 +504,100 @@ public sealed class FullScreenTests : IDisposable
         Uncover();
         Run(EncounterSession.FloorWait + 3);
         Assert.DoesNotContain(_said, line => line.Session.Event == SpeechEvent.WelcomedBack);
+    }
+
+    // The lead's final welcome rule (held, not dropped): owed while covered; welcomer chosen and floor wait started
+    // when the pets show, in pet time; said at most once; going away before the show cancels it and the next return
+    // owes a new one; a morning welcome is recorded only when said.
+
+    /// <summary>The pointer is unknown when the pets show (the secure desktop): the first shown pet in library order
+    /// welcomes, not the pet nearest pixel (0,0).</summary>
+    [Fact]
+    public void WithThePointerUnknownAtTheShowTheFirstPetWelcomes()
+    {
+        // Pixel (0,0) at the right end of the work area, so the pet nearest it is not the first.
+        _screens.Primary = new ScreenSpace(new PixelRect(-1920, 0, 1920, 1040), 1.25);
+        Start(3);
+        GoAway();
+        Run(30);
+        Cover();
+        ComeBack();
+        var origin = _screens.Primary!.CursorPoint(new PixelPoint(0, 0));
+        Assert.NotEqual(Coordinator.Controllers[0].Pet.Id, PetCoordinator.Nearest(
+            Coordinator.Controllers.Select(controller => (controller.Pet.Id, controller.Window.Frame)).ToArray(), origin));
+        _platform.Pointer.Position = null;
+        Uncover();
+        Run(EncounterSession.FloorWait + 3);
+        Assert.Equal(Coordinator.Controllers[0].Pet.Id, Assert.Single(Welcomes).Pet);
+    }
+
+    /// <summary>The floor wait starts when the pets show: a floor held 1.5 s of pet time after the show still gets
+    /// the welcome, one held 2.5 s drops it (Swift's 2 s wait), however long the cover lasted after the return.</summary>
+    [Theory]
+    [InlineData(1.5, true)]
+    [InlineData(2.5, false)]
+    public void TheFloorWaitStartsWhenThePetsShow(double held, bool welcomed)
+    {
+        Start(2);
+        GoAway();
+        Run(30);
+        Cover();
+        ComeBack();
+        Run(20);
+        // Pet time stands still while hidden, so this claim runs from the show on.
+        var shownAt = Coordinator.PetTime;
+        Assert.True(Coordinator.Floor.Arbiter.Claim("someone", shownAt, shownAt + held));
+        Uncover();
+        Run(EncounterSession.FloorWait + 3);
+        if (welcomed)
+        {
+            Assert.Single(Welcomes);
+        }
+        else
+        {
+            Assert.Empty(Welcomes);
+            Assert.True(Coordinator.PetTime - shownAt > EncounterSession.FloorWait);
+        }
+    }
+
+    /// <summary>Away again before the pets show cancels the owed welcome; the next return owes a new one, said once.
+    /// </summary>
+    [Fact]
+    public void ANewReturnAfterACancelledWelcomeOwesANewOne()
+    {
+        Start(2);
+        GoAway();
+        Cover();
+        ComeBack();
+        GoAway();
+        Run(5);
+        ComeBack();
+        Run(5);
+        Uncover();
+        Run(EncounterSession.FloorWait + 10);
+        Assert.Single(Welcomes);
+    }
+
+    /// <summary>A morning welcome owed during a cover and cancelled is not recorded: the next return that morning
+    /// still gets the morning welcome.</summary>
+    [Fact]
+    public void ACancelledMorningWelcomeStaysOwed()
+    {
+        _wall.SetLocal(new DateTime(2026, 12, 8, 8, 0, 0));
+        Start(2);
+        GoAway();
+        Run(30);
+        Cover();
+        ComeBack();
+        GoAway();
+        Uncover();
+        Run(EncounterSession.FloorWait + 3);
+        Assert.Empty(Welcomes);
+
+        _wall.SetLocal(new DateTime(2026, 12, 8, 9, 0, 0));
+        ComeBack();
+        Run(EncounterSession.FloorWait + 4);
+        Assert.True(IsMorningWelcome(Assert.Single(Welcomes).Session.Text));
     }
 
     /// <summary>A welcome waiting for the floor when the cover comes keeps the rest of its wait (pet time stands
