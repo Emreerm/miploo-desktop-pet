@@ -10,6 +10,27 @@ internal sealed class ReadBack
 {
     private readonly byte[] _pixels;
 
+    private ReadBack(byte[] pixels, int width, int height, AlphaFormat alphaFormat)
+    {
+        _pixels = pixels;
+        Width = width;
+        Height = height;
+        AlphaFormat = alphaFormat;
+    }
+
+    /// <summary>The top-left <paramref name="width"/> x <paramref name="height"/> pixels.</summary>
+    public ReadBack Crop(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(width, Width);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(height, Height);
+        var pixels = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
+        {
+            Buffer.BlockCopy(_pixels, y * Width * 4, pixels, y * width * 4, width * 4);
+        }
+        return new ReadBack(pixels, width, height, AlphaFormat);
+    }
+
     public ReadBack(Bitmap bitmap)
     {
         Width = bitmap.PixelSize.Width;

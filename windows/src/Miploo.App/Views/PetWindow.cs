@@ -18,17 +18,22 @@ public sealed class PetWindow : Window, IPetWindow
     private readonly PetController _controller;
     private readonly IPlatform _platform;
     private readonly Action<Exception> _onFailure;
+    private readonly Action<string>? _log;
     private readonly PetBitmaps _bitmaps;
     private readonly PetView _view = new();
     /// <summary>The last frame applied in full; null forces the next <see cref="Apply"/> to apply everything.</summary>
     private PetFrame? _applied;
-    /// <summary>Set by a press this window accepted, until its release or the capture is lost.</summary>
-    private bool _pressing;
-
-    public bool HoldsPress => _pressing;
+    /// <summary>The pointer type of a press this window accepted and captured, until its release, the capture is
+    /// lost, or <see cref="DropStalePress"/>; null while no press is held.</summary>
+    private PointerType? _held;
+    private Avalonia.Input.IPointer? _captured;
     private bool _closed;
+    private bool _sizeLogged;
 
-    public PetWindow(PetController controller, IPlatform platform, Action<Exception> onFailure)
+    /// <param name="log">Gets one line after the window's first layout: the wanted pixel size against the real one
+    /// (and the native rectangles where the platform has them). Null logs nothing.</param>
+    public PetWindow(PetController controller, IPlatform platform, Action<Exception> onFailure,
+                     Action<string>? log = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         ArgumentNullException.ThrowIfNull(platform);
@@ -36,6 +41,7 @@ public sealed class PetWindow : Window, IPetWindow
         _controller = controller;
         _platform = platform;
         _onFailure = onFailure;
+        _log = log;
 
         WindowDecorations = WindowDecorations.None;
         Background = Brushes.Transparent;
@@ -73,6 +79,48 @@ public sealed class PetWindow : Window, IPetWindow
         // A new monitor scale changes the DIPs a pixel size needs; apply the size again on the next frame.
         ScalingChanged += (_, _) => _applied = null;
         Closed += (_, _) => ReleaseBitmaps();
+        LayoutUpdated += OnLayoutUpdated;
+    }
+
+    public PointerType? HeldPointer => _held;
+
+    internal PetController Controller => _controller;
+
+    /// <summary>The client area in physical pixels as Avalonia reports it (its DIP size at the window's scale).</summary>
+    public PixelSize ClientPixelSize =>
+        new((int)Math.Round(ClientSize.Width * RenderScaling), (int)Math.Round(ClientSize.Height * RenderScaling));
+
+    public void DropStalePress()
+    {
+        if (_held is null)
+        {
+            return;
+        }
+        _held = null;
+        var captured = _captured;
+        _captured = null;
+        // Raises PointerCaptureLost, which does nothing now that no press is held.
+        captured?.Capture(null);
+    }
+
+    /// <summary>Once per window, after the first layout that follows showing it: wanted against real pixel size.</summary>
+    private void OnLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (_sizeLogged || !IsVisible || _applied is not { } frame || _log is null)
+        {
+            return;
+        }
+        _sizeLogged = true;
+        LayoutUpdated -= OnLayoutUpdated;
+        Guard(() =>
+        {
+            var wanted = frame.WindowPixelSize;
+            var real = ClientPixelSize;
+            var verdict = wanted == real ? "ok" : "MISMATCH";
+            var native = _platform.Windows.DescribeNativeBounds(this) ?? "no native bounds";
+            _log(FormattableString.Invariant(
+                $"pet window {_controller.Pet.Id}: wanted {wanted.Width}x{wanted.Height} px, client {real.Width}x{real.Height} px at scale {RenderScaling} ({verdict}); {native}"));
+        });
     }
 
     public void ShowPet()
@@ -141,7 +189,7 @@ public sealed class PetWindow : Window, IPetWindow
         {
             Observe(e);
             var point = e.GetCurrentPoint(this);
-            if (_pressing || point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+            if (_held is not null || point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
             {
                 return;
             }
@@ -152,7 +200,8 @@ public sealed class PetWindow : Window, IPetWindow
             {
                 return;
             }
-            _pressing = true;
+            _held = e.Pointer.Type;
+            _captured = e.Pointer;
             e.Pointer.Capture(this);
             e.Handled = true;
             Apply(_controller.PointerPressed(cursor));
@@ -165,7 +214,7 @@ public sealed class PetWindow : Window, IPetWindow
         Guard(() =>
         {
             Observe(e);
-            if (!_pressing)
+            if (_held is null)
             {
                 return;
             }
@@ -180,11 +229,12 @@ public sealed class PetWindow : Window, IPetWindow
         Guard(() =>
         {
             Observe(e);
-            if (!_pressing || e.InitialPressMouseButton != MouseButton.Left)
+            if (_held is null || e.InitialPressMouseButton != MouseButton.Left)
             {
                 return;
             }
-            _pressing = false;
+            _held = null;
+            _captured = null;
             e.Handled = true;
             Apply(_controller.PointerReleased(_platform.Pointer.Position));
             e.Pointer.Capture(null);
@@ -196,12 +246,13 @@ public sealed class PetWindow : Window, IPetWindow
         base.OnPointerCaptureLost(e);
         Guard(() =>
         {
-            if (!_pressing)
+            if (_held is null)
             {
                 return;
             }
             // Capture taken away mid-press (another window, Alt-Tab, a system dialog): end it without a drop.
-            _pressing = false;
+            _held = null;
+            _captured = null;
             _controller.CancelInteraction();
             Apply(_controller.Frame);
         });
@@ -245,8 +296,8 @@ public sealed class PetWindow : Window, IPetWindow
 }
 
 /// <summary>Makes <see cref="PetWindow"/>s for the coordinator.</summary>
-public sealed class PetWindowFactory(IPlatform platform) : IPetWindowFactory
+public sealed class PetWindowFactory(IPlatform platform, AppLog? log = null) : IPetWindowFactory
 {
     public IPetWindow Create(PetController controller, Action<Exception> onFailure) =>
-        new PetWindow(controller, platform, onFailure);
+        new PetWindow(controller, platform, onFailure, log is null ? null : log.Write);
 }

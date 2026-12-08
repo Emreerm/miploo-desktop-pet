@@ -61,6 +61,11 @@ public interface IWindowStyler
     /// while the pet is pressed or dragged. Called every tick: implementations skip the system call when the area did
     /// not change. Ignored by the other modes.</summary>
     void SetHitArea(Window window, PixelRect? area);
+
+    /// <summary>Diagnostics for <c>miploo.log</c>: the native window's outer and client rectangles in physical pixels,
+    /// as the system reports them (Windows: <c>GetWindowRect</c> and <c>GetClientRect</c>); null where there is no
+    /// native window or no such call.</summary>
+    string? DescribeNativeBounds(Window window) => null;
 }
 
 /// <summary>The global mouse state, read by polling (a mouse-up released over another window still ends a

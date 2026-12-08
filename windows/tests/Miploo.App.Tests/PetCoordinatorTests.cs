@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using PointerType = Avalonia.Input.PointerType;
 using Miploo.App.Platform;
 using Miploo.App.Shell;
 using Miploo.Core;
@@ -247,17 +248,19 @@ public sealed class PetCoordinatorTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, true)]
-    public void ACapturedPressCountsAsAButtonDown(bool holdsPress, bool polled, bool expected) =>
-        Assert.Equal(expected, PetCoordinator.ButtonDownForTick(holdsPress, polled));
+    [InlineData(null, false, false)]
+    [InlineData(null, true, true)]
+    [InlineData(PointerType.Mouse, false, false)]
+    [InlineData(PointerType.Mouse, true, true)]
+    [InlineData(PointerType.Touch, false, true)]
+    [InlineData(PointerType.Touch, true, true)]
+    [InlineData(PointerType.Pen, false, true)]
+    [InlineData(PointerType.Pen, true, true)]
+    public void OnlyAHeldTouchOrPenPressOverridesThePoll(PointerType? held, bool polled, bool expected) =>
+        Assert.Equal(expected, PetCoordinator.ButtonDownForTick(held, polled));
 
-    /// <summary>Touch and pen: Windows can poll the left button as up while a finger drags the pet. While the window
-    /// holds the captured press, ticks keep the drag going; once it no longer does, the polled "up" ends it.</summary>
-    [Fact]
-    public void ADragHeldByTheWindowSurvivesAPolledButtonUp()
+    /// <summary>Starts a drag on the only pet, as the window would for a press of <paramref name="type"/>.</summary>
+    private (PetController Controller, FakeWindow Window) StartDrag(PointerType type)
     {
         AddPet("Ada");
         var coordinator = Coordinator();
@@ -269,20 +272,59 @@ public sealed class PetCoordinatorTests : IDisposable
         var down = new PixelPoint(controller.Frame.WindowPosition.X + area.X + area.Width / 2,
             controller.Frame.WindowPosition.Y + area.Y + area.Height / 2);
         _platform.Pointer.Position = down;
+        _platform.Pointer.AnyButtonDown = true;
         controller.PointerPressed(down);
-        window.HoldsPress = true;
+        window.HeldPointer = type;
         var moved = new PixelPoint(down.X + 20, down.Y - 20);
         _platform.Pointer.Position = moved;
         controller.PointerMoved(moved);
         Assert.True(controller.IsDragging);
+        return (controller, window);
+    }
+
+    /// <summary>Touch and pen: Windows can poll the left button as up while a finger drags the pet. While the window
+    /// holds the touch press, ticks keep the drag going; once it lets go, the polled "up" ends it.</summary>
+    [Theory]
+    [InlineData(PointerType.Touch)]
+    [InlineData(PointerType.Pen)]
+    public void ATouchDragSurvivesAPolledButtonUp(PointerType type)
+    {
+        var (controller, window) = StartDrag(type);
 
         _platform.Pointer.AnyButtonDown = false; // What GetAsyncKeyState may say during a touch drag.
         FireTicks(5, from: 2);
         Assert.True(controller.IsDragging);
+        Assert.Equal(0, window.StaleDrops);
 
-        window.HoldsPress = false;
+        window.HeldPointer = null; // The release event.
         FireTicks(1, from: 3);
         Assert.False(controller.IsDragging);
+    }
+
+    /// <summary>A mouse drag whose release and capture-lost were both missed: the window still believes it holds the
+    /// press, but the poll says up, so the next tick ends the drag and the window's stale press is dropped (capture
+    /// released), so the pet does not stay stuck to the cursor.</summary>
+    [Fact]
+    public void AMouseDragWithALostReleaseEndsOnTheNextTick()
+    {
+        var (controller, window) = StartDrag(PointerType.Mouse);
+
+        _platform.Pointer.AnyButtonDown = false;
+        FireTicks(1, from: 2);
+
+        Assert.False(controller.IsDragging);
+        Assert.False(controller.IsPressed);
+        Assert.Equal(1, window.StaleDrops);
+        Assert.Null(window.HeldPointer);
+    }
+
+    [Fact]
+    public void AHeldMouseDragGoesOnWhileTheButtonIsDown()
+    {
+        var (controller, window) = StartDrag(PointerType.Mouse);
+        FireTicks(5, from: 2);
+        Assert.True(controller.IsDragging);
+        Assert.Equal(0, window.StaleDrops);
     }
 
     [Fact]
@@ -420,7 +462,14 @@ public sealed class PetCoordinatorTests : IDisposable
         public bool Shown { get; private set; }
         public bool Closed { get; private set; }
         public bool ThrowOnApply { get; set; }
-        public bool HoldsPress { get; set; }
+        public PointerType? HeldPointer { get; set; }
+        public int StaleDrops { get; private set; }
+
+        public void DropStalePress()
+        {
+            StaleDrops++;
+            HeldPointer = null;
+        }
 
         public void ShowPet()
         {

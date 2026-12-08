@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Miploo.App.Platform;
 using Miploo.Core;
 
@@ -16,9 +17,13 @@ public interface IPetWindow
     /// <summary>Closes the window for good and releases its bitmaps.</summary>
     void ClosePet();
 
-    /// <summary>True while the window holds pointer capture for a press it forwarded to the controller, until the
-    /// release or the capture is lost.</summary>
-    bool HoldsPress { get; }
+    /// <summary>The pointer type of a press the window forwarded to the controller and holds captured, until the
+    /// release, the capture is lost, or <see cref="DropStalePress"/>; null while none is held.</summary>
+    PointerType? HeldPointer { get; }
+
+    /// <summary>Forgets a held press the controller no longer has (it ended the press itself, for example on a polled
+    /// button-up) and releases the pointer capture.</summary>
+    void DropStalePress();
 }
 
 public interface IPetWindowFactory
@@ -235,9 +240,14 @@ public sealed class PetCoordinator
                 entry.Controller.ResetClock();
             }
             var pointer = _platform.Pointer;
-            var down = ButtonDownForTick(entry.Window?.HoldsPress == true, pointer.AnyButtonDown);
+            var down = ButtonDownForTick(entry.Window?.HeldPointer, pointer.AnyButtonDown);
             var frame = entry.Controller.Tick(tick.Now, pointer.Position, down);
             entry.Window?.Apply(frame);
+            if (entry.Window is { HeldPointer: not null } window && !entry.Controller.IsPressed
+                && !entry.Controller.IsDragging)
+            {
+                window.DropStalePress();
+            }
             entry.Failures = 0;
         }
         catch (Exception error)
@@ -246,13 +256,14 @@ public sealed class PetCoordinator
         }
     }
 
-    /// <summary>The button state a tick hands the controller. While the window holds capture for a press it forwarded,
-    /// the press is still on, whatever the poll says: on Windows <c>GetAsyncKeyState(VK_LBUTTON)</c> can read "up"
-    /// while a finger or pen is down, which would end every touch drag after one tick. The window's release and
-    /// capture-lost events end such a press. Without a captured press the polled state decides, so a mouse-up lost
-    /// to another window still ends a drag.</summary>
-    internal static bool ButtonDownForTick(bool windowHoldsPress, bool polledButtonDown) =>
-        windowHoldsPress || polledButtonDown;
+    /// <summary>The button state a tick hands the controller. For a touch or pen press the window holds captured, the
+    /// press is still on whatever the poll says: on Windows <c>GetAsyncKeyState(VK_LBUTTON)</c> can read "up" while a
+    /// finger or pen is down, which would end every touch drag after one tick; the window's release and capture-lost
+    /// events end such a press. For the mouse, and with no held press, the poll decides: a mouse-up lost to another
+    /// window (release and capture-lost both missed) still ends the press, and the stale held press is then dropped
+    /// (<see cref="IPetWindow.DropStalePress"/>).</summary>
+    internal static bool ButtonDownForTick(PointerType? heldPointer, bool polledButtonDown) =>
+        heldPointer is PointerType.Touch or PointerType.Pen || polledButtonDown;
 
     private void OnScreensChanged(object? sender, EventArgs e)
     {

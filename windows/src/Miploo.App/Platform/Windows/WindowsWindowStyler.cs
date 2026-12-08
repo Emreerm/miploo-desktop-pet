@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
@@ -172,6 +173,20 @@ internal sealed class WindowsWindowStyler : IWindowStyler
     }
 
     /// <summary>The HWND; <c>null</c> when the window has no native window (closed).</summary>
+    public string? DescribeNativeBounds(Window window)
+    {
+        if (Handle(window) is not { } hwnd)
+        {
+            return null;
+        }
+        if (!NativeMethods.GetWindowRect(hwnd, out var outer) || !NativeMethods.GetClientRect(hwnd, out var client))
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"GetWindowRect/GetClientRect failed ({Marshal.GetLastPInvokeError()})");
+        }
+        return string.Create(CultureInfo.InvariantCulture,
+            $"GetWindowRect {outer.Left},{outer.Top} {outer.Right - outer.Left}x{outer.Bottom - outer.Top}; GetClientRect {client.Right - client.Left}x{client.Bottom - client.Top}");
+    }
+
     private static nint? Handle(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);

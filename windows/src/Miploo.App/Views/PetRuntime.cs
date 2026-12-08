@@ -34,7 +34,7 @@ internal sealed class PetRuntime
         _library = new PetLibrary(context.DataRoot, new NoRecycleBin(), new NoChangeSignal(), LockTimeout);
         _screens = new AvaloniaScreens();
         _coordinator = new PetCoordinator(_library, context.Platform, context.Options.Size ?? DefaultSize,
-            new DispatcherTickSource(), new PetWindowFactory(context.Platform), _screens, context.Log);
+            new DispatcherTickSource(), new PetWindowFactory(context.Platform, context.Log), _screens, context.Log);
     }
 
     /// <summary>Starts loading; the pets appear once loaded. Call on the UI thread.</summary>

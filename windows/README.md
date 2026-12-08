@@ -57,7 +57,8 @@ the app is a development aid only: always pass `--root` with a temporary folder,
 `dotnet src/Miploo.App/bin/Debug/net11.0/Miploo.dll --root "$(mktemp -d)"` from `windows/`.
 
 `miploo.log` in the data folder records start-up facts (versions, rendering and composition, the pet window's
-final styles, the primary work area and scale, one line per started pet with its frame counts and skipped actions,
+final styles, the primary work area and scale, one line per started pet with its frame counts and skipped actions, one line per pet window after
+its first layout comparing the wanted and the real pixel size (with `GetWindowRect`/`GetClientRect` on Windows),
 the sample pet install, and any pet hidden after an error) for checking a PC run; it is capped at 256 KB plus one
 older `miploo.1.log`.
 
