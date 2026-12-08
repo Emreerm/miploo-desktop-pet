@@ -58,7 +58,7 @@ security find-identity -v                    # 3rd Party Mac Developer Installer
 ## 4. Sağlama profili
 
 - [ ] *Profiles* > **+** > *Distribution* > *Mac App Store Connect*, App ID `com.emreerim.ScreenPet`, sertifika Apple Distribution.
-- [ ] İndir ve depo dışında bir yerde tut (örneğin `~/Documents/Miploo/Miploo_AppStore.provisionprofile`). Depoya koyma.
+- [ ] İndir ve depo dışında bir yerde tut (örneğin `~/Documents/Miploo/Miploo_App_Store.provisionprofile`). Depoya koyma.
 
 ## 5. App Store Connect kaydı ve ad
 
@@ -94,18 +94,18 @@ security find-identity -v                    # 3rd Party Mac Developer Installer
 ```sh
 SIGN_IDENTITY="Apple Distribution: …" \
 INSTALLER_IDENTITY="3rd Party Mac Developer Installer: …" \
-PROFILE=~/Documents/Miploo/Miploo_AppStore.provisionprofile \
+PROFILE=~/Documents/Miploo/Miploo_App_Store.provisionprofile \
 BUILD=1 \
-scripts/store-package.sh 0.1.0
+scripts/store-package.sh 1.0
 ```
 
-- [ ] Sonuç: imzalı `dist/Miploo-0.1.0.pkg`. Betik hiçbir şey yüklemez.
+- [ ] Sonuç: imzalı `dist/Miploo-1.0.pkg`. Betik hiçbir şey yüklemez.
 - [ ] Her yeni yüklemede `BUILD`'i bir artır (aynı sürüm numarasıyla ikinci yükleme için de). Yeni sürümde sürüm numarasını değiştir.
 
 ## 10. Transporter ile yükle
 
 - [ ] Mac App Store'dan **Transporter**'ı kur, Apple hesabınla giriş yap.
-- [ ] `dist/Miploo-0.1.0.pkg`'yi pencereye sürükle, *Deliver*.
+- [ ] `dist/Miploo-1.0.pkg`'yi pencereye sürükle, *Deliver*.
 - [ ] İşlenmesi birkaç dakika sürer; sonra App Store Connect'te sürümün *Build* bölümünden bu yapıyı seç. Şifreleme sorusu çıkmamalı (`ITSAppUsesNonExemptEncryption = false`).
 
 ## 11. Ekran görüntüleri (ayrı iş)
