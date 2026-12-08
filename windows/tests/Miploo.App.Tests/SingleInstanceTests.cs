@@ -8,7 +8,7 @@ public sealed class SingleInstanceTests
 {
     public static TheoryData<string> Kinds()
     {
-        var kinds = new TheoryData<string> { "lock-file" };
+        var kinds = new TheoryData<string> { "lock-file", "composite" };
         if (OperatingSystem.IsWindows())
         {
             kinds.Add("mutex");
@@ -20,6 +20,8 @@ public sealed class SingleInstanceTests
     {
         "lock-file" => new LockFileSingleInstance(),
         "mutex" when OperatingSystem.IsWindows() => new Platform.Windows.MutexSingleInstance(),
+        // What the app uses: on Windows the platform's mutex + lock file, elsewhere the lock file.
+        "composite" => PlatformFactory.Create(WindowMode.Auto, new AppLog()).SingleInstance,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
@@ -106,7 +108,7 @@ public sealed class SingleInstanceTests
             Assert.Skip("Windows paths are case-insensitive; the rule itself is checked by InstanceKey tests.");
         }
         using var temp = new TempDirectory("miploo-instance");
-        foreach (var kind in new[] { "mutex", "lock-file" })
+        foreach (var kind in new[] { "mutex", "lock-file", "composite" })
         {
             var instance = Create(kind);
             using var first = instance.TryAcquire(temp.Path.ToLowerInvariant());
@@ -148,5 +150,156 @@ public sealed class SingleInstanceTests
     public void AnEmptyRootIsRejected(string kind)
     {
         Assert.Throws<ArgumentException>(() => Create(kind).TryAcquire(" "));
+    }
+
+    [Fact]
+    public void ARootReachedThroughASymbolicLinkIsTheSameRoot()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Directory symbolic links need a privilege on Windows; the junction test covers Windows.");
+        }
+        using var temp = new TempDirectory("miploo-instance");
+        using var linkHolder = new TempDirectory("miploo-instance-link");
+        Directory.CreateDirectory(temp.Path);
+        Directory.CreateSymbolicLink(linkHolder.Path, temp.Path);
+        try
+        {
+            var instance = Create("composite");
+            using var first = instance.TryAcquire(temp.Path);
+            using var second = instance.TryAcquire(linkHolder.Path);
+
+            Assert.NotNull(first);
+            Assert.Null(second);
+        }
+        finally
+        {
+            File.Delete(linkHolder.Path); // removes the link, not the target
+        }
+    }
+
+    [Fact]
+    public void OnWindowsARootReachedThroughAJunctionIsTheSameRoot()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Junctions exist only on Windows; the symbolic link test covers other systems.");
+        }
+        using var temp = new TempDirectory("miploo-instance");
+        using var junction = new TempDirectory("miploo-instance-junction");
+        Directory.CreateDirectory(temp.Path);
+        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
+        {
+            ArgumentList = { "/c", "mklink", "/J", junction.Path, temp.Path },
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!)
+        {
+            mklink.WaitForExit();
+            Assert.Equal(0, mklink.ExitCode);
+        }
+        try
+        {
+            var instance = Create("composite");
+            using var first = instance.TryAcquire(temp.Path);
+            using var second = instance.TryAcquire(junction.Path);
+
+            Assert.NotNull(first);
+            Assert.Null(second);
+        }
+        finally
+        {
+            Directory.Delete(junction.Path); // removes the junction, not the target
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void ALockFileLeftByACrashDoesNotBlock(string kind)
+    {
+        using var temp = new TempDirectory("miploo-instance");
+        Directory.CreateDirectory(temp.Path);
+        // A crashed copy may leave the file behind (DeleteOnClose never ran); nobody holds it open.
+        File.WriteAllText(Path.Combine(temp.Path, LockFileSingleInstance.FileName), "");
+
+        using var claim = Create(kind).TryAcquire(temp.Path);
+
+        Assert.NotNull(claim);
+    }
+
+    [Fact]
+    public void AnErrorOtherThanAHeldLockSurfaces()
+    {
+        using var temp = new TempDirectory("miploo-instance");
+        Directory.CreateDirectory(temp.Path);
+        var notAFolder = Path.Combine(temp.Path, "file");
+        File.WriteAllText(notAFolder, "x");
+
+        Assert.ThrowsAny<IOException>(() => new LockFileSingleInstance().TryAcquire(notAFolder));
+    }
+
+    [Fact]
+    public void ACompositeTakesAllClaimsOrNone()
+    {
+        var free = new FakeClaim(available: true);
+        var taken = new FakeClaim(available: false);
+
+        Assert.Null(new CompositeSingleInstance(free, taken).TryAcquire("/any"));
+        Assert.Equal(1, free.Released);
+
+        var second = new FakeClaim(available: true);
+        var both = new CompositeSingleInstance(free, second).TryAcquire("/any");
+        Assert.NotNull(both);
+        Assert.Equal(1, free.Released);
+        both.Dispose();
+        both.Dispose();
+        Assert.Equal(2, free.Released);
+        Assert.Equal(1, second.Released);
+        // Reverse order: the second claim was released before the first.
+        Assert.True(second.ReleasedAt < free.ReleasedAt);
+    }
+
+    [Fact]
+    public void ACompositeReleasesEarlierClaimsWhenALaterOneThrows()
+    {
+        var free = new FakeClaim(available: true);
+        var broken = new FakeClaim(available: true, throws: true);
+
+        Assert.Throws<IOException>(() => new CompositeSingleInstance(free, broken).TryAcquire("/any"));
+        Assert.Equal(1, free.Released);
+    }
+
+    private sealed class FakeClaim(bool available, bool throws = false) : ISingleInstance
+    {
+        private static long s_clock;
+
+        public int Released { get; private set; }
+        public long ReleasedAt { get; private set; }
+
+        public IDisposable? TryAcquire(string dataRoot)
+        {
+            if (throws)
+            {
+                throw new IOException("broken");
+            }
+            return available ? new Release(this) : null;
+        }
+
+        private sealed class Release(FakeClaim owner) : IDisposable
+        {
+            private bool _done;
+
+            public void Dispose()
+            {
+                if (_done)
+                {
+                    return;
+                }
+                _done = true;
+                owner.Released++;
+                owner.ReleasedAt = Interlocked.Increment(ref s_clock);
+            }
+        }
     }
 }

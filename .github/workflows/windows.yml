@@ -44,12 +44,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # The SDK comes from windows/global.json, and dotnet runs inside windows/ so that file also picks the SDK
+      # (dotnet looks for global.json from the working directory, not from the project's folder).
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "11.0.100"
+          global-json-file: windows/global.json
+
+      - name: SDK in use
+        working-directory: windows
+        run: dotnet --version
 
       - name: Test
-        run: dotnet test windows/Miploo.sln -c Release
+        working-directory: windows
+        run: dotnet test Miploo.sln -c Release
 
   publish:
     name: Publish (${{ matrix.arch }})
@@ -68,17 +75,24 @@ jobs:
         with:
           persist-credentials: false
 
+      # The SDK comes from windows/global.json, and dotnet runs inside windows/ so that file also picks the SDK
+      # (dotnet looks for global.json from the working directory, not from the project's folder).
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "11.0.100"
+          global-json-file: windows/global.json
+
+      - name: SDK in use
+        working-directory: windows
+        run: dotnet --version
 
       # Self-contained, not trimmed, not AOT: the folder runs on a Windows machine without .NET installed.
       - name: Publish
-        run: dotnet publish windows/src/Miploo.App -c Release -r win-${{ matrix.arch }} --self-contained -o publish/win-${{ matrix.arch }}
+        working-directory: windows
+        run: dotnet publish src/Miploo.App -c Release -r win-${{ matrix.arch }} --self-contained -o publish/win-${{ matrix.arch }}
 
       - uses: actions/upload-artifact@v7
         with:
           name: Miploo-windows-${{ matrix.arch }}
-          path: publish/win-${{ matrix.arch }}
+          path: windows/publish/win-${{ matrix.arch }}
           if-no-files-found: error
           retention-days: 14

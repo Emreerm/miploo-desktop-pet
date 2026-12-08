@@ -4,12 +4,12 @@ using Avalonia.Controls;
 
 namespace Miploo.App.Platform;
 
-/// <summary>Used where there is no Windows: enough to start, show the tray item and quit. Window styles do
-/// nothing (Avalonia's own <c>Topmost</c>/<c>ShowInTaskbar</c> still apply); the pointer is whatever the app's
-/// own windows last reported through <see cref="FallbackPointer.Observe"/>.</summary>
+/// <summary>Used where there is no Windows: enough to start, show the tray item and quit. Window styles are limited
+/// to Avalonia's own properties; the pointer is whatever the app's own windows last reported through
+/// <see cref="FallbackPointer.Observe"/>.</summary>
 public sealed class FallbackPlatform : IPlatform
 {
-    public IWindowStyler Windows { get; } = new NoWindowStyles();
+    public IWindowStyler Windows { get; } = new AvaloniaOnlyWindowStyler();
     public FallbackPointer FallbackPointer { get; } = new();
     public IPointer Pointer => FallbackPointer;
     public IMonotonicClock Clock { get; } = new StopwatchClock();
@@ -21,11 +21,29 @@ public sealed class FallbackPlatform : IPlatform
         return name.Length == 0 ? [] : [name];
     }
 
-    private sealed class NoWindowStyles : IWindowStyler
+    public string DescribeGraphics() => "platform=fallback (no window styles, no click-through)";
+
+    /// <summary>Applies the overlay contract's Avalonia properties (in case a caller forgot them) and nothing
+    /// else: there is no portable click-through.</summary>
+    private sealed class AvaloniaOnlyWindowStyler : IWindowStyler
     {
-        public void MakeOverlay(Window window) => ArgumentNullException.ThrowIfNull(window);
+        public void MakeOverlay(Window window)
+        {
+            ArgumentNullException.ThrowIfNull(window);
+            if (window.IsVisible)
+            {
+                // Taskbar and activation settings are only changed before the window shows.
+                window.Topmost = true;
+                return;
+            }
+            window.ShowInTaskbar = false;
+            window.ShowActivated = false;
+            window.Topmost = true;
+        }
 
         public void SetClickThrough(Window window, bool passThrough) => ArgumentNullException.ThrowIfNull(window);
+
+        public void SetHitArea(Window window, PixelRect? area) => ArgumentNullException.ThrowIfNull(window);
     }
 }
 

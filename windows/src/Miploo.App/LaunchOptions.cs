@@ -1,4 +1,5 @@
 using System.Globalization;
+using Miploo.App.Platform;
 using Miploo.App.Shell;
 using Miploo.Core;
 
@@ -13,12 +14,15 @@ namespace Miploo.App;
 /// <param name="DemoDrop"><c>--demo-drop &lt;pt&gt;</c>: drop the pet from this height after launch (Mac option).</param>
 /// <param name="DemoHover"><c>--demo-hover &lt;s&gt;</c>: hover-pet the pet for this many seconds (Mac option).</param>
 /// <param name="Size"><c>--size small|medium|large</c>: overrides the stored pet size for this run.</param>
+/// <param name="WindowMode"><c>--window-mode auto|layered|region|plain</c>: how pet windows are made transparent to
+/// clicks on Windows (see <see cref="Platform.WindowMode"/>), so a PC can try another way without a new build.</param>
 public sealed record LaunchOptions(
     string? Root = null,
     AppLanguage? Language = null,
     double? DemoDrop = null,
     double? DemoHover = null,
-    PetSize? Size = null)
+    PetSize? Size = null,
+    WindowMode? WindowMode = null)
 {
     private const string OptionPrefix = "--";
 
@@ -36,6 +40,7 @@ public sealed record LaunchOptions(
                 "--demo-drop" => options with { DemoDrop = Number(value) },
                 "--demo-hover" => options with { DemoHover = Number(value) },
                 "--size" => options with { Size = PetSize.TryParse(value, out var size) ? size : null },
+                "--window-mode" => options with { WindowMode = WindowModes.TryParse(value, out var mode) ? mode : null },
                 _ => options,
             };
         }

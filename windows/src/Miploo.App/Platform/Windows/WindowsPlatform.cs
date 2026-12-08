@@ -1,16 +1,25 @@
+using System.Diagnostics;
 using System.Runtime.Versioning;
 using Avalonia;
-using Avalonia.Controls;
 
 namespace Miploo.App.Platform.Windows;
 
 [SupportedOSPlatform("windows")]
 public sealed class WindowsPlatform : IPlatform
 {
-    public IWindowStyler Windows { get; } = new WindowsWindowStyler();
+    public WindowsPlatform(WindowMode windowMode, AppLog log)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        Windows = new WindowsWindowStyler(windowMode, log);
+    }
+
+    public IWindowStyler Windows { get; }
     public IPointer Pointer { get; } = new WindowsPointer();
     public IMonotonicClock Clock { get; } = new StopwatchClock();
-    public ISingleInstance SingleInstance { get; } = new MutexSingleInstance();
+
+    /// <summary>Named mutex first, exclusive lock file second; both are held until disposed.</summary>
+    public ISingleInstance SingleInstance { get; } =
+        new CompositeSingleInstance(new MutexSingleInstance(), new LockFileSingleInstance());
 
     /// <summary>The Windows display languages in the user's order (<c>GetUserPreferredUILanguages</c>); the
     /// process UI culture when the call fails.</summary>
@@ -24,59 +33,32 @@ public sealed class WindowsPlatform : IPlatform
         var name = System.Globalization.CultureInfo.CurrentUICulture.Name;
         return name.Length == 0 ? [] : [name];
     }
-}
 
-[SupportedOSPlatform("windows")]
-internal sealed class WindowsWindowStyler : IWindowStyler
-{
-    public void MakeOverlay(Window window)
+    /// <summary>Avalonia's active composition mode is internal; what is public is the configured order
+    /// (<see cref="Program.CompositionModes"/>) and whether ANGLE (the GPU path every composition mode needs) is
+    /// loaded. The window's own style (logged by the styler) then shows composition vs redirection surface.</summary>
+    public string DescribeGraphics()
     {
-        if (Handle(window) is not { } hwnd)
+        var angle = false;
+        try
         {
-            return;
+            using var process = Process.GetCurrentProcess();
+            foreach (ProcessModule module in process.Modules)
+            {
+                if (string.Equals(module.ModuleName, "av_libglesv2.dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    angle = true;
+                    break;
+                }
+            }
         }
-        var style = NativeMethods.GetExStyle(hwnd);
-        var wasLayered = (style & NativeMethods.WS_EX_LAYERED) != 0;
-        var overlay = (style & ~NativeMethods.WS_EX_APPWINDOW)
-            | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_LAYERED;
-        if (overlay != style)
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            NativeMethods.SetExStyle(hwnd, overlay);
+            return $"windows={Environment.OSVersion.Version}; modules unreadable ({error.GetType().Name})";
         }
-        if (!wasLayered)
-        {
-            // A window that has just become layered is not drawn until its layer attributes are set; fully
-            // opaque here, per-pixel transparency still comes from Avalonia's renderer.
-            NativeMethods.SetLayeredWindowAttributes(hwnd, 0, 255, NativeMethods.LWA_ALPHA);
-        }
-        // Topmost, and make Windows apply the changed extended styles, without moving or activating.
-        NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
-            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_FRAMECHANGED);
-    }
-
-    public void SetClickThrough(Window window, bool passThrough)
-    {
-        if (Handle(window) is not { } hwnd)
-        {
-            return;
-        }
-        var style = NativeMethods.GetExStyle(hwnd);
-        var wanted = passThrough
-            ? style | NativeMethods.WS_EX_TRANSPARENT
-            : style & ~NativeMethods.WS_EX_TRANSPARENT;
-        if (wanted != style)
-        {
-            // Called every tick: only write when the state changes.
-            NativeMethods.SetExStyle(hwnd, wanted);
-        }
-    }
-
-    /// <summary>The HWND once the window is open; <c>null</c> before that.</summary>
-    private static nint? Handle(Window window)
-    {
-        ArgumentNullException.ThrowIfNull(window);
-        var handle = window.TryGetPlatformHandle();
-        return handle is { Handle: not 0, HandleDescriptor: "HWND" } ? handle.Handle : null;
+        return $"windows={Environment.OSVersion.Version}; arch={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}; " +
+            $"rendering order={string.Join(",", Program.RenderingModes)}; composition order={string.Join(",", Program.CompositionModes)}; " +
+            $"angle loaded={(angle ? "yes (GPU)" : "no (software)")}";
     }
 }
 

@@ -32,6 +32,10 @@ public sealed class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             TrayIcon.SetIcons(this, [CreateTrayIcon(desktop)]);
         }
+        if (_context is { } context && context.Platform.DescribeGraphics() is { Length: > 0 } graphics)
+        {
+            context.Log.Write("graphics: " + graphics);
+        }
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -61,4 +65,4 @@ public sealed class App : Application
 }
 
 /// <summary>What <see cref="Program"/> decided before Avalonia started.</summary>
-public sealed record LaunchContext(LaunchOptions Options, string DataRoot, IPlatform Platform);
+public sealed record LaunchContext(LaunchOptions Options, string DataRoot, IPlatform Platform, AppLog Log);

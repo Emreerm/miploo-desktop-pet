@@ -1,3 +1,4 @@
+using Miploo.App.Platform;
 using Miploo.App.Shell;
 using Miploo.Core;
 
@@ -15,6 +16,7 @@ public sealed class LaunchOptionsTests
         Assert.Null(options.DemoDrop);
         Assert.Null(options.DemoHover);
         Assert.Null(options.Size);
+        Assert.Null(options.WindowMode);
     }
 
     [Fact]
@@ -93,6 +95,25 @@ public sealed class LaunchOptionsTests
     }
 
     [Theory]
+    [InlineData("auto", WindowMode.Auto)]
+    [InlineData("layered", WindowMode.Layered)]
+    [InlineData("region", WindowMode.Region)]
+    [InlineData("plain", WindowMode.Plain)]
+    public void ReadsTheWindowMode(string value, WindowMode expected)
+    {
+        Assert.Equal(expected, LaunchOptions.Parse(["--window-mode", value]).WindowMode);
+    }
+
+    [Theory]
+    [InlineData("Region")]
+    [InlineData("rgn")]
+    public void AnUnknownWindowModeIsIgnored(string value)
+    {
+        Assert.Null(LaunchOptions.Parse(["--window-mode", value]).WindowMode);
+    }
+
+    [Theory]
+    [InlineData("--window-mode")]
     [InlineData("--root")]
     [InlineData("--language")]
     [InlineData("--demo-drop")]

@@ -10,6 +10,7 @@ internal static unsafe partial class NativeMethods
 {
     private const string User32 = "user32.dll";
     private const string Kernel32 = "kernel32.dll";
+    private const string Gdi32 = "gdi32.dll";
 
     public const int GWL_EXSTYLE = -20;
 
@@ -19,9 +20,14 @@ internal static unsafe partial class NativeMethods
     public const long WS_EX_APPWINDOW = 0x0004_0000;
     public const long WS_EX_LAYERED = 0x0008_0000;
     public const long WS_EX_NOACTIVATE = 0x0800_0000;
+    public const long WS_EX_NOREDIRECTIONBITMAP = 0x0020_0000;
+
+    public const int SW_HIDE = 0;
+    public const int SW_SHOWNOACTIVATE = 4;
 
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
+    public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_FRAMECHANGED = 0x0020;
     public static readonly nint HWND_TOPMOST = -1;
@@ -65,6 +71,25 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(User32, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetCursorPos(out POINT point);
+
+    [LibraryImport(User32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ShowWindow(nint hwnd, int command);
+
+    [LibraryImport(User32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowVisible(nint hwnd);
+
+    /// <summary>On success the system owns <paramref name="region"/>; on failure the caller must delete it.</summary>
+    [LibraryImport(User32, SetLastError = true)]
+    public static partial int SetWindowRgn(nint hwnd, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+
+    [LibraryImport(Gdi32)]
+    public static partial nint CreateRectRgn(int left, int top, int right, int bottom);
+
+    [LibraryImport(Gdi32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DeleteObject(nint handle);
 
     [LibraryImport(User32)]
     public static partial short GetAsyncKeyState(int virtualKey);
