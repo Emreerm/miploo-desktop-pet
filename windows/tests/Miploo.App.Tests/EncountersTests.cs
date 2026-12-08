@@ -776,6 +776,10 @@ public sealed class EncountersTests : IDisposable
 
         public void ShowPet() => Apply(Controller.Frame);
 
+        public void HidePet()
+        {
+        }
+
         public void Apply(PetFrame frame)
         {
             if (ThrowOnApply)

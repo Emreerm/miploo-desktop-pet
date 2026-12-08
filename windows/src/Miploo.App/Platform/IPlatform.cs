@@ -17,6 +17,10 @@ public interface IPlatform
     /// a source (Windows: <c>GetLastInputInfo</c>).</summary>
     IIdleTime IdleTime => NoIdleTime.Instance;
 
+    /// <summary>Whether a full-screen app covers the primary monitor; <see cref="NoFullScreenWatch"/> (never) unless
+    /// the platform has a source (Windows: <c>Windows.WindowsFullScreenWatch</c>).</summary>
+    IFullScreenWatch FullScreen => NoFullScreenWatch.Instance;
+
     /// <summary>The user's preferred UI languages, most preferred first (BCP 47 names such as <c>tr-TR</c>).
     /// Called on every string lookup through <c>L10n.SetSystemLanguages</c>, so it must be cheap and
     /// thread-safe.</summary>

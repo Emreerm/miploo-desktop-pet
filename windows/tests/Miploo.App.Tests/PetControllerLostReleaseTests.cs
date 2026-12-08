@@ -33,6 +33,58 @@ public sealed class PetControllerLostReleaseTests
         return target;
     }
 
+    /// <summary>Hiding for a full-screen app ends a drag exactly as a lost release does (the tick above), without a
+    /// tick: the button may still be down.</summary>
+    [Theory]
+    [MemberData(nameof(Scales))]
+    public void ReleaseHeldDropsADragAsALostReleaseDoes(double scale)
+    {
+        var space = new ScreenSpace(scale == 1 ? Usual : Offset, scale);
+        var lost = new ControllerDriver(ControllerPets.Full(), space);
+        var released = new ControllerDriver(ControllerPets.Full(), space);
+        lost.Tick();
+        released.Tick();
+        DragTo(lost, new PixelPoint(30, -240));
+        DragTo(released, new PixelPoint(30, -240));
+
+        lost.ButtonDown = false;
+        lost.Tick(0);
+        var frame = released.Controller.ReleaseHeld();
+
+        Assert.False(released.Controller.IsDragging);
+        Assert.False(released.Controller.IsPressed);
+        Assert.Equal(lost.Snapshot, released.Snapshot);
+        Assert.Equal(lost.Frame, frame);
+        Assert.Equal(BehaviorMode.Falling, released.Snapshot.Mode);
+    }
+
+    [Fact]
+    public void ReleaseHeldEndsAPressAndDoesNothingWithoutOne()
+    {
+        var driver = new ControllerDriver(ControllerPets.Full(), new ScreenSpace(Usual, 1));
+        driver.Tick();
+        var before = driver.Snapshot;
+        Assert.Equal(driver.Frame, driver.Controller.ReleaseHeld());
+        Assert.Equal(before, driver.Snapshot);
+
+        var down = driver.OnPet();
+        driver.Cursor = down;
+        driver.ButtonDown = true;
+        driver.Controller.PointerPressed(down);
+        Assert.True(driver.Controller.IsPressed);
+        Assert.Null(driver.Frame.WindowRegion);
+
+        var frame = driver.Controller.ReleaseHeld();
+
+        Assert.False(driver.Controller.IsPressed);
+        Assert.Equal(before, driver.Snapshot);
+        Assert.NotNull(frame.WindowRegion);
+        // The next tick only lays out, as after a release.
+        driver.ButtonDown = false;
+        driver.Tick(5);
+        Assert.Equal(before, driver.Snapshot);
+    }
+
     [Theory]
     [MemberData(nameof(Scales))]
     public void AButtonFoundUpMidDragDropsFromTheHeldHeightOnTheNextTick(double scale)

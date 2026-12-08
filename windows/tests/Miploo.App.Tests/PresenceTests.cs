@@ -536,6 +536,10 @@ public sealed class PresenceTests : IDisposable
         {
         }
 
+        public void HidePet()
+        {
+        }
+
         public void Apply(PetFrame frame)
         {
         }

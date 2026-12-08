@@ -18,6 +18,8 @@ public sealed class WindowsPlatform : IPlatform
     public IMonotonicClock Clock { get; } = new StopwatchClock();
     public IIdleTime IdleTime { get; } = new WindowsIdleTime();
 
+    public IFullScreenWatch FullScreen { get; } = new WindowsFullScreenWatch();
+
     /// <summary>Named mutex first, exclusive lock file second; both are held until disposed.</summary>
     public ISingleInstance SingleInstance { get; } =
         new CompositeSingleInstance(new MutexSingleInstance(), new LockFileSingleInstance());

@@ -48,7 +48,8 @@ internal sealed class PetRuntime
             new DispatcherTickSource(), new PetWindowFactory(context.Platform, context.Log), _screens, context.Log,
             speech: speech,
             encounters: new EncounterWiring(new SystemRandomSource(), context.Options.DemoMeet),
-            presence: new PresenceWiring(new SystemWallClock(), context.Options.PresenceDemo));
+            presence: new PresenceWiring(new SystemWallClock(), context.Options.PresenceDemo),
+            demoFullScreen: context.Options.DemoFullScreen);
     }
 
     /// <summary>Starts loading; the pets appear once loaded. Call on the UI thread.</summary>

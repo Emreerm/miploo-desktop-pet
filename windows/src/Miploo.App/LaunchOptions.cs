@@ -38,6 +38,9 @@ namespace Miploo.App;
 /// <param name="DemoBack"><c>--demo-back &lt;s&gt;</c> (Mac option): and back this many seconds after launch; only with
 /// <c>--demo-away</c>.</param>
 /// <param name="DemoHour"><c>--demo-hour &lt;0-23&gt;</c> (Mac option): the local hour is this one.</param>
+/// <param name="DemoFullScreen"><c>--demo-fullscreen &lt;s&gt;</c> (Windows only, no Mac option): the pets act as if
+/// a full-screen app covered the primary monitor from this many seconds after launch, for
+/// <see cref="FullScreenDemo.Duration"/> seconds.</param>
 /// <param name="Scale"><c>--scale &lt;n&gt;</c>: the display scale <c>--dump-bubble</c> draws for (1, 1.25, ...);
 /// 1 when absent (2 physical pixels per bubble pixel).</param>
 public sealed record LaunchOptions(
@@ -58,7 +61,8 @@ public sealed record LaunchOptions(
     bool DemoPetsRequested = false,
     double? DemoAway = null,
     double? DemoBack = null,
-    double? DemoHour = null)
+    double? DemoHour = null,
+    double? DemoFullScreen = null)
 {
     /// <summary>The scripted presence of the three demo options (values the Mac drops are dropped there).</summary>
     public PresenceDemo PresenceDemo => new(DemoAway, DemoBack, DemoHour);
@@ -102,6 +106,7 @@ public sealed record LaunchOptions(
                 "--demo-away" => options with { DemoAway = Number(value) },
                 "--demo-back" => options with { DemoBack = Number(value) },
                 "--demo-hour" => options with { DemoHour = Number(value) },
+                "--demo-fullscreen" => options with { DemoFullScreen = Number(value) is >= 0 and var at ? at : null },
                 "--demo-pets" => options with { DemoPets = DemoCount(value), DemoPetsRequested = true },
                 "--scale" => options with { Scale = Number(value) is > 0 and var scale ? scale : null },
                 _ => options,

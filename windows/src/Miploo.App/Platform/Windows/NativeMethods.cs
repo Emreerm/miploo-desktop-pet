@@ -11,8 +11,13 @@ internal static unsafe partial class NativeMethods
     private const string User32 = "user32.dll";
     private const string Kernel32 = "kernel32.dll";
     private const string Gdi32 = "gdi32.dll";
+    private const string Shell32 = "shell32.dll";
 
     public const int GWL_EXSTYLE = -20;
+    public const int GWL_STYLE = -16;
+
+    /// <summary>WS_BORDER | WS_DLGFRAME: a title bar.</summary>
+    public const long WS_CAPTION = 0x00C0_0000;
 
     public const long WS_EX_TOPMOST = 0x0000_0008;
     public const long WS_EX_TRANSPARENT = 0x0000_0020;
@@ -127,7 +132,56 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Kernel32)]
     public static partial uint GetTickCount();
 
+    [LibraryImport(User32)]
+    public static partial nint GetForegroundWindow();
+
+    /// <summary>Characters copied, without the terminating null; 0 on failure.</summary>
+    [LibraryImport(User32, EntryPoint = "GetClassNameW", SetLastError = true)]
+    public static partial int GetClassName(nint hwnd, char* buffer, int maxCount);
+
+    /// <summary>The creating thread's id, 0 on failure; the process id goes to <paramref name="processId"/>.</summary>
+    [LibraryImport(User32, SetLastError = true)]
+    public static partial uint GetWindowThreadProcessId(nint hwnd, out uint processId);
+
+    [LibraryImport(User32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsIconic(nint hwnd);
+
+    public const uint MONITOR_DEFAULTTONULL = 0;
+    public const uint MONITORINFOF_PRIMARY = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MONITORINFO
+    {
+        public uint cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [LibraryImport(User32)]
+    public static partial nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [LibraryImport(User32, EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetMonitorInfo(nint monitor, ref MONITORINFO info);
+
+    /// <summary>Returns an HRESULT; the state is a QUERY_USER_NOTIFICATION_STATE value (1-7).</summary>
+    [LibraryImport(Shell32)]
+    public static partial int SHQueryUserNotificationState(out int state);
+
     private const string Dwmapi = "dwmapi.dll";
+
+    /// <summary>DWMWA_EXTENDED_FRAME_BOUNDS: the window's visible rectangle, without the invisible resize borders.</summary>
+    public const uint DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+
+    /// <summary>DWMWA_CLOAKED: non-zero when DWM keeps the window off screen (another virtual desktop, a suspended
+    /// app).</summary>
+    public const uint DWMWA_CLOAKED = 14;
+
+    /// <summary>Returns an HRESULT.</summary>
+    [LibraryImport(Dwmapi)]
+    public static partial int DwmGetWindowAttribute(nint hwnd, uint attribute, void* value, uint size);
 
     /// <summary>DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11 build 22000 and later).</summary>
     public const uint DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -151,9 +205,14 @@ internal static unsafe partial class NativeMethods
     public static partial bool GetUserPreferredUILanguages(uint flags, out uint languageCount, char* buffer, ref uint bufferLength);
 
     /// <summary>Reads an extended style; throws when the call fails (a value of 0 alone is not a failure).</summary>
-    public static long GetExStyle(nint hwnd)
+    public static long GetExStyle(nint hwnd) => GetLong(hwnd, GWL_EXSTYLE);
+
+    /// <summary>Reads the window style; throws when the call fails.</summary>
+    public static long GetStyle(nint hwnd) => GetLong(hwnd, GWL_STYLE);
+
+    private static long GetLong(nint hwnd, int index)
     {
-        var value = IntPtr.Size == 8 ? (long)GetWindowLongPtr64(hwnd, GWL_EXSTYLE) : GetWindowLong32(hwnd, GWL_EXSTYLE);
+        var value = IntPtr.Size == 8 ? (long)GetWindowLongPtr64(hwnd, index) : GetWindowLong32(hwnd, index);
         if (value == 0 && Marshal.GetLastPInvokeError() != 0)
         {
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());

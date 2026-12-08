@@ -37,3 +37,23 @@ internal sealed class FakeWallClock : IWallClock
     public void SetLocal(DateTime local) =>
         UtcNow = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), Zone);
 }
+
+/// <summary>A full-screen watch set by the test; counts its reads and can be made to throw.</summary>
+internal sealed class FakeFullScreenWatch : IFullScreenWatch
+{
+    public FullScreenCover Value { get; set; }
+
+    public bool Throws { get; set; }
+
+    public int Reads { get; private set; }
+
+    public FullScreenCover Cover
+    {
+        get
+        {
+            Reads++;
+            return Throws ? throw new InvalidOperationException("full-screen watch broke") : Value;
+        }
+        set => Value = value;
+    }
+}

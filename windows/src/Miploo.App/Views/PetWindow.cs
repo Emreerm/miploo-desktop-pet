@@ -105,6 +105,16 @@ public sealed class PetWindow : OverlayWindow, IPetWindow
         Show();
     }
 
+    public void HidePet()
+    {
+        if (_closed || !IsVisible)
+        {
+            return;
+        }
+        DropStalePress();
+        Hide();
+    }
+
     public void ClosePet()
     {
         if (_closed)

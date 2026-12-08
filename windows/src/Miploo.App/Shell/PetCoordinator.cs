@@ -14,6 +14,10 @@ public interface IPetWindow
     /// equals the last applied frame.</summary>
     void Apply(PetFrame frame);
 
+    /// <summary>Hides the window without closing it (out of the way of a full-screen app); <see cref="ShowPet"/> shows
+    /// it again. Drops a held press. Does nothing when closed or already hidden.</summary>
+    void HidePet();
+
     /// <summary>Closes the window for good and releases its bitmaps.</summary>
     void ClosePet();
 
@@ -73,6 +77,14 @@ public interface IScreenSource
 /// the pointer (library order on a tie) says the welcome, waiting up to <see cref="EncounterSession.FloorWait"/> for the
 /// floor; the first welcome said on a local morning is the morning one. Without presence the pets behave as a Mac pet
 /// before its first sample: hour 12, the user present.</para>
+/// <para>Full-screen apps (<see cref="Visibility"/>, <see cref="IPlatform.FullScreen"/>; the Mac's panels never show
+/// over one): sampled at most once a second, first in the after-tick step. While the primary monitor is covered every
+/// pet and bubble window is hidden (not closed), a press or drag ends as a lost release does, each line ends and frees
+/// the floor, a greeting in progress ends as for a hidden pet, and the pets are paused: they do not tick, and no pet
+/// time passes (<see cref="PetNow"/>), so their speech timers, encounter cooldowns and a pending welcome's floor wait
+/// stand still and nothing piles up for their return. Presence goes on. When the cover ends the windows show again
+/// where they were, in the same action, frame and facing, and the next tick only lays out. A pet's visibility is one
+/// value for its speech, the encounters and the welcome (<see cref="IsShown"/>).</para>
 /// <para>Not thread-safe except <see cref="LoadShown"/>: use it on the UI thread.</para>
 /// </remarks>
 public sealed class PetCoordinator
@@ -94,8 +106,10 @@ public sealed class PetCoordinator
     private readonly Encounters? _encounters;
     private readonly PresenceWiring? _presenceWiring;
     private readonly PresenceMonitor? _presence;
-    /// <summary>The welcome still to be said after the user came back (Swift <c>pendingWelcome</c>).</summary>
-    private (string Pet, double Until)? _pendingWelcome;
+    /// <summary>The welcome still to be said after the user came back (Swift <c>pendingWelcome</c>).
+    /// <c>Until</c> is pet time (<see cref="PetNow"/>); <c>Pet</c> is null when the user came back while the pets were
+    /// hidden: the welcomer is chosen when they show.</summary>
+    private (string? Pet, double Until)? _pendingWelcome;
     /// <summary>When (UTC) a morning welcome was last said, so it comes once per local day (Swift
     /// <c>lastMorningWelcome</c>, in memory only).</summary>
     private DateTime? _lastMorningWelcome;
@@ -104,6 +118,11 @@ public sealed class PetCoordinator
     private IReadOnlyDictionary<string, string> _names = new Dictionary<string, string>(StringComparer.Ordinal);
     private bool _started;
     private bool _stopped;
+    private readonly Visibility _visibility;
+    /// <summary>Monotonic seconds the pets spent hidden by earlier covers.</summary>
+    private double _pausedFor;
+    /// <summary>When the cover in progress began (monotonic seconds); null while shown.</summary>
+    private double? _coveredSince;
 
     /// <summary>Failures in a row (about one second of ticks) after which a pet is hidden.</summary>
     public const int FailureLimit = 30;
@@ -120,10 +139,13 @@ public sealed class PetCoordinator
     /// <param name="encounters">Encounters between pets; null for none.</param>
     /// <param name="presence">Presence and the time of day (idle time from <see cref="IPlatform.IdleTime"/>); null for
     /// none.</param>
+    /// <param name="demoFullScreen"><c>--demo-fullscreen</c>: covered from this many seconds after the coordinator is
+    /// made, for <see cref="FullScreenDemo.Duration"/> seconds; null for none.</param>
     public PetCoordinator(PetLibrary library, IPlatform platform, PetSize size, ITickSource ticks,
                           IPetWindowFactory windows, IScreenSource screens, AppLog? log = null,
                           Func<IRandomSource>? random = null, SpeechWiring? speech = null,
-                          EncounterWiring? encounters = null, PresenceWiring? presence = null)
+                          EncounterWiring? encounters = null, PresenceWiring? presence = null,
+                          double? demoFullScreen = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(platform);
@@ -147,6 +169,11 @@ public sealed class PetCoordinator
         // Steps catch their own exceptions; this hears anything else the ticker runs (later after-tick work).
         _ticker.OnError = error => _errors.Report($"ticker|{error.GetType().Name}|{error.Message}",
             FormattableString.Invariant($"ticker: {error.GetType().Name}: {error.Message}"));
+        var launch = platform.Clock.Seconds;
+        _visibility = new Visibility(
+            FullScreenDemo.Watch(platform.FullScreen, demoFullScreen, launch, () => platform.Clock.Seconds),
+            error => _errors.Report($"fullscreen|{error.GetType().Name}|{error.Message}",
+                FormattableString.Invariant($"full screen: the watch failed ({error.GetType().Name}: {error.Message}); read as not covered")));
         _presenceWiring = presence;
         if (presence is not null)
         {
@@ -157,6 +184,18 @@ public sealed class PetCoordinator
                     FormattableString.Invariant($"presence: a source failed ({error.GetType().Name}: {error.Message}); the sample changes nothing")));
         }
     }
+
+    /// <summary>The pets are out of the way of a full-screen app (windows hidden, pets paused).</summary>
+    public bool PetsHidden => _visibility.IsHidden;
+
+    /// <summary>The pets' own time for monotonic <paramref name="now"/>: the time spent hidden is left out, and it
+    /// stands still while hidden. Equal to <paramref name="now"/> until the first cover. Every speech, floor and
+    /// encounter time is pet time; presence and the error throttle use the monotonic clock.</summary>
+    private double PetNow(double now) => (_coveredSince ?? now) - _pausedFor;
+
+    /// <summary>The pet's window is open, it has not failed and the pets are not hidden: one value for its speech, the
+    /// encounters and the welcome.</summary>
+    private bool IsShown(Entry entry) => entry.Window is not null && !entry.Failed && !_visibility.IsHidden;
 
     /// <summary>The presence monitor; null without <see cref="PresenceWiring"/>.</summary>
     public PresenceMonitor? Presence => _presence;
@@ -192,7 +231,7 @@ public sealed class PetCoordinator
         }
         try
         {
-            var session = speech.Say(speechEvent, _platform.Clock.Seconds, Context(entry), pool, isFirstReturnToday);
+            var session = speech.Say(speechEvent, PetNow(_platform.Clock.Seconds), Context(entry), pool, isFirstReturnToday);
             if (session is not null)
             {
                 ShowBubble(entry, speech.Frame);
@@ -333,7 +372,7 @@ public sealed class PetCoordinator
             entry = new Entry(pet.Id, controller);
             if (_speech is { } wiring)
             {
-                var now = _platform.Clock.Seconds;
+                var now = PetNow(_platform.Clock.Seconds);
                 entry.Speech = new PetSpeech(controller, _floor, new SpeechRules(now, _random()), wiring.Resources,
                     line => Write($"pet {pet.Id}: {line}"));
                 if (wiring.DemoSpeech is { } demo)
@@ -344,7 +383,10 @@ public sealed class PetCoordinator
             var current = entry;
             entry.Window = _windows.Create(controller, error => Failed(current, error));
             _entries.Add(entry);
-            entry.Window.ShowPet();
+            if (!_visibility.IsHidden)
+            {
+                entry.Window.ShowPet();
+            }
             _ticker.Add(entry, tick => Step(current, tick));
             LogStarted(pet);
         }
@@ -365,10 +407,12 @@ public sealed class PetCoordinator
     /// out.</summary>
     private void Step(Entry entry, PetTick tick)
     {
-        if (entry.Failed)
+        // Paused while hidden: no tick, no speech.
+        if (entry.Failed || _visibility.IsHidden)
         {
             return;
         }
+        var now = PetNow(tick.Now);
         try
         {
             if (tick.IsFirst)
@@ -377,7 +421,7 @@ public sealed class PetCoordinator
             }
             var pointer = _platform.Pointer;
             var down = ButtonDownForTick(entry.Window?.HeldPointer, pointer.AnyButtonDown);
-            var frame = entry.Controller.Tick(tick.Now, pointer.Position, down);
+            var frame = entry.Controller.Tick(now, pointer.Position, down);
             entry.Window?.Apply(frame);
             if (entry.Window is { HeldPointer: not null } window && !entry.Controller.IsPressed
                 && !entry.Controller.IsDragging)
@@ -390,20 +434,88 @@ public sealed class PetCoordinator
         {
             Failed(entry, error);
         }
-        StepSpeech(entry, tick.Now);
+        StepSpeech(entry, now);
     }
 
-    /// <summary>Swift <c>afterTick</c> (PetCoordinator.swift:157-164), once per tick after every pet stepped: presence,
-    /// then the pending welcome, then the encounters (the tour joins here later). Never throws.</summary>
+    /// <summary>Swift <c>afterTick</c> (PetCoordinator.swift:157-164), once per tick after every pet stepped: the
+    /// full-screen check (Windows), presence, then the pending welcome, then the encounters (the tour joins here later).
+    /// Never throws.</summary>
     private void AfterTick(PetTick tick)
     {
         if (_stopped)
         {
             return;
         }
+        SampleVisibility(tick.Now);
         SamplePresence(tick.Now, force: false);
         SayPendingWelcome(tick.Now);
         StepEncounters(tick);
+    }
+
+    /// <summary>Samples <see cref="Visibility"/> (at most once a second) and hides or shows the pets on a change.
+    /// Never throws.</summary>
+    private void SampleVisibility(double now)
+    {
+        if (_visibility.Sample(now) is not { } change)
+        {
+            return;
+        }
+        if (change.IsHidden)
+        {
+            HidePets(now, change.Reason);
+        }
+        else
+        {
+            ShowPets(now);
+        }
+    }
+
+    /// <summary>Out of the way: pet time stops; a held pet is released as a lost release would; every window hides;
+    /// every line ends (the speech's own hidden-pet rule: the pet is no longer shown) and frees the floor. The greeting
+    /// in progress ends in this tick's encounter step, which sees no pet shown.</summary>
+    private void HidePets(double now, FullScreenCover reason)
+    {
+        _coveredSince = now;
+        Write($"full screen: pets hidden ({reason.LogName()}); paused where they are");
+        var petNow = PetNow(now);
+        foreach (var entry in _entries.ToArray())
+        {
+            try
+            {
+                if (entry.Controller.IsPressed || entry.Controller.IsDragging)
+                {
+                    entry.Window?.Apply(entry.Controller.ReleaseHeld());
+                }
+                entry.Window?.HidePet();
+            }
+            catch (Exception error)
+            {
+                Failed(entry, error);
+            }
+            StepSpeech(entry, petNow);
+        }
+    }
+
+    /// <summary>Back where they were: pet time runs again from where it stopped, every window shows with the frame it
+    /// hid with, and the next tick only lays out (no catch-up, no jump).</summary>
+    private void ShowPets(double now)
+    {
+        var hidden = _coveredSince is { } since ? now - since : 0;
+        _pausedFor += hidden;
+        _coveredSince = null;
+        Write($"full screen: pets shown again after {hidden:0.0} s (nothing covers the primary monitor)");
+        foreach (var entry in _entries.ToArray())
+        {
+            try
+            {
+                entry.Controller.ResetClock();
+                entry.Window?.ShowPet();
+            }
+            catch (Exception error)
+            {
+                Failed(entry, error);
+            }
+        }
     }
 
     /// <summary>Swift <c>samplePresence(now:force:)</c> (:168-181): samples at most once a second (or now, when
@@ -429,8 +541,15 @@ public sealed class PetCoordinator
         switch (reading.Change)
         {
             case PresenceRules.Change.CameBack:
+                if (_visibility.IsHidden)
+                {
+                    // No pet is shown to choose: the welcome is said when they show, its floor wait in pet time.
+                    _pendingWelcome = (null, PetNow(now) + EncounterSession.FloorWait);
+                    Write($"presence: the user is back; welcome when the pets show");
+                    break;
+                }
                 var welcomer = Welcomer();
-                _pendingWelcome = welcomer is null ? null : (welcomer, now + EncounterSession.FloorWait);
+                _pendingWelcome = welcomer is null ? null : (welcomer, PetNow(now) + EncounterSession.FloorWait);
                 Write($"presence: the user is back; welcome by {welcomer ?? "no pet"}");
                 break;
             case PresenceRules.Change.WentAway:
@@ -445,7 +564,7 @@ public sealed class PetCoordinator
     /// frame).</summary>
     private string? Welcomer()
     {
-        var candidates = _entries.Where(entry => entry.Window is not null && !entry.Failed).ToArray();
+        var candidates = _entries.Where(IsShown).ToArray();
         if (candidates.Length == 0)
         {
             return null;
@@ -488,8 +607,30 @@ public sealed class PetCoordinator
         {
             return;
         }
+        var petNow = PetNow(now);
+        if (!(petNow <= welcome.Until) || presence.Current.IsAway)
+        {
+            _pendingWelcome = null;
+            return;
+        }
+        // While hidden no pet time passes: the welcome waits for the pets.
+        if (_visibility.IsHidden)
+        {
+            return;
+        }
+        if (welcome.Pet is null)
+        {
+            var chosen = Welcomer();
+            _pendingWelcome = chosen is null ? null : (chosen, welcome.Until);
+            Write($"presence: welcome by {chosen ?? "no pet"} now that the pets show");
+            if (chosen is null)
+            {
+                return;
+            }
+            welcome = (chosen, welcome.Until);
+        }
         var entry = _entries.FirstOrDefault(candidate => candidate.Id == welcome.Pet && !candidate.Failed);
-        if (!(now <= welcome.Until) || entry is null || presence.Current.IsAway)
+        if (entry is null)
         {
             _pendingWelcome = null;
             return;
@@ -524,8 +665,9 @@ public sealed class PetCoordinator
             return;
         }
         var pets = _entries
-            .Select(entry => new EncounterPet(entry.Id, entry.Controller, entry.Speech, entry.Window is not null && !entry.Failed))
+            .Select(entry => new EncounterPet(entry.Id, entry.Controller, entry.Speech, IsShown(entry)))
             .ToArray();
+        var now = PetNow(tick.Now);
         try
         {
             var speech = _speech;
@@ -537,13 +679,13 @@ public sealed class PetCoordinator
                 Names: _names,
                 SpeechFloor: _floor,
                 Say: (id, speechEvent, pool) => Say(id, speechEvent, pool));
-            _encounters.Step(tick.Now, view);
+            _encounters.Step(now, view);
         }
         catch (Exception error)
         {
             var what = $"{error.GetType().Name}: {error.Message}";
             _errors.Report($"encounters|{what}", FormattableString.Invariant($"encounters: greeting abandoned after an error ({what})"));
-            _encounters.Abandon(pets, tick.Now);
+            _encounters.Abandon(pets, now);
         }
     }
 
@@ -570,7 +712,7 @@ public sealed class PetCoordinator
     private SpeechContext Context(Entry entry)
     {
         var wiring = _speech!;
-        return new SpeechContext(IsShown: entry.Window is not null && !entry.Failed, BubblesOn: wiring.BubblesOn(),
+        return new SpeechContext(IsShown: IsShown(entry), BubblesOn: wiring.BubblesOn(),
             UserAway: entry.Controller.IsUserAway, Hour: entry.Controller.Hour, Language: wiring.Language());
     }
 

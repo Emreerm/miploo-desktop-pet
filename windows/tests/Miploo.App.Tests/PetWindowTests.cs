@@ -205,6 +205,39 @@ public sealed class PetWindowTests : IDisposable
         });
     }
 
+    /// <summary>Out of the way of a full-screen app: the window hides (not closed) and shows again where it was, with
+    /// the same pixels.</summary>
+    [Fact]
+    public void HidingAndShowingAgainKeepsTheWindowWhereItWas()
+    {
+        HeadlessApp.Run(() =>
+        {
+            var window = Show(1.25, 1.25);
+            try
+            {
+                var frame = ControllerOf(window).Frame;
+                var position = window.Position;
+
+                window.HidePet();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(window.IsVisible);
+                window.HidePet(); // Twice changes nothing.
+
+                window.ShowPet();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(window.IsVisible);
+                Assert.Equal(position, window.Position);
+                AssertShows(window, frame);
+            }
+            finally
+            {
+                window.ClosePet();
+            }
+            // After closing, hiding does nothing.
+            window.HidePet();
+        });
+    }
+
     [Fact]
     public void TheFirstLayoutIsLoggedOnce()
     {

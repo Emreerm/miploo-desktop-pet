@@ -477,6 +477,8 @@ public sealed class PetCoordinatorTests : IDisposable
             Shown = true;
         }
 
+        public void HidePet() => Shown = false;
+
         public void Apply(PetFrame frame)
         {
             if (ThrowOnApply)

@@ -239,6 +239,28 @@ public sealed class PetController
         Frame = MakeFrame();
     }
 
+    /// <summary>Ends a press or drag as if the button went up where the pet is (Windows: the pet hides for a
+    /// full-screen app, so no release can reach its window): a drag drops the pet from where it is held, exactly as a
+    /// mouse-up lost to another window does on the next tick (<see cref="Update"/>), and a press resumes. The button
+    /// counts as up until the next tick polls it. Does nothing without a press or drag.</summary>
+    public PetFrame ReleaseHeld()
+    {
+        _anyButtonDown = false;
+        if (IsDragging)
+        {
+            CancelPress();
+            DragEnded();
+        }
+        else if (IsPressed)
+        {
+            CancelPress();
+            EndPress();
+            Frame = MakeFrame();
+        }
+        return Frame;
+    }
+
+
     /// <summary>Swift <c>update(dt:)</c>: advances the engine by <paramref name="dt"/> (0 only re-lays out) and
     /// places the window <c>snapshot.Height</c> above the floor. While dragging the engine is paused and the window
     /// follows the cursor instead.</summary>

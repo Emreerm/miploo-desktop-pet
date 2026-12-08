@@ -111,6 +111,21 @@ public sealed class LaunchOptionsTests
         Assert.Equal(default, LaunchOptions.Parse([]).PresenceDemo);
     }
 
+    /// <summary>Windows only (no Mac option): the pets act as if a full-screen app covered the primary monitor from
+    /// that many seconds after launch, for <see cref="FullScreenDemo.Duration"/> seconds.</summary>
+    [Fact]
+    public void ReadsTheDemoFullScreenTime()
+    {
+        Assert.Equal(3.0, LaunchOptions.Parse(["--demo-fullscreen", "3"]).DemoFullScreen);
+        Assert.Equal(0.5, LaunchOptions.Parse(["--demo-fullscreen", "0.5"]).DemoFullScreen);
+        Assert.Equal(0.0, LaunchOptions.Parse(["--demo-fullscreen", "0"]).DemoFullScreen);
+        Assert.Null(LaunchOptions.Parse(["--demo-fullscreen", "-1"]).DemoFullScreen);
+        Assert.Null(LaunchOptions.Parse(["--demo-fullscreen", "soon"]).DemoFullScreen);
+        Assert.Null(LaunchOptions.Parse(["--demo-fullscreen", "Infinity"]).DemoFullScreen);
+        Assert.Null(LaunchOptions.Parse(["--demo-fullscreen"]).DemoFullScreen);
+        Assert.Null(LaunchOptions.Parse([]).DemoFullScreen);
+    }
+
     [Fact]
     public void WithoutDemoPetsThereIsNoUsageError()
     {
