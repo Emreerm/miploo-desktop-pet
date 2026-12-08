@@ -26,6 +26,7 @@ VERSION="$1"
 
 [[ -n "${SIGN_IDENTITY:-}" ]] || die "SIGN_IDENTITY is not set (a Developer ID Application identity)"
 [[ -n "${NOTARY_PROFILE:-}" ]] || die "NOTARY_PROFILE is not set (see xcrun notarytool store-credentials)"
+[[ -z "${BUNDLE_ID:-}" ]] || die "BUNDLE_ID is set to '$BUNDLE_ID'; a release keeps the real bundle id, so unset BUNDLE_ID first"
 [[ "$SIGN_IDENTITY" == Developer\ ID\ Application* ]] \
     || die "SIGN_IDENTITY must be a 'Developer ID Application' identity for notarization"
 
