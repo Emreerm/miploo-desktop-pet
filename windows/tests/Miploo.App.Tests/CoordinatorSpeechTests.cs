@@ -219,7 +219,8 @@ public sealed class CoordinatorSpeechTests : IDisposable
         Assert.Null(coordinator.Speeches[0].Session);
 
         LanguageThrows = true;
-        Tick(1.0 / 30);
+        // The language source is read at most once a second (p3 final review I1).
+        Tick(PetCoordinator.LanguageInterval);
 
         Assert.Empty(coordinator.Speeches);
         Assert.False(coordinator.Floor.Arbiter.Holds(label, _platform.Clock.Seconds));

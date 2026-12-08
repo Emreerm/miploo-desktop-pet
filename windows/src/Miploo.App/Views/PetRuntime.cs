@@ -16,7 +16,8 @@ internal sealed class PetRuntime
     /// <summary>How long a library call waits for another holder of its lock (the core's default).</summary>
     private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>The Mac app's default Pet Size (<c>petSize</c> = <c>medium</c>); <c>--size</c> overrides it.</summary>
+    /// <summary>The Mac app's default Pet Size (<c>petSize</c> = <c>medium</c>); <c>--size</c> overrides it. The stored
+    /// size replaces it when the coordinator follows the settings, before the pets start.</summary>
     private const PetSize DefaultSize = PetSize.Medium;
 
     private static readonly TimeSpan DumpDelay = TimeSpan.FromSeconds(2);
@@ -137,6 +138,19 @@ internal sealed class PetRuntime
         var bubblesOn = _settings?.SpeechBubbles ?? _context.Options.SpeechBubbles ?? true;
         var forced = _settings?.IsOverridden(SettingsStore.SpeechBubblesKey) ?? _context.Options.SpeechBubbles is not null;
         Write($"speech bubbles: {(bubblesOn ? "on" : "off")}{(forced ? " (launch option)" : "")}");
+        if (_settings is { } settings)
+        {
+            try
+            {
+                // Before Start: the stored size, language and Hide Pets are in force when the pets appear (launch
+                // options win: the store answers with them). From now on every change applies at once.
+                _coordinator.Follow(settings, new DispatcherUiThread(), L10n.SetLanguage);
+            }
+            catch (Exception error)
+            {
+                Write($"settings: not followed ({error.GetType().Name}: {error.Message})");
+            }
+        }
         try
         {
             _coordinator.Start(pets);
@@ -183,6 +197,14 @@ internal sealed class PetRuntime
     }
 
     private void Write(FormattableString message) => _context.Log.Write(FormattableString.Invariant(message));
+
+    /// <summary>Avalonia's dispatcher: settings changes raised off the UI thread are posted to it.</summary>
+    private sealed class DispatcherUiThread : IUiThread
+    {
+        public bool CheckAccess() => Dispatcher.UIThread.CheckAccess();
+
+        public void Post(Action action) => Dispatcher.UIThread.Post(action);
+    }
 
     /// <summary>Nothing removes pets yet (the import window comes later).</summary>
     private sealed class NoRecycleBin : IRecycleBin

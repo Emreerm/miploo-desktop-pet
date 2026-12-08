@@ -47,6 +47,16 @@ public interface IScreenSource
     event EventHandler? Changed;
 }
 
+/// <summary>The UI thread as the coordinator sees it (Avalonia's dispatcher in the app; tests use a fake).</summary>
+public interface IUiThread
+{
+    /// <summary>The caller is on the UI thread.</summary>
+    bool CheckAccess();
+
+    /// <summary>Runs <paramref name="action"/> on the UI thread later.</summary>
+    void Post(Action action);
+}
+
 /// <summary>Runs one <see cref="PetController"/> and one window per shown pet, all stepped by one shared
 /// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>, without the tour), each pet's speech and bubble window when
 /// <see cref="SpeechWiring"/> is given, encounters between pets when <see cref="EncounterWiring"/> is given, and the
@@ -85,7 +95,17 @@ public interface IScreenSource
 /// stand still and nothing piles up for their return. Presence goes on. When the cover ends the windows show again
 /// where they were, in the same action, frame and facing, and the next tick only lays out. A pet's visibility is one
 /// value for its speech, the encounters and the welcome (<see cref="IsShown"/>).</para>
-/// <para>Not thread-safe except <see cref="LoadShown"/>: use it on the UI thread.</para>
+/// <para>Settings (<see cref="Follow"/>, Swift PetCoordinator.swift:293-300 and PetController.swift:278-296): each
+/// <see cref="SettingsStore.Changed"/> applies at once. A new Pet Size re-lays every pet out where it stands (x kept,
+/// feet on the floor, inside the work area) and its bubble with it. Hide Pets hides every pet through the full-screen
+/// cover's path above (it is its own reason: the pets show only when neither applies); a welcome owed or waiting is
+/// dropped, and a return while the user has them hidden owes none (on the Mac the hidden pets are stopped, so no pet
+/// is there to welcome). Speech Bubbles off ends every line and frees the floor; on again speaks at the next natural
+/// line. A language change goes to <c>L10n</c>, so the next line chosen (and the menu) is in it; a line showing stays.
+/// The stored values apply when <see cref="Follow"/> is called, before the pets start; launch options win (the store
+/// answers with them).</para>
+/// <para>Not thread-safe except <see cref="LoadShown"/> and the <see cref="SettingsStore.Changed"/> handler (which
+/// posts itself to the UI thread when raised elsewhere): use it on the UI thread.</para>
 /// </remarks>
 public sealed class PetCoordinator
 {
@@ -127,8 +147,24 @@ public sealed class PetCoordinator
     private ScreenSpace? _hiddenSpace;
     /// <summary>Monotonic seconds the pets spent hidden by earlier covers.</summary>
     private double _pausedFor;
-    /// <summary>When the cover in progress began (monotonic seconds); null while shown.</summary>
+    /// <summary>When the hide in progress began (monotonic seconds); null while shown.</summary>
     private double? _coveredSince;
+    /// <summary>The settings followed (<see cref="Follow"/>); null before.</summary>
+    private SettingsStore? _settings;
+    private IUiThread? _ui;
+    private Action<AppLanguage> _setLanguage = L10n.SetLanguage;
+    /// <summary>The language last handed to <c>L10n</c>; null before the first.</summary>
+    private AppLanguage? _appliedLanguage;
+    /// <summary>The lines' language code as last read (p3 final review I1: the source reads the Windows UI languages
+    /// through Win32, so it is read at most once a second, and at once on a settings change); null before the first
+    /// read.</summary>
+    private string? _language;
+    /// <summary>When (monotonic seconds) <see cref="_language"/> was read.</summary>
+    private double? _languageReadAt;
+
+    /// <summary>Least time between two reads of the language source, in seconds (the presence sample's interval).
+    /// </summary>
+    public const double LanguageInterval = 1;
 
     /// <summary>Failures in a row (about one second of ticks) after which a pet is hidden.</summary>
     public const int FailureLimit = 30;
@@ -213,7 +249,8 @@ public sealed class PetCoordinator
     /// <summary>The presence monitor; null without <see cref="PresenceWiring"/>.</summary>
     public PresenceMonitor? Presence => _presence;
 
-    public PetSize Size { get; }
+    /// <summary>The Pet Size in use: the constructor's until <see cref="Follow"/>, then the setting's.</summary>
+    public PetSize Size { get; private set; }
 
     /// <summary>The running pets' controllers, in library order.</summary>
     public IReadOnlyList<PetController> Controllers => _entries.Select(entry => entry.Controller).ToArray();
@@ -327,6 +364,10 @@ public sealed class PetCoordinator
         }
         _stopped = true;
         _screens.Changed -= OnScreensChanged;
+        if (_settings is { } settings)
+        {
+            settings.Changed -= OnSettingsChanged;
+        }
         _ticker.Stop();
         foreach (var entry in _entries.ToArray())
         {
@@ -336,7 +377,156 @@ public sealed class PetCoordinator
         _pending = null;
         // Swift stop() (:87-89): the pets are gone, so the session and the welcome are only forgotten.
         _encounters?.Reset();
-        _pendingWelcome = null;
+        DropWelcome();
+    }
+
+    /// <summary>Follows <paramref name="settings"/> from now on (Swift: the coordinator's and every controller's
+    /// <c>Settings.changedNotification</c> observers, PetCoordinator.swift:293-300, PetController.swift:278-296) and
+    /// applies its values now: call it once, on the UI thread, before <see cref="Start"/> so the stored size, language
+    /// and Hide Pets are in force when the pets appear (Settings.swift:107-110 <c>applyLanguage</c> at launch).
+    /// <see cref="SettingsStore.Changed"/> raised on the UI thread applies in the handler; raised on any other thread it
+    /// is posted to <paramref name="ui"/> (marshalled, never acted on off the UI thread).</summary>
+    /// <param name="setLanguage">Hands the language to <c>L10n</c> (<see cref="L10n.SetLanguage"/>; tests record it).
+    /// </param>
+    public void Follow(SettingsStore settings, IUiThread ui, Action<AppLanguage>? setLanguage = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(ui);
+        if (_settings is not null || _stopped)
+        {
+            throw new InvalidOperationException("The coordinator already follows settings, or was stopped.");
+        }
+        _settings = settings;
+        _ui = ui;
+        _setLanguage = setLanguage ?? L10n.SetLanguage;
+        settings.Changed += OnSettingsChanged;
+        ApplySettings();
+    }
+
+    /// <summary><see cref="SettingsStore.Changed"/>: on the setter's thread.</summary>
+    private void OnSettingsChanged()
+    {
+        if (_ui is not { } ui)
+        {
+            return;
+        }
+        if (ui.CheckAccess())
+        {
+            ApplySettings();
+        }
+        else
+        {
+            ui.Post(ApplySettings);
+        }
+    }
+
+    /// <summary>Brings the pets in line with every setting the store holds now (each change of one notification is
+    /// applied; an unchanged value does nothing). UI thread only. Never throws for a pet's failure.</summary>
+    private void ApplySettings()
+    {
+        if (_stopped || _settings is not { } settings)
+        {
+            return;
+        }
+        var now = _platform.Clock.Seconds;
+        // First, so a line chosen below is already in it (Settings.swift:82 sets L10n before posting).
+        ApplyLanguage(settings.Language);
+        // Read again now, so a menu choice (or a bubbles change, which may start a line) uses it at once. A source that
+        // throws is read again at the next use.
+        try
+        {
+            ReadLanguage(now);
+        }
+        catch (Exception error)
+        {
+            _errors.Report($"language|{error.GetType().Name}|{error.Message}",
+                FormattableString.Invariant($"language: could not be read ({error.GetType().Name}: {error.Message})"));
+        }
+        ApplyHidden(settings.IsHidden, now);
+        ApplySize(settings.PetSize, now);
+        // Swift settingsChanged → update(dt: 0) → updateSpeech (PetController.swift:293-296,
+        // PetController+Speech.swift:45-70): bubbles off end the line and free the floor now; a size change moves the
+        // bubble with its pet. Hidden pets have no line to step.
+        if (!_visibility.IsHidden)
+        {
+            var petNow = PetNow(now);
+            foreach (var entry in _entries.ToArray())
+            {
+                StepSpeech(entry, petNow);
+            }
+        }
+    }
+
+    private void ApplyLanguage(AppLanguage language)
+    {
+        if (_appliedLanguage == language)
+        {
+            return;
+        }
+        _appliedLanguage = language;
+        try
+        {
+            _setLanguage(language);
+            Write($"settings: language {language.RawValue}");
+        }
+        catch (Exception error)
+        {
+            Write($"settings: the language could not be applied ({error.GetType().Name}: {error.Message})");
+        }
+    }
+
+    /// <summary>Hide Pets / Show Pets (Swift PetCoordinator.swift:296-297 reloads when <c>isHidden</c> changed): the
+    /// cover's hide and show, as the user's own reason.</summary>
+    private void ApplyHidden(bool hidden, double now)
+    {
+        if (hidden == _visibility.HiddenByUser)
+        {
+            return;
+        }
+        if (hidden)
+        {
+            // Mac: hiding stops the pets, so a welcome owed or waiting for the floor is never said.
+            DropWelcome();
+        }
+        var change = _visibility.SetHiddenByUser(hidden);
+        if (change is { IsHidden: true })
+        {
+            HidePets(now, "settings: pets hidden (Hide Pets); paused where they are");
+            // The greeting in progress ends now, not at the next tick.
+            StepEncounters(now);
+        }
+        else if (change is { IsHidden: false })
+        {
+            ShowPets(now, "settings: pets shown again after {0:0.0} s (Show Pets)");
+        }
+        else
+        {
+            Write($"settings: {(hidden ? "Hide Pets" : "Show Pets")}; a full-screen app still hides the pets");
+        }
+    }
+
+    /// <summary>Pet Size (Swift PetController.swift:293-296: <c>lastTickTime = nil; update(dt: 0)</c>, the size read
+    /// in <c>pointsPerPixel</c>): every pet is laid out again at once where it stands, its window clamped to the work
+    /// area. A hidden pet's window gets the frame too and shows with it.</summary>
+    private void ApplySize(PetSize size, double now)
+    {
+        if (size == Size)
+        {
+            return;
+        }
+        Size = size;
+        Write($"settings: pet size {size.RawValue}");
+        foreach (var entry in _entries.ToArray())
+        {
+            try
+            {
+                entry.Window?.Apply(entry.Controller.SetSize(size));
+            }
+            catch (Exception error)
+            {
+                Failed(entry, error);
+            }
+        }
     }
 
     private void StartPending()
@@ -464,7 +654,7 @@ public sealed class PetCoordinator
         SampleVisibility(tick.Now);
         SamplePresence(tick.Now, force: false);
         SayPendingWelcome(tick.Now);
-        StepEncounters(tick);
+        StepEncounters(tick.Now);
     }
 
     /// <summary>Samples <see cref="Visibility"/> (at most once a second) and hides or shows the pets on a change.
@@ -477,23 +667,23 @@ public sealed class PetCoordinator
         }
         if (change.IsHidden)
         {
-            HidePets(now, change.Reason, change.Detail);
+            // p3-6 review I4: the snapshot that decided, so a wrong hide can be diagnosed from the log (no window title).
+            var why = change.Detail is null ? change.Reason.LogName() : $"{change.Reason.LogName()}: {change.Detail}";
+            HidePets(now, $"full screen: pets hidden ({why}); paused where they are");
         }
         else
         {
-            ShowPets(now);
+            ShowPets(now, "full screen: pets shown again after {0:0.0} s (nothing covers the primary monitor)");
         }
     }
 
     /// <summary>Out of the way: pet time stops; a held pet is released as a lost release would; every window hides;
     /// every line ends (the speech's own hidden-pet rule: the pet is no longer shown) and frees the floor. The greeting
     /// in progress ends in this tick's encounter step, which sees no pet shown.</summary>
-    private void HidePets(double now, FullScreenCover reason, string? detail)
+    private void HidePets(double now, string message)
     {
         _coveredSince = now;
-        // p3-6 review I4: the snapshot that decided, so a wrong hide can be diagnosed from the log (no window title).
-        var why = detail is null ? reason.LogName() : $"{reason.LogName()}: {detail}";
-        Write($"full screen: pets hidden ({why}); paused where they are");
+        _log?.Write(message);
         var petNow = PetNow(now);
         foreach (var entry in _entries.ToArray())
         {
@@ -514,13 +704,14 @@ public sealed class PetCoordinator
     }
 
     /// <summary>Back where they were: pet time runs again from where it stopped, every window shows with the frame it
-    /// hid with, and the next tick only lays out (no catch-up, no jump).</summary>
-    private void ShowPets(double now)
+    /// hid with, and the next tick only lays out (no catch-up, no jump). <paramref name="message"/> is logged with the
+    /// seconds hidden as <c>{0}</c>.</summary>
+    private void ShowPets(double now, string message)
     {
         var hidden = _coveredSince is { } since ? now - since : 0;
         _pausedFor += hidden;
         _coveredSince = null;
-        Write($"full screen: pets shown again after {hidden:0.0} s (nothing covers the primary monitor)");
+        _log?.Write(string.Format(System.Globalization.CultureInfo.InvariantCulture, message, hidden));
         // p3-6 review I5: a screen that changed while hidden is applied now, once (usually the mode is back by now).
         if (_hiddenSpace is { } newest)
         {
@@ -568,20 +759,33 @@ public sealed class PetCoordinator
                 // makes the decision below see a full-screen app that appeared since the last one (unlocking into a
                 // game).
                 SampleVisibility(now, force: true);
+                if (_visibility.HiddenByUser)
+                {
+                    // Mac: the pets the user hid are stopped, so none is there to welcome (PetCoordinator.swift:114-118,
+                    // :184-192), and showing them later starts nothing owed.
+                    DropWelcome();
+                    Write($"presence: the user is back; no welcome, the pets are hidden (Hide Pets)");
+                    break;
+                }
                 if (_visibility.IsHidden || _visibility.CoverPending)
                 {
                     // No pet is shown to choose (or a full-screen app is about to hide them: unlocking into a game):
                     // the welcome is owed until they show; the welcomer and the floor wait come then, in pet time.
+                    DropWelcome();
                     _pendingWelcome = (null, double.PositiveInfinity);
                     Write($"presence: the user is back; welcome when the pets show");
                     break;
                 }
                 var welcomer = Welcomer();
-                _pendingWelcome = welcomer is null ? null : (welcomer, PetNow(now) + EncounterSession.FloorWait);
+                DropWelcome();
+                if (welcomer is not null)
+                {
+                    _pendingWelcome = (welcomer, PetNow(now) + EncounterSession.FloorWait);
+                }
                 Write($"presence: the user is back; welcome by {welcomer ?? "no pet"}");
                 break;
             case PresenceRules.Change.WentAway:
-                _pendingWelcome = null;
+                DropWelcome();
                 Write($"presence: the user is away");
                 break;
         }
@@ -639,7 +843,7 @@ public sealed class PetCoordinator
         var petNow = PetNow(now);
         if (!(petNow <= welcome.Until) || presence.Current.IsAway)
         {
-            _pendingWelcome = null;
+            DropWelcome();
             return;
         }
         // While hidden no pet time passes: the welcome waits for the pets. An owed welcome also waits while a
@@ -666,7 +870,14 @@ public sealed class PetCoordinator
             // The pets show: the welcomer is chosen now and the floor wait starts now, in pet time.
             var chosen = Welcomer();
             var until = petNow + EncounterSession.FloorWait;
-            _pendingWelcome = chosen is null ? null : (chosen, until);
+            if (chosen is null)
+            {
+                DropWelcome();
+            }
+            else
+            {
+                _pendingWelcome = (chosen, until);
+            }
             Write($"presence: welcome by {chosen ?? "no pet"} now that the pets show");
             if (chosen is null)
             {
@@ -677,7 +888,7 @@ public sealed class PetCoordinator
         var entry = _entries.FirstOrDefault(candidate => candidate.Id == welcome.Pet && !candidate.Failed);
         if (entry is null)
         {
-            _pendingWelcome = null;
+            DropWelcome();
             return;
         }
         try
@@ -688,7 +899,7 @@ public sealed class PetCoordinator
             {
                 return;
             }
-            _pendingWelcome = null;
+            DropWelcome();
             if (DayPart.FromHour(entry.Controller.Hour) == DayPart.Morning && !morningSaidToday)
             {
                 _lastMorningWelcome = today;
@@ -696,14 +907,43 @@ public sealed class PetCoordinator
         }
         catch (Exception error)
         {
-            _pendingWelcome = null;
+            DropWelcome();
             var what = $"{error.GetType().Name}: {error.Message}";
             _errors.Report($"welcome|{what}", FormattableString.Invariant($"presence: welcome dropped after an error ({what})"));
         }
     }
 
-    /// <summary>Swift <c>stepEncounters(now:)</c> with this tick's presence. Never throws.</summary>
-    private void StepEncounters(PetTick tick)
+    /// <summary>The lines' language code: the source's value as read at most <see cref="LanguageInterval"/> ago (a
+    /// system language change is picked up within that; a clock that went back reads again). A source that throws
+    /// throws here, to the caller, as it did when it was read on every use (that pet's speech is turned off, the
+    /// encounter step is abandoned), and is read again at the next use.</summary>
+    private string Language(double now)
+    {
+        if (_language is null || _languageReadAt is not { } at || now - at >= LanguageInterval || now < at)
+        {
+            ReadLanguage(now);
+        }
+        return _language!;
+    }
+
+    private void ReadLanguage(double now)
+    {
+        _languageReadAt = null;
+        _language = _speech is { } speech ? speech.Language() : L10n.CurrentLanguage;
+        _languageReadAt = now;
+    }
+
+    /// <summary>Forgets the welcome still to be said, and with it its hold on a pending cover (p3-6 approval minor).
+    /// </summary>
+    private void DropWelcome()
+    {
+        _pendingWelcome = null;
+        _pendingHoldFrom = null;
+    }
+
+    /// <summary>Swift <c>stepEncounters(now:)</c> with this tick's presence (monotonic <paramref name="now"/>). Never
+    /// throws.</summary>
+    private void StepEncounters(double monotonicNow)
     {
         if (_encounters is null || _encounterWiring is null)
         {
@@ -712,13 +952,13 @@ public sealed class PetCoordinator
         var pets = _entries
             .Select(entry => new EncounterPet(entry.Id, entry.Controller, entry.Speech, IsShown(entry)))
             .ToArray();
-        var now = PetNow(tick.Now);
+        var now = PetNow(monotonicNow);
         try
         {
             var speech = _speech;
             var view = new EncounterView(pets, _space, _presence?.Current.IsAway ?? false,
                 BubblesOn: speech?.BubblesOn() ?? false,
-                Language: speech?.Language() ?? L10n.CurrentLanguage,
+                Language: Language(monotonicNow),
                 Hour: _presence?.Current.Hour ?? 12,
                 CanDraw: speech is null ? _ => false : speech.Resources.CanDraw,
                 Names: _names,
@@ -758,7 +998,8 @@ public sealed class PetCoordinator
     {
         var wiring = _speech!;
         return new SpeechContext(IsShown: IsShown(entry), BubblesOn: wiring.BubblesOn(),
-            UserAway: entry.Controller.IsUserAway, Hour: entry.Controller.Hour, Language: wiring.Language());
+            UserAway: entry.Controller.IsUserAway, Hour: entry.Controller.Hour,
+            Language: Language(_platform.Clock.Seconds));
     }
 
     /// <summary>Applies a bubble frame: the window is made on the first bubble and hidden, not closed, for none.</summary>

@@ -606,6 +606,9 @@ public sealed class EncountersTests : IDisposable
         RunUntilFacing(session);
 
         LanguageThrows = true;
+        // The language source is read at most once a second (p3 final review I1); the read that throws also turns the
+        // pets' speech off before the encounter step reads it again and is abandoned.
+        _platform.Clock.Seconds += PetCoordinator.LanguageInterval;
         Tick();
         LanguageThrows = false;
         Assert.Null(Encounters.Session);
@@ -626,6 +629,9 @@ public sealed class EncountersTests : IDisposable
         var session = RunUntilMeeting();
         RunUntilFacing(session);
         LanguageThrows = true;
+        // The language source is read at most once a second (p3 final review I1); the read that throws also turns the
+        // pets' speech off before the encounter step reads it again and is abandoned.
+        _platform.Clock.Seconds += PetCoordinator.LanguageInterval;
         Tick();
         LanguageThrows = false;
         var abandoned = Now;

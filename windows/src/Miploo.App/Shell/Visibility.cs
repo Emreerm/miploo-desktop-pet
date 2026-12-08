@@ -3,8 +3,10 @@ using Miploo.App.Platform;
 namespace Miploo.App.Shell;
 
 /// <summary>A change of the pets' visibility: hidden (with the reason of the sample that hid them) or shown again
-/// (<see cref="FullScreenCover.None"/>), with the deciding sample's log detail when hidden.</summary>
-public readonly record struct VisibilityChange(bool IsHidden, FullScreenCover Reason, string? Detail = null);
+/// (<see cref="FullScreenCover.None"/>), with the deciding sample's log detail when hidden. <paramref name="ByUser"/>:
+/// the user's Hide/Show Pets made the change, not a sample.</summary>
+public readonly record struct VisibilityChange(bool IsHidden, FullScreenCover Reason, string? Detail = null,
+                                               bool ByUser = false);
 
 /// <summary>Whether the pets step out of the way of a full-screen app on the primary monitor (the Mac's panels never
 /// show over one, Swift PetWindow.swift:3-4, :16-17). Pure: the watch and the time come in.</summary>
@@ -18,6 +20,9 @@ public readonly record struct VisibilityChange(bool IsHidden, FullScreenCover Re
 /// the full-screen app. The cost is that they return one to two seconds after it ends.</para>
 /// <para>A watch that throws is "not covered" (a Windows rule: a failing query must never hide the pets for good),
 /// and the error goes to the caller, which logs it once.</para>
+/// <para>The user's Hide Pets (the <c>isHidden</c> setting, <see cref="SetHiddenByUser"/>) is a second, separate
+/// reason: the pets are hidden while either applies and shown only when neither does. A sample keeps counting while
+/// the user has them hidden, so the cover's own state is always current; only the combined state is reported.</para>
 /// <para>Not thread-safe: the UI thread only.</para>
 /// </remarks>
 public sealed class Visibility
@@ -57,8 +62,27 @@ public sealed class Visibility
         _describe = describe;
     }
 
-    /// <summary>The pets are out of the way.</summary>
-    public bool IsHidden { get; private set; }
+    /// <summary>The pets are out of the way: covered, or hidden by the user.</summary>
+    public bool IsHidden => Covered || HiddenByUser;
+
+    /// <summary>A full-screen app covers the primary monitor (the samples' own state).</summary>
+    public bool Covered { get; private set; }
+
+    /// <summary>The user hid the pets (Hide Pets / Hide All Pets).</summary>
+    public bool HiddenByUser { get; private set; }
+
+    /// <summary>The user hid (<paramref name="hidden"/>) or showed the pets. Returns the change of
+    /// <see cref="IsHidden"/>, or null when the other reason keeps it as it was.</summary>
+    public VisibilityChange? SetHiddenByUser(bool hidden)
+    {
+        if (hidden == HiddenByUser)
+        {
+            return null;
+        }
+        var was = IsHidden;
+        HiddenByUser = hidden;
+        return IsHidden == was ? null : new VisibilityChange(IsHidden, FullScreenCover.None, ByUser: true);
+    }
 
     /// <summary>Shown, but the last sample was a foreground window covering the monitor that has not covered long
     /// enough to hide: the pets probably hide at the next sample. The held welcome waits on it.</summary>
@@ -67,7 +91,7 @@ public sealed class Visibility
     /// <summary>Samples read so far (the throttled ones not counted), to count samples across calls.</summary>
     public long Samples => _samples;
 
-    /// <summary>Why they hid; <see cref="FullScreenCover.None"/> while shown.</summary>
+    /// <summary>Why the cover hid them; <see cref="FullScreenCover.None"/> while not covered.</summary>
     public FullScreenCover Reason { get; private set; }
 
     /// <summary>Reads the watch unless it was read less than <see cref="Interval"/> ago (a clock that went back reads
@@ -101,15 +125,16 @@ public sealed class Visibility
         if (cover != FullScreenCover.None)
         {
             _uncovered = 0;
-            if (IsHidden || _covering is { Count: < HideAfterSameWindow })
+            if (Covered || _covering is { Count: < HideAfterSameWindow })
             {
                 return null;
             }
-            IsHidden = true;
+            Covered = true;
             Reason = cover;
-            return new VisibilityChange(true, cover, Describe(reading));
+            // Already hidden by the user: no change to report (and no detail to ask for).
+            return HiddenByUser ? null : new VisibilityChange(true, cover, Describe(reading));
         }
-        if (!IsHidden)
+        if (!Covered)
         {
             return null;
         }
@@ -119,9 +144,9 @@ public sealed class Visibility
             return null;
         }
         _uncovered = 0;
-        IsHidden = false;
+        Covered = false;
         Reason = FullScreenCover.None;
-        return new VisibilityChange(false, FullScreenCover.None);
+        return HiddenByUser ? null : new VisibilityChange(false, FullScreenCover.None);
     }
 
     private bool ReadLocked()
