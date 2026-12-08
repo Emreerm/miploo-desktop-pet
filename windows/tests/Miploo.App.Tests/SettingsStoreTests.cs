@@ -21,10 +21,11 @@ public sealed class SettingsStoreTests : IDisposable
 
     /// <summary>A store on the test file. Earlier stores are flushed first, so a reopened store reads what the
     /// earlier ones wrote (their writes run on the store's writer thread).</summary>
-    private SettingsStore Open(LaunchOptions? overrides = null, Action<string, string>? move = null)
+    private SettingsStore Open(LaunchOptions? overrides = null, Action<string, string>? move = null,
+                               Func<string, byte[]>? read = null)
     {
         FlushAll();
-        var store = new SettingsStore(FilePath, overrides ?? new LaunchOptions(), Warn, move);
+        var store = new SettingsStore(FilePath, overrides ?? new LaunchOptions(), Warn, move, read);
         _stores.Add(store);
         return store;
     }
@@ -92,6 +93,8 @@ public sealed class SettingsStoreTests : IDisposable
     [InlineData("[\"large\"]")]
     [InlineData("null")]
     [InlineData("\u0000\u0001garbage")]
+    [InlineData("{ \"petSize\": \"small\", \"petSize\": \"large\" }")]
+    [InlineData("{ \"isHidden\": true, \"future\": { \"a\": 1, \"a\": 2 } }")]
     public void AnEmptyOrDamagedFileGivesTheDefaults(string content)
     {
         File.WriteAllText(FilePath, content);
@@ -252,16 +255,123 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Null(Open().SelectedPetId);
     }
 
+    private string BackupPath => FilePath + AppSettings.DamagedSuffix;
+
+    /// <summary>A damaged file is kept once, byte for byte, before a fresh file with this run's values replaces it.</summary>
     [Fact]
-    public void ADamagedFileIsReplacedByTheNextSet()
+    public void ADamagedFileIsKeptOnceThenReplacedWithThisRunsValues()
     {
-        File.WriteAllText(FilePath, "{ \"petSize\": ");
+        const string damaged = "{ \"petSize\": \"large\", \"language\": \"tr\" ";
+        File.WriteAllText(FilePath, damaged);
+        var store = Open();
+
+        store.IsHidden = true;
+        store.SpeechBubbles = false;
+
+        var json = OnDisk();
+        Assert.True(json["isHidden"]!.GetValue<bool>());
+        Assert.False(json["speechBubbles"]!.GetValue<bool>());
+        Assert.Equal(damaged, File.ReadAllText(BackupPath));
+        Assert.Equal([AppSettings.FileName, AppSettings.FileName + AppSettings.DamagedSuffix], Entries());
+        Assert.Contains(Warnings(), line => line.Contains("kept as settings.json.damaged", StringComparison.Ordinal));
+        Assert.True(Open().IsHidden);
+    }
+
+    /// <summary>A repeated key (a pasted line) is damage too: kept, then replaced.</summary>
+    [Fact]
+    public void AFileWithARepeatedKeyIsKeptThenReplaced()
+    {
+        const string repeated = "{ \"petSize\": \"small\", \"petSize\": \"large\" }";
+        File.WriteAllText(FilePath, repeated);
+        var store = Open();
+        Assert.Equal(PetSize.Medium, store.PetSize);
+
+        store.PetSize = PetSize.Small;
+
+        Assert.Equal("small", OnDisk()["petSize"]!.GetValue<string>());
+        Assert.Equal(repeated, File.ReadAllText(BackupPath));
+    }
+
+    [Fact]
+    public void AnEarlierBackupIsNotOverwritten()
+    {
+        File.WriteAllText(BackupPath, "first damage");
+        File.WriteAllText(FilePath, "second damage");
         var store = Open();
 
         store.IsHidden = true;
 
         Assert.True(OnDisk()["isHidden"]!.GetValue<bool>());
-        Assert.True(Open().IsHidden);
+        Assert.Equal("first damage", File.ReadAllText(BackupPath));
+    }
+
+    /// <summary>The file was damaged while the app ran: the values read at launch are this run's values and are
+    /// written into the fresh file, with the change.</summary>
+    [Fact]
+    public void AFileDamagedWhileRunningIsReplacedWithTheLaunchValuesAndTheChange()
+    {
+        File.WriteAllText(FilePath, "{ \"language\": \"tr\", \"tourSeen\": true }");
+        var store = Open();
+        File.WriteAllText(FilePath, "{ oops");
+
+        store.PetSize = PetSize.Large;
+
+        var json = OnDisk();
+        Assert.Equal("tr", json["language"]!.GetValue<string>());
+        Assert.True(json["tourSeen"]!.GetValue<bool>());
+        Assert.Equal("large", json["petSize"]!.GetValue<string>());
+        Assert.Equal("{ oops", File.ReadAllText(BackupPath));
+    }
+
+    /// <summary>A file the app could not read at launch (locked, denied) is never written over: a set waits until it
+    /// can be read and then merges, so the user's other keys and unknown keys survive.</summary>
+    [Fact]
+    public void AFileUnreadableAtLaunchIsMergedIntoOnceItCanBeRead()
+    {
+        const string content = "{ \"language\": \"tr\", \"tourSeen\": true, \"future\": [1, 2] }";
+        File.WriteAllText(FilePath, content);
+        var locked = true;
+        var store = Open(read: path => locked ? throw new IOException("sharing violation") : File.ReadAllBytes(path));
+        Assert.Equal(AppLanguage.System, store.Language);
+
+        store.PetSize = PetSize.Large;
+        store.Flush();
+
+        Assert.Equal(PetSize.Large, store.PetSize);
+        Assert.Equal(content, File.ReadAllText(FilePath));
+        Assert.Contains(Warnings(), line => line.StartsWith("settings: petSize not saved (settings.json could not be read", StringComparison.Ordinal));
+
+        locked = false;
+        store.IsHidden = true;
+
+        var json = OnDisk();
+        Assert.Equal("tr", json["language"]!.GetValue<string>());
+        Assert.True(json["tourSeen"]!.GetValue<bool>());
+        Assert.Equal(2, json["future"]!.AsArray().Count);
+        Assert.Equal("large", json["petSize"]!.GetValue<string>());
+        Assert.True(json["isHidden"]!.GetValue<bool>());
+        Assert.False(File.Exists(BackupPath));
+    }
+
+    /// <summary>A hand edit made while the app runs is kept by the next write (the file is read again first).</summary>
+    [Fact]
+    public void AHandEditWhileRunningIsKeptByTheNextWrite()
+    {
+        var store = Open();
+        store.IsHidden = true;
+        store.Flush();
+        var json = OnDisk();
+        json["language"] = "en";
+        json["note"] = "mine";
+        File.WriteAllText(FilePath, json.ToJsonString());
+
+        store.PetSize = PetSize.Small;
+
+        var after = OnDisk();
+        Assert.Equal("en", after["language"]!.GetValue<string>());
+        Assert.Equal("mine", after["note"]!.GetValue<string>());
+        Assert.Equal("small", after["petSize"]!.GetValue<string>());
+        Assert.True(after["isHidden"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -590,6 +700,89 @@ public sealed class SettingsStoreTests : IDisposable
         store.Flush();
         Assert.NotEmpty(_warnings);
         Assert.False(File.Exists(FilePath));
+    }
+
+    private static async Task<bool> Completes(Task task, TimeSpan within) =>
+        await Task.WhenAny(task, Task.Delay(within, TestContext.Current.CancellationToken)) == task;
+
+    /// <summary>No getter waits on disk work: while a write hangs, another thread reads every setting at once.</summary>
+    [Fact]
+    public async Task GettersDoNotWaitForAWriteInProgress()
+    {
+        using var gate = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        var store = Open(move: (from, to) =>
+        {
+            started.Set();
+            gate.Wait(TimeSpan.FromSeconds(30));
+            File.Move(from, to, overwrite: true);
+        });
+        store.PetSize = PetSize.Large;
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        var read = Task.Run(() => (store.PetSize, store.IsHidden, store.SpeechBubbles, store.Language, store.TourSeen,
+            store.SamplePetInstalled, store.SelectedPetId, store.IsOverridden(SettingsStore.PetSizeKey)));
+
+        Assert.True(await Completes(read, TimeSpan.FromSeconds(2)), "a getter waited for the disk");
+        Assert.Equal(PetSize.Large, (await read).PetSize);
+        gate.Set();
+    }
+
+    /// <summary><see cref="SettingsStore.Changed"/> runs outside every lock: a handler that waits on another thread
+    /// reading the store (a synchronous hop to the UI thread) does not deadlock, even while a write hangs.</summary>
+    [Fact]
+    public void AHandlerThatWaitsOnAnotherThreadReadingTheStoreDoesNotDeadlock()
+    {
+        using var gate = new ManualResetEventSlim();
+        var store = Open(move: (from, to) =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(30));
+            File.Move(from, to, overwrite: true);
+        });
+        store.TourSeen = true;
+        var completed = new List<bool>();
+        store.Changed += () =>
+        {
+            var other = Task.Run(() => store.PetSize);
+            completed.Add(other.Wait(TimeSpan.FromSeconds(2)) && other.Result == PetSize.Small);
+        };
+
+        store.PetSize = PetSize.Small;
+
+        Assert.Equal([true], completed);
+        gate.Set();
+    }
+
+    /// <summary>At launch the sample flag is set on a background thread while the UI thread reads settings.</summary>
+    [Fact]
+    public async Task ABackgroundSetAndUiReadsOverlapSafely()
+    {
+        var store = Open();
+        using var stop = new CancellationTokenSource();
+        using var reading = new ManualResetEventSlim();
+        var reader = Task.Run(() =>
+        {
+            var reads = 0;
+            do
+            {
+                _ = store.SpeechBubbles;
+                _ = store.PetSize;
+                reads++;
+                reading.Set();
+            }
+            while (!stop.IsCancellationRequested);
+            return reads;
+        });
+        // The reader is running before the sets start, even on a busy thread pool.
+        Assert.True(reading.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        Parallel.For(0, 20, index => store.SamplePetInstalled = index % 2 == 0);
+        store.SamplePetInstalled = true;
+        stop.Cancel();
+
+        Assert.True(await Completes(reader, TimeSpan.FromSeconds(10)));
+        Assert.True(await reader > 0);
+        Assert.True(Open().SamplePetInstalled);
     }
 
     /// <summary>Writes run one at a time in the order of the sets; the file never goes back to an older value and

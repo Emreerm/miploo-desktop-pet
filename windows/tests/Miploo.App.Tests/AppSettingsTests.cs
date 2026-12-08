@@ -48,7 +48,7 @@ public sealed class AppSettingsTests : IDisposable
     [InlineData("")]
     [InlineData("[true]")]
     [InlineData("\"samplePetInstalled\"")]
-    public void ACorruptFileReadsAsDefaultsAndIsReplacedOnWrite(string content)
+    public void ACorruptFileReadsAsDefaultsAndIsKeptOnceBeforeItIsReplaced(string content)
     {
         File.WriteAllText(FilePath, content);
         var settings = Load();
@@ -58,6 +58,7 @@ public sealed class AppSettingsTests : IDisposable
         settings.SetSamplePetInstalled(true);
 
         Assert.True(Load().SamplePetInstalled);
+        Assert.Equal(content, File.ReadAllText(FilePath + AppSettings.DamagedSuffix));
     }
 
     [Theory]

@@ -9,7 +9,10 @@ namespace Miploo.App.Shell;
 /// <c>samplePetInstalled</c> (false), <c>selectedPetID</c> (none).</summary>
 /// <remarks>
 /// <para>Reading is tolerant, key by key: a missing, damaged or hand-edited file, or one key of the wrong type or
-/// spelling, gives that key's default (values are case-sensitive, as on the Mac). Unknown keys are kept.</para>
+/// spelling, gives that key's default (values are case-sensitive, as on the Mac). Unknown keys are kept. A file is
+/// never written over unread: see <see cref="AppSettings"/> (merge with the file as it is now; a damaged file is
+/// kept once as <c>settings.json.damaged</c>; an unreadable one is left alone and tried again with the next
+/// write).</para>
 /// <para>Launch options (<c>--size</c>, <c>--speech-bubbles</c>, <c>--language</c>) win over the file for this run
 /// and are never written (the Mac's argument domain). A set on an overridden key is the user's choice: it is written
 /// and applies, and the option no longer applies to that key.</para>
@@ -71,10 +74,12 @@ public sealed class SettingsStore : IDisposable
     }
 
     /// <param name="move">Tests: replaces the final move of the temp file over the settings file.</param>
-    internal SettingsStore(string path, LaunchOptions overrides, Action<string>? warn, Action<string, string>? move)
+    /// <param name="read">Tests: replaces the reading of the file (at launch and before each write).</param>
+    internal SettingsStore(string path, LaunchOptions overrides, Action<string>? warn, Action<string, string>? move,
+                           Func<string, byte[]>? read = null)
     {
         ArgumentNullException.ThrowIfNull(overrides);
-        _file = AppSettings.LoadFile(path, warn, move);
+        _file = AppSettings.LoadFile(path, warn, move, read);
         foreach (var key in Keys)
         {
             if (_file.Bool(key) is { } flag)
@@ -295,6 +300,7 @@ public sealed class SettingsStore : IDisposable
         lock (_writeLock)
         {
             Dictionary<string, JsonNode?> changes;
+            Dictionary<string, JsonNode?> runValues;
             lock (_lock)
             {
                 if (_dirty.Count == 0)
@@ -308,11 +314,17 @@ public sealed class SettingsStore : IDisposable
                 }
                 _dirty.Clear();
                 _refused.Clear();
+                // What this run uses (never the launch options): written in full only over a damaged file.
+                runValues = _loaded.ToDictionary(pair => pair.Key, pair => (JsonNode?)pair.Value, StringComparer.Ordinal);
+                foreach (var (key, value) in _set)
+                {
+                    runValues[key] = value;
+                }
             }
             var saved = false;
             try
             {
-                saved = _file.TrySet(changes);
+                saved = _file.TrySet(changes, runValues);
             }
             finally
             {

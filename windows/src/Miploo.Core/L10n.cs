@@ -14,6 +14,8 @@ public static partial class L10n
     {
         ImportSpriteSheet,
         CopyPrompt,
+        /// <summary>Not used by the Windows tray menu: it lists an explicit "(Full Prompt)" item after each action
+        /// instead of the Mac's Option alternate and hint (decision, part 4). Kept so the table stays the Mac's.</summary>
         CopyPromptHint,
         CopyPromptGrid,
         FullPromptSuffix,

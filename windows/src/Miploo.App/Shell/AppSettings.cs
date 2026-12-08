@@ -6,17 +6,23 @@ namespace Miploo.App.Shell;
 /// <summary>The app's settings file, <c>settings.json</c> in the data root (the Mac keeps these in UserDefaults; key
 /// names are the Mac's): the file layer under <see cref="SettingsStore"/>, the one writer of the file.</summary>
 /// <remarks>
-/// <para>Reading is tolerant: a missing, unreadable or corrupt file, or a key of the wrong type, reads as the default
-/// (and is reported through the warning callback). Keys this version does not know are kept when the file is
-/// rewritten.</para>
+/// <para>Reading is tolerant: a missing, unreadable or damaged file (not JSON, not an object, a repeated key), or a key
+/// of the wrong type, reads as the default (and is reported through the warning callback). Keys this version does not
+/// know are kept when the file is rewritten.</para>
+/// <para>A write never destroys a file it could not read: the file is read again first and the change is merged
+/// into what it holds now (so a hand edit made while the app runs is kept). A damaged file is first copied once to
+/// <c>settings.json.damaged</c> (an existing backup is not overwritten) and then replaced by a fresh file holding
+/// this run's values. A file that cannot be read at all (locked, access denied) is not written: the write returns
+/// false with one warning, and the caller tries again with its next write.</para>
 /// <para>Writing is atomic: a temp file in the same folder, flushed, then moved over <c>settings.json</c>; a reader
 /// sees the old file or the new one, never half of one. Setters never throw for a file-system failure
 /// (<see cref="FileErrors.IsFileSystem"/>: <see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>,
 /// <see cref="System.Security.SecurityException"/>, <see cref="NotSupportedException"/>, whichever the OS picks): they
 /// return false, report one line through the warning callback, and leave the old file and the in-memory value as they
 /// were.</para>
-/// <para>Not thread-safe; one instance per process. The data root is claimed by this process (single instance), so
-/// no other writer is expected.</para>
+/// <para>Not thread-safe: the only instance is the one inside <see cref="SettingsStore"/>, which serializes its writes;
+/// never open a second one on the same file. The data root is claimed by this process (single instance), so no other
+/// writer is expected.</para>
 /// </remarks>
 internal sealed class AppSettings
 {
@@ -28,20 +34,55 @@ internal sealed class AppSettings
     /// <summary>Mac key: speech bubbles on or off (Settings.swift:27).</summary>
     public const string SpeechBubblesKey = "speechBubbles";
 
+    /// <summary>Where a damaged file is kept before it is replaced (next to it).</summary>
+    public const string DamagedSuffix = ".damaged";
+
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
+    /// <summary>Comments and trailing commas are accepted (a hand edit); a repeated key is damage, at any depth (a
+    /// lazily filled <see cref="JsonObject"/> would otherwise throw <see cref="ArgumentException"/> on first use).</summary>
+    private static readonly JsonDocumentOptions Lenient = new()
+    {
+        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowDuplicateProperties = false,
+    };
 
     private readonly string _path;
     private readonly Action<string>? _warn;
     private readonly Action<string, string> _move;
+    private readonly Func<string, byte[]> _readBytes;
     private JsonObject _values;
 
-    private AppSettings(string path, JsonObject values, Action<string>? warn, Action<string, string>? move)
+    private AppSettings(string path, Action<string>? warn, Action<string, string>? move, Func<string, byte[]>? read)
     {
         _path = path;
-        _values = values;
         _warn = warn;
         _move = move ?? ((from, to) => File.Move(from, to, overwrite: true));
+        _readBytes = read ?? File.ReadAllBytes;
+        var contents = ReadContents();
+        switch (contents.State)
+        {
+            case FileState.Damaged:
+                warn?.Invoke($"settings: {FileName} is damaged ({contents.Reason}); using defaults");
+                break;
+            case FileState.Unreadable:
+                warn?.Invoke($"settings: {FileName} could not be read ({contents.Reason}); using defaults");
+                break;
+        }
+        _values = contents.Values;
     }
+
+    private enum FileState
+    {
+        Missing,
+        Read,
+        Damaged,
+        Unreadable,
+    }
+
+    /// <summary>The file as found: its values (empty unless <see cref="FileState.Read"/>) and why it was not used.</summary>
+    private sealed record Contents(FileState State, JsonObject Values, string? Reason);
 
     /// <summary>Path of the settings file.</summary>
     public string FilePath => _path;
@@ -60,33 +101,43 @@ internal sealed class AppSettings
 
     /// <summary>As <see cref="Load(string, Action{string}?)"/>, for the settings file at <paramref name="filePath"/>
     /// (<see cref="SettingsStore"/>).</summary>
-    internal static AppSettings LoadFile(string filePath, Action<string>? warn, Action<string, string>? move)
+    /// <param name="read">Tests: replaces <c>File.ReadAllBytes</c> (at launch and before every write).</param>
+    internal static AppSettings LoadFile(string filePath, Action<string>? warn, Action<string, string>? move,
+                                         Func<string, byte[]>? read = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(filePath);
-        return new AppSettings(filePath, Read(filePath, warn), warn, move);
+        return new AppSettings(filePath, warn, move, read);
     }
 
-    private static JsonObject Read(string path, Action<string>? warn)
+    private Contents ReadContents()
     {
+        byte[] bytes;
         try
         {
-            if (!File.Exists(path))
+            if (!File.Exists(_path))
             {
-                return [];
+                return new Contents(FileState.Missing, [], null);
             }
-            var node = JsonNode.Parse(File.ReadAllBytes(path),
-                documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-            if (node is JsonObject values)
-            {
-                return values;
-            }
-            warn?.Invoke($"settings: {FileName} is not a JSON object; using defaults");
+            bytes = _readBytes(_path);
         }
-        catch (Exception error) when (error is JsonException || FileErrors.IsFileSystem(error))
+        catch (Exception error) when (FileErrors.IsFileSystem(error))
         {
-            warn?.Invoke($"settings: {FileName} could not be read ({error.GetType().Name}); using defaults");
+            return new Contents(FileState.Unreadable, [], $"{error.GetType().Name}: {error.Message}");
         }
-        return [];
+        try
+        {
+            if (JsonNode.Parse(bytes, documentOptions: Lenient) is JsonObject values)
+            {
+                // Filled now, inside the try: nothing about the content can throw later from a getter.
+                _ = values.Count;
+                return new Contents(FileState.Read, values, null);
+            }
+            return new Contents(FileState.Damaged, [], "not a JSON object");
+        }
+        catch (Exception error) when (error is JsonException or ArgumentException)
+        {
+            return new Contents(FileState.Damaged, [], error.GetType().Name);
+        }
     }
 
     /// <summary>Whether Boncuk was installed before (default false; a value that is not a boolean reads as
@@ -121,36 +172,46 @@ internal sealed class AppSettings
     private bool SetBool(string key, bool value) =>
         TrySet(new Dictionary<string, JsonNode?>(StringComparer.Ordinal) { [key] = JsonValue.Create(value) });
 
-    /// <summary>Stores every value of <paramref name="changes"/> in one atomic write (a null value removes its key);
-    /// writes nothing when the file already holds them all. Returns false when the file could not be written for a
-    /// file-system reason: one warning line naming the keys is reported, and the file and the values read here are
-    /// unchanged. Never throws for a file-system failure.</summary>
-    internal bool TrySet(IReadOnlyDictionary<string, JsonNode?> changes)
+    /// <summary>Stores every value of <paramref name="changes"/> in one atomic write (a null value removes its key),
+    /// merged into the file as it is now (read again first); writes nothing when the file already holds them all.
+    /// A damaged file is backed up once and replaced by <paramref name="runValues"/> (this run's values; null: none)
+    /// plus the changes. Returns false, with one warning line naming the keys, when the file could not be read again
+    /// or written for a file-system reason; the file and the values read here are then unchanged. Never throws for a
+    /// file-system failure.</summary>
+    internal bool TrySet(IReadOnlyDictionary<string, JsonNode?> changes,
+                         IReadOnlyDictionary<string, JsonNode?>? runValues = null)
     {
         ArgumentNullException.ThrowIfNull(changes);
-        if (changes.All(change => Holds(change.Key, change.Value)))
+        var keys = string.Join(", ", changes.Keys.Order(StringComparer.Ordinal));
+        var contents = ReadContents();
+        JsonObject updated;
+        switch (contents.State)
         {
-            return true;
+            case FileState.Unreadable:
+                // Never written over unread: the content may be fine. The caller keeps the values and tries again.
+                _warn?.Invoke($"settings: {keys} not saved ({FileName} could not be read: {contents.Reason})");
+                return false;
+            case FileState.Damaged:
+                BackUpDamaged();
+                updated = [];
+                Apply(updated, runValues);
+                break;
+            default:
+                if (changes.All(change => Holds(contents.Values, change.Key, change.Value)))
+                {
+                    _values = contents.Values;
+                    return true;
+                }
+                updated = contents.Values;
+                break;
         }
-        var updated = (JsonObject)_values.DeepClone();
-        foreach (var (key, value) in changes)
-        {
-            if (value is null)
-            {
-                updated.Remove(key);
-            }
-            else
-            {
-                updated[key] = value.DeepClone();
-            }
-        }
+        Apply(updated, changes);
         try
         {
             Write(updated);
         }
         catch (Exception error) when (FileErrors.IsFileSystem(error))
         {
-            var keys = string.Join(", ", changes.Keys.Order(StringComparer.Ordinal));
             _warn?.Invoke($"settings: {keys} not saved ({error.GetType().Name}: {error.Message})");
             return false;
         }
@@ -158,8 +219,43 @@ internal sealed class AppSettings
         return true;
     }
 
-    private bool Holds(string key, JsonNode? value) =>
-        value is null ? !_values.ContainsKey(key) : _values.ContainsKey(key) && JsonNode.DeepEquals(_values[key], value);
+    private static void Apply(JsonObject target, IReadOnlyDictionary<string, JsonNode?>? values)
+    {
+        foreach (var (key, value) in values ?? new Dictionary<string, JsonNode?>())
+        {
+            if (value is null)
+            {
+                target.Remove(key);
+            }
+            else
+            {
+                target[key] = value.DeepClone();
+            }
+        }
+    }
+
+    /// <summary>Keeps the damaged file's bytes once, next to it; an existing backup is kept as it is.</summary>
+    private void BackUpDamaged()
+    {
+        var backup = _path + DamagedSuffix;
+        try
+        {
+            if (File.Exists(backup))
+            {
+                _warn?.Invoke($"settings: {FileName} is damaged; replaced ({FileName}{DamagedSuffix} kept from before)");
+                return;
+            }
+            File.Copy(_path, backup, overwrite: false);
+            _warn?.Invoke($"settings: {FileName} is damaged; kept as {FileName}{DamagedSuffix} and replaced");
+        }
+        catch (Exception error) when (FileErrors.IsFileSystem(error))
+        {
+            _warn?.Invoke($"settings: {FileName} is damaged and could not be kept ({error.GetType().Name}); replaced");
+        }
+    }
+
+    private static bool Holds(JsonObject values, string key, JsonNode? value) =>
+        value is null ? !values.ContainsKey(key) : values.ContainsKey(key) && JsonNode.DeepEquals(values[key], value);
 
     private void Write(JsonObject values)
     {

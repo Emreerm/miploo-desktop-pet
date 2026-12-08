@@ -94,7 +94,8 @@ public sealed record TrayMenuItem(
         && Children.SequenceEqual(other.Children);
 
     public override int GetHashCode() =>
-        HashCode.Combine(StringComparer.Ordinal.GetHashCode(Text), Enabled, Checked, IsSeparator, Command, Children.Count);
+        HashCode.Combine(StringComparer.Ordinal.GetHashCode(Text), Enabled, Checked, IsSeparator, Command,
+            Children.Aggregate(Children.Count, (hash, child) => HashCode.Combine(hash, child.GetHashCode())));
 
     public override string ToString() => TrayMenu.Render([this]);
 }
