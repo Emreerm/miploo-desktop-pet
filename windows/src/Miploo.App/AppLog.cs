@@ -37,7 +37,7 @@ public sealed class AppLog
                 _path = Path.Combine(dataRoot, FileName);
                 RotateIfFull();
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (FileErrors.IsFileSystem(error))
             {
                 _path = null;
             }
@@ -59,7 +59,7 @@ public sealed class AppLog
                 File.AppendAllText(_path, line);
                 RotateIfFull();
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (FileErrors.IsFileSystem(error))
             {
                 // A full disk or a locked file must not stop the app; the line is lost.
             }

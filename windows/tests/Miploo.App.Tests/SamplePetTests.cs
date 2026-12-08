@@ -143,12 +143,14 @@ public sealed class SamplePetOnceTests : IDisposable
     public void ASettingThatCannotBeSavedIsReportedAndThePetStays()
     {
         Directory.CreateDirectory(Path.Combine(_library.Library.Root, AppSettings.FileName));
-        var failures = new List<Exception>();
+        // A folder where settings.json goes: refused on every OS (IOException on macOS, access denied on Windows).
+        var warnings = new List<string>();
 
-        var outcome = SamplePet.InstallOnce(_library.Library, Settings(), failures.Add);
+        var outcome = SamplePet.InstallOnce(_library.Library, AppSettings.Load(_library.Library.Root, warnings.Add));
 
         Assert.Equal(SamplePet.Outcome.Installed, outcome);
-        Assert.Single(failures);
+        Assert.Contains(warnings, line => line.StartsWith("settings: samplePetInstalled not saved", StringComparison.Ordinal));
         Assert.Single(_library.Library.Pets());
+        Assert.False(AppSettings.Load(_library.Library.Root).SamplePetInstalled);
     }
 }

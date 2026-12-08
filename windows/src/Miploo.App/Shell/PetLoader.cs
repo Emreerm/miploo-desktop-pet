@@ -95,5 +95,5 @@ public static class PetLoader
     private static string IdOf(PetStore store) => Path.GetFileName(Path.TrimEndingDirectorySeparator(store.Root));
 
     private static bool IsStorageError(Exception error) =>
-        error is PetStoreException or ImageError or IOException or UnauthorizedAccessException or SecurityException;
+        error is PetStoreException or ImageError || FileErrors.IsFileSystem(error);
 }

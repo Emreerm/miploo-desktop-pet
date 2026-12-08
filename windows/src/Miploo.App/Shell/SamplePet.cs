@@ -34,14 +34,14 @@ public static class SamplePet
     }
 
     /// <summary>Adds Boncuk to an empty library unless <paramref name="settings"/> says it was installed before; on
-    /// success sets <c>samplePetInstalled</c>. A failure to write the setting after a successful install goes to
-    /// <paramref name="settingFailed"/> and the result is still <see cref="Outcome.Installed"/>.</summary>
+    /// success sets <c>samplePetInstalled</c>. The setting cannot make this fail: if it is not saved, the settings
+    /// report it through their warning callback, the result is still <see cref="Outcome.Installed"/>, and Boncuk may
+    /// be offered again at the next launch (only if the library is empty then).</summary>
     /// <exception cref="Exception">As <see cref="InstallIfLibraryEmpty(PetLibrary)"/>; the setting is not written.</exception>
-    public static Outcome InstallOnce(PetLibrary library, AppSettings settings, Action<Exception>? settingFailed = null) =>
-        InstallOnce(library, settings, OpenSheet, settingFailed);
+    public static Outcome InstallOnce(PetLibrary library, AppSettings settings) =>
+        InstallOnce(library, settings, OpenSheet);
 
-    internal static Outcome InstallOnce(PetLibrary library, AppSettings settings, Func<Stream?> openSheet,
-                                        Action<Exception>? settingFailed = null)
+    internal static Outcome InstallOnce(PetLibrary library, AppSettings settings, Func<Stream?> openSheet)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(settings);
@@ -53,14 +53,7 @@ public static class SamplePet
         {
             return Outcome.LibraryHasPets;
         }
-        try
-        {
-            settings.SetSamplePetInstalled(true);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            settingFailed?.Invoke(error);
-        }
+        _ = settings.SetSamplePetInstalled(true);
         return Outcome.Installed;
     }
 
@@ -126,7 +119,7 @@ public static class SamplePet
             {
                 File.Delete(path);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (FileErrors.IsFileSystem(error))
             {
                 // A leftover file in the temp folder is harmless.
             }

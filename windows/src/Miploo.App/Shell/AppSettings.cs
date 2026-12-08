@@ -10,7 +10,11 @@ namespace Miploo.App.Shell;
 /// (and is reported through the warning callback). Keys this version does not know are kept when the file is
 /// rewritten.</para>
 /// <para>Writing is atomic: a temp file in the same folder, flushed, then moved over <c>settings.json</c>; a reader
-/// sees the old file or the new one, never half of one. A write that fails leaves the old file and throws.</para>
+/// sees the old file or the new one, never half of one. Setters never throw for a file-system failure
+/// (<see cref="FileErrors.IsFileSystem"/>: <see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>,
+/// <see cref="System.Security.SecurityException"/>, <see cref="NotSupportedException"/>, whichever the OS picks): they
+/// return false, report one line through the warning callback, and leave the old file and the in-memory value as they
+/// were.</para>
 /// <para>Not thread-safe; one instance per process. The data root is claimed by this process (single instance), so
 /// no other writer is expected.</para>
 /// </remarks>
@@ -24,24 +28,32 @@ public sealed class AppSettings
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private readonly string _path;
+    private readonly Action<string>? _warn;
+    private readonly Action<string, string> _move;
     private JsonObject _values;
 
-    private AppSettings(string path, JsonObject values)
+    private AppSettings(string path, JsonObject values, Action<string>? warn, Action<string, string>? move)
     {
         _path = path;
         _values = values;
+        _warn = warn;
+        _move = move ?? ((from, to) => File.Move(from, to, overwrite: true));
     }
 
     /// <summary>Path of the settings file.</summary>
     public string FilePath => _path;
 
     /// <summary>Reads <c>settings.json</c> in <paramref name="dataRoot"/>; never throws for the file's content or
-    /// absence. <paramref name="warn"/> hears why a file present was not used.</summary>
-    public static AppSettings Load(string dataRoot, Action<string>? warn = null)
+    /// absence. <paramref name="warn"/> hears why a file present was not used, and later why a value was not
+    /// saved (one line each).</summary>
+    public static AppSettings Load(string dataRoot, Action<string>? warn = null) => Load(dataRoot, warn, move: null);
+
+    /// <param name="move">Tests: replaces the final <c>File.Move(temp, settings.json, overwrite: true)</c>.</param>
+    internal static AppSettings Load(string dataRoot, Action<string>? warn, Action<string, string>? move)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataRoot);
         var path = Path.Combine(dataRoot, FileName);
-        return new AppSettings(path, Read(path, warn));
+        return new AppSettings(path, Read(path, warn), warn, move);
     }
 
     private static JsonObject Read(string path, Action<string>? warn)
@@ -60,7 +72,7 @@ public sealed class AppSettings
             }
             warn?.Invoke($"settings: {FileName} is not a JSON object; using defaults");
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is JsonException || FileErrors.IsFileSystem(error))
         {
             warn?.Invoke($"settings: {FileName} could not be read ({error.GetType().Name}); using defaults");
         }
@@ -71,24 +83,34 @@ public sealed class AppSettings
     /// false).</summary>
     public bool SamplePetInstalled => GetBool(SamplePetInstalledKey);
 
-    /// <summary>Stores <see cref="SamplePetInstalled"/>; writes only when the value changes.</summary>
-    /// <exception cref="IOException">The file could not be written (the stored value is unchanged).</exception>
-    /// <exception cref="UnauthorizedAccessException">The same.</exception>
-    public void SetSamplePetInstalled(bool value) => SetBool(SamplePetInstalledKey, value);
+    /// <summary>Stores <see cref="SamplePetInstalled"/>; writes only when the value changes. Returns true when the
+    /// value is stored (or already was); false when the file could not be written for any file-system reason, in which
+    /// case one warning line is reported and the file and <see cref="SamplePetInstalled"/> are unchanged. Never throws
+    /// for a file-system failure.</summary>
+    public bool SetSamplePetInstalled(bool value) => SetBool(SamplePetInstalledKey, value);
 
     private bool GetBool(string key) =>
         _values[key] is JsonValue value && value.TryGetValue<bool>(out var result) && result;
 
-    private void SetBool(string key, bool value)
+    private bool SetBool(string key, bool value)
     {
         if (_values[key] is JsonValue current && current.TryGetValue<bool>(out var stored) && stored == value)
         {
-            return;
+            return true;
         }
         var updated = (JsonObject)_values.DeepClone();
         updated[key] = value;
-        Write(updated);
+        try
+        {
+            Write(updated);
+        }
+        catch (Exception error) when (FileErrors.IsFileSystem(error))
+        {
+            _warn?.Invoke($"settings: {key} not saved ({error.GetType().Name}: {error.Message})");
+            return false;
+        }
         _values = updated;
+        return true;
     }
 
     private void Write(JsonObject values)
@@ -111,7 +133,7 @@ public sealed class AppSettings
             {
                 File.Delete(temp);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (FileErrors.IsFileSystem(error))
             {
                 // Left behind as a dot-file; harmless.
             }
@@ -120,17 +142,18 @@ public sealed class AppSettings
     }
 
     /// <summary>Moves the temp file over the settings file, retrying briefly while another program (an indexer, an
-    /// antivirus scanner) holds it open on Windows.</summary>
+    /// antivirus scanner) holds it open on Windows (sharing violation: IOException; delete pending: access denied).
+    /// The last failure is rethrown to <see cref="SetBool"/>.</summary>
     private void Replace(string temp)
     {
         for (var attempt = 0; ; attempt++)
         {
             try
             {
-                File.Move(temp, _path, overwrite: true);
+                _move(temp, _path);
                 return;
             }
-            catch (Exception error) when (attempt < 5 && error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (attempt < 5 && (error is IOException or UnauthorizedAccessException))
             {
                 Thread.Sleep(20 << attempt);
             }

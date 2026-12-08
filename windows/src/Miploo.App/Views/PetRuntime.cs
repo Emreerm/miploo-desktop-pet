@@ -80,8 +80,7 @@ internal sealed class PetRuntime
         try
         {
             var settings = AppSettings.Load(_context.DataRoot, line => Write($"{line}"));
-            var outcome = SamplePet.InstallOnce(_library, settings,
-                error => Write($"settings: {AppSettings.SamplePetInstalledKey} not saved ({error.GetType().Name}: {error.Message})"));
+            var outcome = SamplePet.InstallOnce(_library, settings);
             switch (outcome)
             {
                 case SamplePet.Outcome.Installed:

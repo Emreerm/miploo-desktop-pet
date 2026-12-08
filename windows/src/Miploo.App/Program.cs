@@ -55,7 +55,7 @@ public static class Program
         {
             claim = platform.SingleInstance.TryAcquire(dataRoot);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (FileErrors.IsFileSystem(error))
         {
             return ClaimFailed;
         }
