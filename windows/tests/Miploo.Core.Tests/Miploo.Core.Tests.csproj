@@ -25,6 +25,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Fixtures are linked from the Swift test target, not copied into windows/. -->
+    <Content Include="../../../Tests/ScreenPetCoreTests/Fixtures/**/*"
+             Link="Fixtures/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Miploo.Core/Miploo.Core.csproj" />
   </ItemGroup>
 

@@ -1,0 +1,36 @@
+namespace Miploo.Core;
+
+/// <summary>Whether a launching Miploo must quit because another copy already runs. Two copies would draw every
+/// pet twice, and an older copy left running after an update writes where the new one no longer reads.
+///
+/// The rule (ported unchanged from the Mac app): a process with a bundle identifier checks for other running
+/// copies with the same identifier; if one that has not terminated exists, the new process quits. A binary without
+/// a bundle identifier never checks. A launch with a temporary home (<see cref="TemporaryHomeVariable"/> set, as
+/// for verification) skips the check. <see cref="ForceCheckVariable"/> overrides both home cases: <c>1</c> checks,
+/// any other value does not. The Windows mechanism for finding other copies is decided by the app.</summary>
+public static class SingleInstanceRule
+{
+    public const string TemporaryHomeVariable = "CFFIXED_USER_HOME";
+    public const string ForceCheckVariable = "SCREENPET_SINGLE_INSTANCE";
+
+    public static bool ChecksForOtherCopies(string? bundleIdentifier, IReadOnlyDictionary<string, string> environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        if (string.IsNullOrEmpty(bundleIdentifier))
+        {
+            return false;
+        }
+        if (environment.TryGetValue(ForceCheckVariable, out var forced))
+        {
+            return forced == "1";
+        }
+        return !environment.ContainsKey(TemporaryHomeVariable);
+    }
+
+    /// <summary><paramref name="running"/> lists every running copy: process id and whether it terminated.</summary>
+    public static bool AnotherCopyIsRunning(int ownPid, IEnumerable<(int Pid, bool IsTerminated)> running)
+    {
+        ArgumentNullException.ThrowIfNull(running);
+        return running.Any(copy => copy.Pid != ownPid && !copy.IsTerminated);
+    }
+}

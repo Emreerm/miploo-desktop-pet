@@ -6,6 +6,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Image codec only (RgbaImage). The native assets are listed so every supported RID restores:
+         Win32 = win-x64/win-arm64/win-x86, macOS = osx (universal). -->
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Miploo.Core.Tests" />
   </ItemGroup>
 
