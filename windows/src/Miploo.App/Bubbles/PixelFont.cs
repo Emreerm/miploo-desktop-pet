@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
-using SkiaSharp;
 
 namespace Miploo.App.Bubbles;
 
@@ -15,11 +14,15 @@ public readonly record struct PixelRun(int X, int Y, int Width);
 /// units below the baseline; each square overlaps its neighbours by about 10 units. Glyphs are rasterized here from
 /// their outlines: each device pixel whose centre lies inside the outline (winding rule) is filled, on a grid shifted
 /// by half the overlap, origin (60 + 5, −12 + 4.5) units. No anti-aliasing, no hinting, no shaping: each character
-/// maps to glyphs one Unicode scalar at a time, as <c>CTFontGetGlyphsForCharacters</c> does, through the
-/// font's own cmap (<see cref="FontCmap"/>), never through the platform's font backend.</summary>
+/// maps to glyphs one Unicode scalar at a time, as <c>CTFontGetGlyphsForCharacters</c> does.
+/// <para>Everything comes from the font file's own tables, never from a platform font backend (Core Text, DirectWrite,
+/// FreeType), so the pixels are the same on every OS and OS build: the character map from <c>cmap</c>
+/// (<see cref="FontCmap"/>), outlines and advances in font units from <c>glyf</c>/<c>hmtx</c>
+/// (<see cref="FontGlyphs"/>). The fill test is a non-zero winding number over those polygons, in doubles.</para></summary>
 /// <remarks>The Mac falls back to the system monospaced font when Pixelify Sans cannot be registered; this edition
-/// has no fallback: <see cref="Load"/> throws and the app shows no bubbles (see <see cref="BubbleRaster.Bundled"/>).
-/// Not thread-safe (one Skia font object): use it from one thread, the UI thread in the app.</remarks>
+/// has no fallback: <see cref="Load"/> throws and the app shows no bubbles (see
+/// <see cref="BubbleRaster.LoadBundled"/>). Immutable after <see cref="Load"/>; <see cref="Dispose"/> does
+/// nothing and stays for callers that dispose the raster.</remarks>
 public sealed class PixelFont : IDisposable
 {
     /// <summary>Font units per font pixel.</summary>
@@ -31,28 +34,14 @@ public sealed class PixelFont : IDisposable
     /// <inheritdoc cref="GridOriginX"/>
     public const double GridOriginY = -12 + 4.5;
 
-    private readonly SKTypeface _typeface;
     private readonly FontCmap _cmap;
-    private readonly SKFont _font;
-    private readonly Dictionary<ushort, SKPath?> _paths = [];
+    private readonly FontGlyphs _glyphs;
 
-    private PixelFont(SKTypeface typeface, FontCmap cmap)
+    private PixelFont(FontCmap cmap, FontGlyphs glyphs)
     {
-        _typeface = typeface;
         _cmap = cmap;
-        UnitsPerEm = typeface.UnitsPerEm;
-        // One path unit per font unit (Swift: the font at size unitsPerEm). Linear metrics and no hinting, so
-        // advances and outlines are the font's own numbers.
-        _font = new SKFont(typeface, UnitsPerEm)
-        {
-            Hinting = SKFontHinting.None,
-            LinearMetrics = true,
-            Subpixel = true,
-            Edging = SKFontEdging.Alias,
-            Embolden = false,
-            ScaleX = 1,
-            SkewX = 0,
-        };
+        _glyphs = glyphs;
+        UnitsPerEm = glyphs.UnitsPerEm;
         CapHeight = 1;
         var ink = Ink(Pixels(Glyphs("H"), 1));
         CapHeight = ink is { } box ? Math.Max(1, box.MaxY) : 1;
@@ -65,48 +54,23 @@ public sealed class PixelFont : IDisposable
     public int CapHeight { get; }
 
     /// <summary>Reads a TrueType font (Pixelify Sans) from <paramref name="ttf"/>; the stream is read to its end and
-    /// not kept. A variable font gives its default instance, which for Pixelify Sans is Regular (400), the instance
-    /// the Mac uses (PostScript name <c>PixelifySans-Regular</c>); the parity fixtures prove the outlines match.</summary>
-    /// <exception cref="InvalidDataException">The data is not a font Skia can read, its character map is malformed
-    /// (<see cref="FontCmap.Parse"/>), or it has no glyph for "H".</exception>
+    /// not kept. A variable font's tables hold its default instance, which must be Regular (wght 400), the instance the
+    /// Mac uses (PostScript name <c>PixelifySans-Regular</c>); the parity fixtures prove the pixels match.</summary>
+    /// <exception cref="InvalidDataException">The data is not a TrueType font, a table is malformed, a glyph is not a
+    /// polygon (<see cref="FontGlyphs.Read"/>), the default weight is not 400, or the font has no glyph for "H".
+    /// </exception>
     public static PixelFont Load(Stream ttf)
     {
         ArgumentNullException.ThrowIfNull(ttf);
         using var copy = new MemoryStream();
         ttf.CopyTo(copy);
-        var bytes = copy.ToArray();
-        // Characters map to glyphs through the font's own cmap, read here on every platform; Skia only gives the
-        // outlines and advances of glyph ids.
-        var cmap = FontCmap.Parse(bytes);
-        using var data = SKData.CreateCopy(bytes);
-        var typeface = data is null ? null : SKTypeface.FromData(data);
-        if (typeface is null || typeface.UnitsPerEm <= 0)
+        var tables = FontTables.Read(copy.ToArray());
+        var font = new PixelFont(FontCmap.Parse(tables), FontGlyphs.Read(tables));
+        if (font.Glyphs("H").Count == 0)
         {
-            typeface?.Dispose();
-            throw new InvalidDataException("The bubble font cannot be read.");
+            throw new InvalidDataException("The bubble font has no capital H.");
         }
-        PixelFont? font = null;
-        try
-        {
-            font = new PixelFont(typeface, cmap);
-            if (font.Glyphs("H").Count == 0)
-            {
-                throw new InvalidDataException("The bubble font has no capital H.");
-            }
-            return font;
-        }
-        catch
-        {
-            if (font is null)
-            {
-                typeface.Dispose();
-            }
-            else
-            {
-                font.Dispose();
-            }
-            throw;
-        }
+        return font;
     }
 
     /// <summary>Whether the font has a glyph for every Unicode scalar of <paramref name="text"/> (Swift
@@ -166,13 +130,9 @@ public sealed class PixelFont : IDisposable
     {
         ArgumentNullException.ThrowIfNull(glyphs);
         double units = 0;
-        if (glyphs.Count > 0)
+        foreach (var glyph in glyphs)
         {
-            var widths = _font.GetGlyphWidths(glyphs.ToArray());
-            foreach (var width in widths)
-            {
-                units += width;
-            }
+            units += _glyphs.Advance(glyph);
         }
         return Math.Max(1, (int)Math.Round(units / UnitsPerPixel, MidpointRounding.AwayFromZero));
     }
@@ -187,14 +147,14 @@ public sealed class PixelFont : IDisposable
         var runs = new List<PixelRun>();
         foreach (var glyph in glyphs)
         {
-            var path = Path(glyph);
-            if (path is null)
+            var outline = _glyphs.Outline(glyph);
+            if (outline.Count == 0)
             {
                 continue;
             }
-            // Skia's glyph paths are y-down; the grid is y-up as in Core Text: y_up = −y_skia.
-            var bounds = path.TightBounds;
-            double minX = bounds.Left, maxX = bounds.Right, minY = -bounds.Bottom, maxY = -bounds.Top;
+            // Font units, y up as in Core Text; the bounds of a polygon are those of its points.
+            double minX = outline.Min(c => c.Min(p => p.X)), maxX = outline.Max(c => c.Max(p => p.X));
+            double minY = outline.Min(c => c.Min(p => p.Y)), maxY = outline.Max(c => c.Max(p => p.Y));
             var firstColumn = (int)Math.Floor((minX - GridOriginX) * perUnit);
             var lastColumn = (int)Math.Ceiling((maxX - GridOriginX) * perUnit);
             var firstRow = (int)Math.Floor((minY - GridOriginY) * perUnit);
@@ -206,7 +166,7 @@ public sealed class PixelFont : IDisposable
                 {
                     var x = (column + 0.5) / perUnit + GridOriginX;
                     var y = (row + 0.5) / perUnit + GridOriginY;
-                    var inside = column <= lastColumn && path.Contains((float)x, (float)-y);
+                    var inside = column <= lastColumn && Winding(outline, x, y) != 0;
                     if (inside && start is null)
                     {
                         start = column;
@@ -224,14 +184,42 @@ public sealed class PixelFont : IDisposable
 
     public void Dispose()
     {
-        foreach (var path in _paths.Values)
-        {
-            path?.Dispose();
-        }
-        _paths.Clear();
-        _font.Dispose();
-        _typeface.Dispose();
+        // Nothing to release: no native object is held.
     }
+
+    /// <summary>Winding number of the closed polygons around (<paramref name="x"/>, <paramref name="y"/>): each edge
+    /// crossing the horizontal line through the point to its right counts +1 upward and −1 downward (an edge's lower
+    /// end counts as on it, its upper end not). Non-zero means inside, Core Graphics' <c>.winding</c> rule. Pixel
+    /// centres never fall on a whole font unit at scales 1 to 6 (each coordinate is an odd multiple of 1/8, 1/16, 1/32
+    /// or 1/40 of a unit), so no centre lies on a vertex's row or on a horizontal or vertical edge.</summary>
+    internal static int Winding(IReadOnlyList<(int X, int Y)[]> contours, double x, double y)
+    {
+        var winding = 0;
+        foreach (var contour in contours)
+        {
+            for (var i = 0; i < contour.Length; i++)
+            {
+                var (ax, ay) = contour[i];
+                var (bx, by) = contour[(i + 1) % contour.Length];
+                if (ay <= y)
+                {
+                    if (by > y && Side(ax, ay, bx, by, x, y) > 0)
+                    {
+                        winding++;
+                    }
+                }
+                else if (by <= y && Side(ax, ay, bx, by, x, y) < 0)
+                {
+                    winding--;
+                }
+            }
+        }
+        return winding;
+    }
+
+    /// <summary>Positive when (x, y) is left of the edge a→b, negative when right, zero on its line.</summary>
+    private static double Side(int ax, int ay, int bx, int by, double x, double y) =>
+        (bx - ax) * (y - ay) - (x - ax) * (by - ay);
 
     /// <summary>The bounding box of <paramref name="runs"/> in pixels (x from the left edge of the first column,
     /// <c>MaxY</c> one past the top row), or null when there are none (Swift: the union of the rectangles,
@@ -258,28 +246,6 @@ public sealed class PixelFont : IDisposable
     public IReadOnlySet<int> Characters => _cmap.Characters;
 
     private ushort Glyph(int codePoint) => _cmap.Glyph(codePoint);
-
-    /// <summary>The outline of <paramref name="glyph"/> at one unit per font unit with its fill rule set to winding,
-    /// or null when the glyph has no outline (a space); kept once read.</summary>
-    private SKPath? Path(ushort glyph)
-    {
-        if (_paths.TryGetValue(glyph, out var cached))
-        {
-            return cached;
-        }
-        var path = _font.GetGlyphPath(glyph);
-        if (path is not null && path.IsEmpty)
-        {
-            path.Dispose();
-            path = null;
-        }
-        if (path is not null)
-        {
-            path.FillType = SKPathFillType.Winding;
-        }
-        _paths[glyph] = path;
-        return path;
-    }
 
     /// <summary>The Unicode scalars of <paramref name="text"/> in order; −1 for each unpaired surrogate (which
     /// <see cref="string.EnumerateRunes"/> would turn into U+FFFD, a character the font might have).</summary>

@@ -31,8 +31,10 @@
     <Content Include="../../../Tests/ScreenPetCoreTests/Fixtures/sample-grid8.png"
              Link="Fixtures/sample-grid8.png"
              CopyToOutputDirectory="PreserveNewest" />
-    <!-- Speech bubbles rendered by the Mac's own code (Fixtures/bubbles/README.md), compared pixel for pixel. -->
+    <!-- Speech bubbles rendered by the Mac's own code (Fixtures/bubbles/README.md), compared pixel for pixel. The
+         generator (Swift, macOS only) stays out of the build and the output. -->
     <Content Include="Fixtures/bubbles/**/*"
+             Exclude="Fixtures/bubbles/generator/**"
              CopyToOutputDirectory="PreserveNewest" />
     <!-- The pixel font, for the core tests' character set reader (FontCharacters, linked below). -->
     <Content Include="../../../Sources/ScreenPet/Resources/PixelifySans.ttf"

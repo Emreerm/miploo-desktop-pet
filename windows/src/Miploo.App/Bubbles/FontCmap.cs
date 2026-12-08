@@ -30,38 +30,14 @@ internal sealed class FontCmap
 
     /// <exception cref="InvalidDataException">Not a font, no <c>cmap</c> table, no Unicode subtable of format 4 or 12,
     /// or a table that runs past its data.</exception>
-    public static FontCmap Parse(ReadOnlySpan<byte> font)
+    public static FontCmap Parse(ReadOnlySpan<byte> font) => Parse(FontTables.Read(font.ToArray()));
+
+    /// <inheritdoc cref="Parse(ReadOnlySpan{byte})"/>
+    public static FontCmap Parse(FontTables reader)
     {
-        var reader = new Reader(font);
-        var version = reader.U32(0);
-        if (version is not (0x00010000u or 0x4F54544Fu /* OTTO */ or 0x74727565u /* true */))
-        {
-            throw Malformed("not a TrueType or OpenType font");
-        }
-        var tableCount = reader.U16(4);
-        int? cmap = null;
-        int? maxp = null;
-        for (var i = 0; i < tableCount; i++)
-        {
-            var record = 12 + 16 * i;
-            var tag = reader.U32(record);
-            var offset = reader.Offset(record + 8);
-            var length = reader.Offset(record + 12);
-            reader.Require(offset, length);
-            if (tag == 0x636D6170u /* cmap */)
-            {
-                cmap = offset;
-            }
-            else if (tag == 0x6D617870u /* maxp */)
-            {
-                maxp = offset;
-            }
-        }
-        if (cmap is not { } table)
-        {
-            throw Malformed("no cmap table");
-        }
-        var glyphCount = maxp is { } m ? reader.U16(m + 4) : 0x10000;
+        ArgumentNullException.ThrowIfNull(reader);
+        var (table, _) = reader.Require("cmap", 4);
+        var glyphCount = reader.Find("maxp") is { } maxp ? reader.U16(maxp.Offset + 4) : 0x10000;
 
         int? format12 = null;
         int? format4 = null;
@@ -119,7 +95,7 @@ internal sealed class FontCmap
         (0xA789, 0x3A),
     ];
 
-    private static void ReadFormat4(Reader reader, int subtable, int glyphCount, Dictionary<int, ushort> glyphs)
+    private static void ReadFormat4(FontTables reader, int subtable, int glyphCount, Dictionary<int, ushort> glyphs)
     {
         var length = reader.U16(subtable + 2);
         reader.Require(subtable, length);
@@ -170,7 +146,7 @@ internal sealed class FontCmap
         }
     }
 
-    private static void ReadFormat12(Reader reader, int subtable, int glyphCount, Dictionary<int, ushort> glyphs)
+    private static void ReadFormat12(FontTables reader, int subtable, int glyphCount, Dictionary<int, ushort> glyphs)
     {
         var length = reader.Offset(subtable + 4);
         reader.Require(subtable, length);
@@ -221,36 +197,5 @@ internal sealed class FontCmap
         return sum <= int.MaxValue ? (int)sum : throw Malformed("offset out of range");
     }
 
-    private static InvalidDataException Malformed(string what) => new($"The font's character map is malformed: {what}.");
-
-    /// <summary>Big-endian reads that throw <see cref="InvalidDataException"/> instead of reading past the data.</summary>
-    private readonly ref struct Reader(ReadOnlySpan<byte> data)
-    {
-        private readonly ReadOnlySpan<byte> _data = data;
-
-        public ushort U16(int at) => BinaryPrimitives.ReadUInt16BigEndian(Slice(at, 2));
-
-        public uint U32(int at) => BinaryPrimitives.ReadUInt32BigEndian(Slice(at, 4));
-
-        /// <summary>A 32-bit offset or length that must fit in the data's index range.</summary>
-        public int Offset(int at)
-        {
-            var value = U32(at);
-            return value <= (uint)_data.Length ? (int)value : throw Malformed("offset past the end of the file");
-        }
-
-        public void Require(int at, long length)
-        {
-            if (at < 0 || length < 0 || at + length > _data.Length)
-            {
-                throw Malformed("table past the end of the file");
-            }
-        }
-
-        private ReadOnlySpan<byte> Slice(int at, int length)
-        {
-            Require(at, length);
-            return _data.Slice(at, length);
-        }
-    }
+    private static InvalidDataException Malformed(string what) => FontTables.Malformed($"cmap: {what}");
 }

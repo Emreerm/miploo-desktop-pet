@@ -53,7 +53,6 @@ internal static class BubbleFixtures
         return count == 0 ? null : $"{count} pixels differ: {string.Join("; ", differing)}";
     }
 
-    /// <summary>A raster made from the embedded sprite and font, one per caller (the font is not thread-safe and test
-    /// classes run in parallel).</summary>
+    /// <summary>A raster made from the embedded sprite and font.</summary>
     public static BubbleRaster NewRaster() => BubbleRaster.LoadBundled();
 }

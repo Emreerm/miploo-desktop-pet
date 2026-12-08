@@ -56,9 +56,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The app's cmap reader, linked so FontCharacters reads the font exactly as the app's PixelFont does without
-         the core tests referencing the app (or the core library carrying a font parser it never uses). -->
+    <!-- The app's cmap reader and the table reader it uses, linked so FontCharacters reads the font exactly as the
+         app's PixelFont does, without the core tests referencing the app (or the core library carrying a font
+         parser it never uses). -->
     <Compile Include="../../src/Miploo.App/Bubbles/FontCmap.cs" Link="Shared/FontCmap.cs" />
+    <Compile Include="../../src/Miploo.App/Bubbles/FontTables.cs" Link="Shared/FontTables.cs" />
   </ItemGroup>
 
   <ItemGroup>

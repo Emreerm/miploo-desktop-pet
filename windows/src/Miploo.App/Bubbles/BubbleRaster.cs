@@ -9,7 +9,8 @@ namespace Miploo.App.Bubbles;
 /// cream body, capitals optically centred in the cream rows. Sizes are in bubble pixels; images are
 /// <c>scale</c> device pixels per bubble pixel, and the text is rasterized at that scale (the font's few half-pixel
 /// details, breve and cedilla, keep their shape at scale 2 and up).</summary>
-/// <remarks>Not thread-safe (see <see cref="PixelFont"/>).</remarks>
+/// <remarks>Immutable once loaded: every render makes a new image. The app uses it from the UI thread. Skia is used
+/// here only to decode the sprite PNG; the text comes from the font's tables (<see cref="PixelFont"/>).</remarks>
 public sealed class BubbleRaster : IDisposable
 {
     /// <summary>Screen points (Windows: DIPs) per bubble pixel, whatever the pet size.</summary>

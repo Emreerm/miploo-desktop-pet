@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using Miploo.App.Bubbles;
-using SkiaSharp;
 
 namespace Miploo.App.Tests;
 
@@ -10,26 +9,10 @@ public sealed class FontCmapTests
         File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Resources", "PixelifySans.ttf")));
 
     [Fact]
-    public void TheCmapGivesTheMacsCharactersAndSkiasGlyphIds()
+    public void TheCmapGivesTheMacsCharacters()
     {
         var cmap = FontCmap.Parse(FontBytes.Value);
         Assert.Equal(BubbleFixtures.MacCharacters().Order(), cmap.Characters.Order());
-        // Outlines and advances come from Skia by glyph id, so the ids must be the ones Skia would pick wherever the
-        // platform backend maps a character at all; it never maps one the cmap lacks.
-        using var typeface = SKTypeface.FromData(SKData.CreateCopy(FontBytes.Value));
-        using var font = new SKFont(typeface);
-        for (var codePoint = 0; codePoint <= 0x10FFFF; codePoint++)
-        {
-            if (codePoint is >= 0xD800 and <= 0xDFFF)
-            {
-                continue;
-            }
-            var skia = font.GetGlyph(codePoint);
-            if (skia != 0 && skia != cmap.Glyph(codePoint))
-            {
-                Assert.Fail($"U+{codePoint:X4}: Skia glyph {skia}, cmap glyph {cmap.Glyph(codePoint)}");
-            }
-        }
         // What Core Text adds beyond the table: drawn with the stand-in character's glyph.
         foreach (var (character, stand) in new[] { (0x09, 0x20), (0x0A, 0x20), (0x0D, 0x20), (0x2028, 0x20),
                      (0x2029, 0x20), (0x2010, 0x2D), (0x2011, 0x2D), (0xA789, 0x3A) })
