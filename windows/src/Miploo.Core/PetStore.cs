@@ -52,26 +52,38 @@ public interface IChangeSignal
     void Post();
 }
 
-/// <summary>The steps of a write where a test can inject a failure.</summary>
+/// <summary>The steps of a write where a test can inject a failure or a crash.</summary>
 internal enum PetStoreStep
 {
+    /// <summary>Before the PNGs are written into the staging folder.</summary>
     WriteFiles,
+
+    /// <summary>After the staging folder is complete, before the new manifest temp file is written.</summary>
+    WriteManifest,
+
+    /// <summary>Before the current action folder is moved aside (also before <c>RemoveAction</c>'s rename).</summary>
     MoveAside,
+
+    /// <summary>Before the staging folder is moved in as the action folder.</summary>
     MoveIn,
+
+    /// <summary>Before the new manifest replaces <c>pet.json</c>.</summary>
     ReplaceManifest,
+
+    /// <summary>After <c>pet.json</c> is replaced, before the set-aside folder is retired.</summary>
+    RetireOld,
 }
 
-/// <summary>Test hook: throws from <see cref="Before"/> to make a write fail at that step, on any platform.</summary>
+/// <summary>Test hook: throws from <see cref="Before"/> to make a write fail at that step, on any platform.
+/// An exception for which <see cref="IsCrash"/> is true propagates without any clean-up, like a process that
+/// died at that step (claims are still released, as the process's memory would be).</summary>
 internal interface IPetStoreFaults
 {
     void Before(PetStoreStep step);
+
+    bool IsCrash(Exception error);
 }
 
-/// <summary>Stores processed pet frames on disk:
-/// <c>&lt;root&gt;/pet.json</c>, <c>&lt;root&gt;/&lt;action&gt;/source.png</c>,
-/// <c>&lt;root&gt;/&lt;action&gt;/frame-00.png</c> ... Every load and save first repairs an interrupted save
-/// (see <see cref="PetFolder.Recover"/>). Not thread-safe per instance, like the Swift class; separate
-/// instances on the same folder are safe for one writer at a time (the library's lock).</summary>
 public sealed class PetStore
 {
     /// <summary>Every stored action keeps at least this many visible frames; one frame is not an animation.</summary>
@@ -79,6 +91,9 @@ public sealed class PetStore
 
     internal const string ManifestName = "pet.json";
     private const string SourceName = "source.png";
+
+    /// <summary>How long a reader waits for a save in this process to move an action folder back in.</summary>
+    private static readonly TimeSpan SwapWait = TimeSpan.FromSeconds(2);
 
     private readonly IChangeSignal _changeSignal;
     private readonly IPetStoreFaults _faults;
@@ -129,10 +144,10 @@ public sealed class PetStore
         ArgumentNullException.ThrowIfNull(frames);
         Save(action, frames.Count, excluded, scale, frameCountHint, staging =>
         {
-            source.WritePng(Path.Combine(staging, SourceName));
+            WritePng(source, Path.Combine(staging, SourceName));
             for (var index = 0; index < frames.Count; index++)
             {
-                frames[index].WritePng(Path.Combine(staging, FrameName(index)));
+                WritePng(frames[index], Path.Combine(staging, FrameName(index)));
             }
         });
     }
@@ -170,24 +185,24 @@ public sealed class PetStore
         ArgumentNullException.ThrowIfNull(encoded);
         Save(action, encoded.FrameCount, excluded, scale, frameCountHint, staging =>
         {
-            File.WriteAllBytes(Path.Combine(staging, SourceName), encoded.Source.Span);
+            PetFolder.WriteDurably(Path.Combine(staging, SourceName), encoded.Source.Span);
             for (var index = 0; index < encoded.Frames.Count; index++)
             {
-                File.WriteAllBytes(Path.Combine(staging, FrameName(index)), encoded.Frames[index].Span);
+                PetFolder.WriteDurably(Path.Combine(staging, FrameName(index)), encoded.Frames[index].Span);
             }
         });
     }
 
     /// <summary>Rewrites only the stored scale of <paramref name="action"/> (walk stays 1.0); does nothing when it
-    /// was never saved.</summary>
+    /// was never saved. A scale that is not finite or not positive is stored as 1.0 (<see cref="StoredScale"/>).</summary>
     public void SetScale(double scale, PetAction action)
     {
-        var manifest = LoadManifest();
+        var manifest = LoadManifestForWrite();
         if (!manifest.Actions.TryGetValue(action.RawValue, out var entry))
         {
             return;
         }
-        var updated = entry with { Scale = ScaleEstimator.EffectiveScale(action, scale) };
+        var updated = entry with { Scale = StoredScale(action, scale) };
         WriteManifest(manifest.SettingAction(action.RawValue, updated));
     }
 
@@ -197,7 +212,7 @@ public sealed class PetStore
     public void SetExcludedFrames(IReadOnlyCollection<int> excluded, PetAction action)
     {
         ArgumentNullException.ThrowIfNull(excluded);
-        var manifest = LoadManifest();
+        var manifest = LoadManifestForWrite();
         if (!manifest.Actions.TryGetValue(action.RawValue, out var entry))
         {
             return;
@@ -253,19 +268,25 @@ public sealed class PetStore
     }
 
     /// <summary>Reads the manifest first, so a corrupt manifest throws before anything is deleted. The folder is
-    /// renamed aside in one step and then deleted, so a file held open on Windows cannot leave half an action.</summary>
+    /// renamed aside in one step and then deleted, so a file held open on Windows cannot leave half an action.
+    /// Set-aside <c>-old-</c> folders of this action are retired too, so none can be restored afterwards.</summary>
     public void RemoveAction(PetAction action)
     {
-        var manifest = LoadManifest();
+        var operationStart = DateTime.UtcNow;
+        var manifest = LoadManifestForWrite(operationStart);
+        foreach (var old in PetRecovery.OldFolders(Root, action, operationStart))
+        {
+            PetFolder.TryRetire(Root, action, old, retry: true);
+        }
         var folder = Folder(action);
         if (Directory.Exists(folder))
         {
-            var removed = Path.Combine(Root, PetFolder.RemovedName(action));
+            var removed = PetFolder.RemovedPath(Root, action);
             using (PetFolder.Claim(removed))
             {
                 _faults.Before(PetStoreStep.MoveAside);
                 IoErrors.Retrying(() => Directory.Move(folder, removed));
-                PetFolder.TryDeleteDirectory(removed);
+                PetFolder.TryDeleteDirectory(removed, retry: true);
             }
         }
         if (!manifest.Actions.ContainsKey(action.RawValue))
@@ -312,7 +333,41 @@ public sealed class PetStore
 
     private string Folder(PetAction action) => Path.Combine(Root, action.RawValue);
 
-    private void Recover() => PetFolder.Recover(Root, DateTime.UtcNow);
+    private void Recover() => PetRecovery.Recover(Root, DateTime.UtcNow);
+
+    /// <summary>Recovery before a write: the manifest, read after it. Refuses to write over a save that recovery
+    /// could not resolve (for example a file still held open), so that save can never be rolled forward over
+    /// this one later.</summary>
+    /// <exception cref="IOException">An interrupted save is still unresolved.</exception>
+    private PetManifest LoadManifestForWrite(DateTime? operationStart = null)
+    {
+        if (!PetRecovery.Recover(Root, operationStart ?? DateTime.UtcNow))
+        {
+            throw new IOException($"An interrupted save in {Root} could not be repaired yet; try again.");
+        }
+        return ReadManifest();
+    }
+
+    /// <summary>The scale written for <paramref name="action"/>: walk is 1.0; a requested scale that is not finite
+    /// or not positive becomes 1.0, the value the Mac app's loader falls back to (and JSON cannot hold NaN or
+    /// infinity anyway).</summary>
+    private static double StoredScale(PetAction action, double requested) =>
+        ScaleEstimator.EffectiveScale(action, double.IsFinite(requested) && requested > 0 ? requested : 1.0);
+
+    /// <summary>Writes one PNG into a staging folder, flushed to disk before the swap can delete the old version.</summary>
+    private static void WritePng(RgbaImage image, string path)
+    {
+        byte[] png;
+        try
+        {
+            png = image.PngData();
+        }
+        catch (ImageError error)
+        {
+            throw ImageError.Unwritable(path, error);
+        }
+        PetFolder.WriteDurably(path, png);
+    }
 
     private PetManifest ReadManifest()
     {
@@ -332,7 +387,9 @@ public sealed class PetStore
         return PetManifestJson.Decode(data);
     }
 
-    /// <summary>The shared save: <paramref name="writeFiles"/> fills the staging folder, which is then swapped in.</summary>
+    /// <summary>The shared save (protocol in the class remarks): <paramref name="writeFiles"/> fills the staging
+    /// folder, then the new manifest temp is written, the folders are swapped and the manifest replaced. A failure
+    /// undoes what was done (<see cref="Undo"/>); a crash is repaired by <see cref="PetRecovery"/>.</summary>
     private void Save(PetAction action, int frameCount, IReadOnlyCollection<int> excluded, double scale,
                       int? frameCountHint, Action<string> writeFiles)
     {
@@ -341,76 +398,129 @@ public sealed class PetStore
         {
             throw new PetStoreException(PetStoreError.TooFewFrames);
         }
-        Recover();
         PetManifest manifest;
         try
         {
-            manifest = ReadManifest();
+            manifest = LoadManifestForWrite();
         }
         catch (PetStoreException error) when (error.Error == PetStoreError.CorruptManifest)
         {
             manifest = new PetManifest();
         }
-        Directory.CreateDirectory(Root);
-
-        var staging = Path.Combine(Root, PetFolder.StagingName(action));
-        using (PetFolder.Claim(staging))
-        {
-            Directory.CreateDirectory(staging);
-            try
-            {
-                _faults.Before(PetStoreStep.WriteFiles);
-                writeFiles(staging);
-                SwapIn(staging, action);
-            }
-            catch
-            {
-                PetFolder.TryDeleteDirectory(staging);
-                throw;
-            }
-        }
-
         var entry = new ActionManifest(
             frameCount: frameCount,
             excludedFrames: excluded.Distinct().Order().ToArray(),
-            scale: ScaleEstimator.EffectiveScale(action, scale),
+            scale: StoredScale(action, scale),
             fps: action.DefaultFps,
             frameCountHint: frameCountHint);
-        WriteManifest(manifest.SettingAction(action.RawValue, entry));
-    }
+        var manifestBytes = PetManifestJson.Encode(manifest.SettingAction(action.RawValue, entry));
+        Directory.CreateDirectory(Root);
 
-    /// <summary>Swift <c>replaceItemAt</c> without an atomic directory replace: move the current folder aside,
-    /// move the staging folder in, delete the old one. If moving in fails the old folder is moved back; if a
-    /// crash interrupts, <see cref="PetFolder.Recover"/> finishes or undoes the swap on the next load or save.</summary>
-    private void SwapIn(string staging, PetAction action)
-    {
-        var destination = Folder(action);
-        if (!Directory.Exists(destination))
-        {
-            _faults.Before(PetStoreStep.MoveIn);
-            IoErrors.Retrying(() => Directory.Move(staging, destination));
-            return;
-        }
-        var old = Path.Combine(Root, PetFolder.OldName(action));
-        using var claim = PetFolder.Claim(old);
-        _faults.Before(PetStoreStep.MoveAside);
-        IoErrors.Retrying(() => Directory.Move(destination, old));
+        var swap = new Swap(Root, action, Guid.NewGuid());
+        using var claimStaging = PetFolder.Claim(swap.Staging);
+        using var claimTemp = PetFolder.Claim(swap.Temp);
+        using var claimOld = PetFolder.Claim(swap.Old);
+        var stage = SwapStage.Staging;
         try
         {
-            _faults.Before(PetStoreStep.MoveIn);
-            IoErrors.Retrying(() => Directory.Move(staging, destination));
+            Directory.CreateDirectory(swap.Staging);
+            _faults.Before(PetStoreStep.WriteFiles);
+            writeFiles(swap.Staging);
+
+            _faults.Before(PetStoreStep.WriteManifest);
+            stage = SwapStage.ManifestWritten;
+            PetFolder.WriteDurably(swap.Temp, manifestBytes);
+            PetFolder.MakeLaterThanCurrent(swap.Temp, ManifestPath);
+
+            using (PetFolder.MarkSwapping(swap.Folder))
+            {
+                if (Directory.Exists(swap.Folder))
+                {
+                    _faults.Before(PetStoreStep.MoveAside);
+                    IoErrors.Retrying(() => Directory.Move(swap.Folder, swap.Old));
+                    stage = SwapStage.OldAside;
+                }
+                _faults.Before(PetStoreStep.MoveIn);
+                IoErrors.Retrying(() => Directory.Move(swap.Staging, swap.Folder));
+            }
+            stage = SwapStage.NewIn;
+
+            _faults.Before(PetStoreStep.ReplaceManifest);
+            IoErrors.Retrying(() => File.Move(swap.Temp, ManifestPath, overwrite: true));
+            stage = SwapStage.Committed;
         }
-        catch
+        catch (Exception error) when (!_faults.IsCrash(error))
         {
-            PetFolder.TryMoveDirectory(old, destination);
+            Undo(swap, stage);
             throw;
         }
-        PetFolder.TryDeleteDirectory(old);
+
+        if (Directory.Exists(swap.Old))
+        {
+            try
+            {
+                _faults.Before(PetStoreStep.RetireOld);
+                PetFolder.TryRetire(Root, action, swap.Old, retry: true);
+            }
+            catch (IOException error) when (!_faults.IsCrash(error))
+            {
+                // Best effort: an -old- folder whose temp is gone is retired by a later recovery, never restored.
+            }
+        }
+    }
+
+    /// <summary>Puts the previous version back after a failed save. When an undo step fails, the save's hidden
+    /// entries are left exactly as they are, which is a state <see cref="PetRecovery"/> resolves (back, or forward
+    /// once the new folder is in) on the next load or save.</summary>
+    private void Undo(Swap swap, SwapStage stage)
+    {
+        using var swapping = PetFolder.MarkSwapping(swap.Folder);
+        if (stage == SwapStage.NewIn && !PetFolder.TryMoveDirectory(swap.Folder, swap.Staging, retry: true))
+        {
+            return;
+        }
+        if (stage is SwapStage.OldAside or SwapStage.NewIn && Directory.Exists(swap.Old)
+            && !PetFolder.TryMoveDirectory(swap.Old, swap.Folder, retry: true))
+        {
+            return;
+        }
+        if (File.Exists(swap.Temp) && !PetFolder.TryDeleteFile(swap.Temp, retry: true))
+        {
+            return;
+        }
+        PetFolder.TryDeleteDirectory(swap.Staging, retry: true);
+    }
+
+    /// <summary>How far a save got; decides what <see cref="Undo"/> has to put back.</summary>
+    private enum SwapStage
+    {
+        Staging,
+        ManifestWritten,
+        OldAside,
+        NewIn,
+        Committed,
+    }
+
+    /// <summary>The hidden paths of one save, tied together by one GUID.</summary>
+    private sealed class Swap(string root, PetAction action, Guid id)
+    {
+        public string Folder { get; } = Path.Combine(root, action.RawValue);
+
+        public string Staging { get; } = PetFolder.StagingPath(root, action, id);
+
+        public string Old { get; } = PetFolder.OldPath(root, action, id);
+
+        public string Temp { get; } = PetFolder.SwapTempPath(root, action, id);
     }
 
     private RgbaImage LoadImage(PetAction action, string name)
     {
         var path = Path.Combine(Folder(action), name);
+        if (!File.Exists(path))
+        {
+            // A save in this process may be between moving the old folder aside and moving the new one in.
+            PetFolder.WaitWhileSwapping(Folder(action), SwapWait);
+        }
         if (!File.Exists(path))
         {
             throw new PetStoreException(PetStoreError.MissingFrame($"{action.RawValue}/{name}"));
@@ -438,5 +548,7 @@ public sealed class PetStore
         public void Before(PetStoreStep step)
         {
         }
+
+        public bool IsCrash(Exception error) => false;
     }
 }

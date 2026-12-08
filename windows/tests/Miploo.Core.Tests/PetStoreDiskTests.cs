@@ -133,6 +133,7 @@ public sealed class PetStoreDiskTests : IDisposable
     [InlineData("{ \"version\": 1, \"actions\": { \"walk\": { \"excludedFrames\": [], \"fps\": \"9\", \"frameCount\": 8, \"scale\": 1 } } }")]
     [InlineData("{ \"version\": 1, \"actions\": { \"walk\": { \"excludedFrames\": [], \"fps\": 9, \"frameCount\": 8.5, \"scale\": 1 } } }")]
     [InlineData("{ \"version\": 1, \"actions\": [] }")]
+    [InlineData("{ \"version\": 1, \"actions\": { \"walk\": { \"excludedFrames\": [], \"fps\": 9, \"frameCount\": 8, \"scale\": 1e400 } } }")]
     public void MalformedManifestsAreCorrupt(string text)
     {
         WriteManifestText(text);
@@ -212,35 +213,22 @@ public sealed class PetStoreDiskTests : IDisposable
         Assert.Equal(Frames(3), _store.LoadAllFrames(PetAction.Walk));
     }
 
+    /// <summary>Fix round 1 (I2): an <c>-old-</c> folder without the manifest temp of its save is never moved
+    /// back, even when it is the only candidate. (The old protocol restored it; a crash between the moves now always
+    /// leaves the tied temp, see <c>PetStoreCrashTests</c>.)</summary>
     [Fact]
-    public void OldFolderIsMovedBackWhenACrashLeftTheActionMissing()
+    public void AnOldFolderWithoutItsManifestTempIsNeverRestored()
     {
         _store.SaveAction(PetAction.Walk, Frame(1), Frames(3), excluded: [1], scale: 1, frameCountHint: null);
-        // Crash between the two moves: the walk was moved aside, the new staging never moved in.
-        var old = Hidden($".walk-old-{Guid.NewGuid():D}");
-        Directory.Move(Path.Combine(RootPath, "walk"), old);
-        MakeOld(old);
-        var staging = Hidden($".walk-{Guid.NewGuid():D}");
-        Directory.CreateDirectory(staging);
-        Frame(7).WritePng(Path.Combine(staging, "frame-00.png"));
-        MakeOld(staging);
-
-        Assert.Equal([Frame(100), Frame(102)], _store.LoadFrames(PetAction.Walk));
-        Assert.Equal(["pet.json", "walk"], RootEntries());
-    }
-
-    [Fact]
-    public void ASaveAlsoRecoversBeforeItWrites()
-    {
-        _store.SaveAction(PetAction.Walk, Frame(1), Frames(3), excluded: [], scale: 1, frameCountHint: null);
         var old = Hidden($".walk-old-{Guid.NewGuid():D}");
         Directory.Move(Path.Combine(RootPath, "walk"), old);
         MakeOld(old);
 
-        _store.SaveAction(PetAction.Sit, Frame(1), Frames(2), excluded: [], scale: 1, frameCountHint: null);
+        var error = Assert.Throws<PetStoreException>(() => _store.LoadFrames(PetAction.Walk));
 
-        Assert.Equal(["pet.json", "sit", "walk"], RootEntries());
-        Assert.Equal(Frames(3), _store.LoadAllFrames(PetAction.Walk));
+        Assert.Equal(PetStoreErrorKind.MissingFrame, error.Error.Kind);
+        Assert.False(Directory.Exists(Path.Combine(RootPath, "walk")));
+        Assert.True(Directory.Exists(old), "kept, never deleted: it may be the only copy");
     }
 
     [Fact]
@@ -268,6 +256,7 @@ public sealed class PetStoreDiskTests : IDisposable
         // Another process's save in progress: touched after this load began.
         var staging = Hidden($".sit-{Guid.NewGuid():D}");
         Directory.CreateDirectory(staging);
+        Directory.SetCreationTimeUtc(staging, DateTime.UtcNow + TimeSpan.FromHours(1));
         Directory.SetLastWriteTimeUtc(staging, DateTime.UtcNow + TimeSpan.FromHours(1));
 
         _ = _store.LoadManifest();
@@ -347,8 +336,8 @@ public sealed class PetStoreDiskTests : IDisposable
             failing.SaveAction(PetAction.Sit, Frame(1), Frames(2), excluded: [], scale: 1, frameCountHint: null));
 
         Assert.Equal(manifestBefore, File.ReadAllBytes(ManifestPath));
-        // As in Swift, the sit folder is already in place; only the manifest kept its old content.
-        Assert.Equal(["pet.json", "sit", "walk"], RootEntries());
+        // Fix round 1 (I1): the new sit folder is moved back out, so frames and manifest still agree.
+        Assert.Equal(["pet.json", "walk"], RootEntries());
     }
 
     [Fact]
@@ -372,5 +361,7 @@ public sealed class PetStoreDiskTests : IDisposable
                 throw new IOException($"injected failure before {step}");
             }
         }
+
+        public bool IsCrash(Exception error) => false;
     }
 }

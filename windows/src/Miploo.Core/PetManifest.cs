@@ -34,6 +34,14 @@ public sealed record ActionManifest
     /// <summary>Omitted from the file when null; <c>PetAction.GridFrameCount</c> marks an action cut from a grid sheet.</summary>
     public int? FrameCountHint { get; init; }
 
+    /// <summary>The scale to draw with: the stored one when finite and positive, else 1 (the Mac app's
+    /// <c>LoadedPet</c> fallback).</summary>
+    public double PlaybackScale => double.IsFinite(Scale) && Scale > 0 ? Scale : 1;
+
+    /// <summary>The frame rate to play at: the stored one when finite and positive, else the action's default
+    /// (the Mac app's <c>LoadedPet</c> fallback).</summary>
+    public double PlaybackFps(PetAction action) => double.IsFinite(Fps) && Fps > 0 ? Fps : action.DefaultFps;
+
     public bool Equals(ActionManifest? other) =>
         other is not null
         && FrameCount == other.FrameCount

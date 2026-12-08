@@ -2,20 +2,27 @@ using System.Collections.Concurrent;
 
 namespace Miploo.Core;
 
-/// <summary>The file mechanics of a pet folder that Swift gets from Foundation: the atomic manifest write, the
-/// hidden names of staging and set-aside folders, and the recovery of a folder swap that a crash interrupted.
-/// Windows has no atomic directory replace, so a save moves the current action folder aside, moves the staging
-/// folder in and deletes the old one; <see cref="Recover"/> repairs whatever a crash left between those steps.</summary>
+/// <summary>The file mechanics of a pet folder that Swift gets from Foundation: hidden names, durable and atomic
+/// writes, claims on paths in use, and small best-effort move/delete helpers. The save protocol is in
+/// <see cref="PetStore"/>, its crash recovery in <see cref="PetRecovery"/>.</summary>
+/// <remarks>One save uses one GUID <c>g</c> for all its hidden entries, which is what ties them together:
+/// staging <c>.&lt;action&gt;-g</c>, the new manifest <c>.pet.json-&lt;action&gt;-g.tmp</c> and the set-aside
+/// <c>.&lt;action&gt;-old-g</c>. A folder is only ever deleted under a <c>.&lt;action&gt;-removed-&lt;guid&gt;</c>
+/// name it was first renamed to in one step, so a folder that cannot be deleted completely never keeps a name
+/// recovery would restore.</remarks>
 internal static class PetFolder
 {
-    private const string OldMarker = "old-";
-    private const string RemovedMarker = "removed-";
-    private const string TempSuffix = ".tmp";
+    internal const string OldMarker = "old-";
+    internal const string RemovedMarker = "removed-";
+    internal const string TempSuffix = ".tmp";
+    internal const string TempPrefix = "." + PetStore.ManifestName + "-";
 
     /// <summary>Hidden folders and temp files that an operation of this process is using right now; recovery
-    /// never touches them. Paths are full paths.</summary>
-    private static readonly ConcurrentDictionary<string, byte> InFlight = new(
-        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    /// never touches them. Full paths.</summary>
+    private static readonly ConcurrentDictionary<string, byte> InFlight = new(PathComparer);
+
+    /// <summary>Action folders (full paths) between "moved aside" and "new one moved in" in this process.</summary>
+    private static readonly ConcurrentDictionary<string, byte> Swapping = new(PathComparer);
 
     /// <summary>Later and later offsets tried when the file system would give a rewritten manifest the same
     /// time as the one it replaces: 100 ns (NTFS, APFS), 1 µs, 1 ms, 1 s, 2 s (FAT).</summary>
@@ -25,123 +32,104 @@ internal static class PetFolder
         TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2),
     ];
 
-    private enum LeftoverKind
-    {
-        Staging,
-        Old,
-        Removed,
-        TempFile,
-    }
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    /// <summary><c>.&lt;action&gt;-&lt;guid&gt;</c>: a save writes the new frames here before swapping them in.</summary>
-    internal static string StagingName(PetAction action) => $".{action.RawValue}-{Guid.NewGuid():D}";
+    internal static string StagingPath(string root, PetAction action, Guid swap) =>
+        Path.Combine(root, $".{action.RawValue}-{swap:D}");
 
-    /// <summary><c>.&lt;action&gt;-old-&lt;guid&gt;</c>: the previous action folder while the new one moves in.</summary>
-    internal static string OldName(PetAction action) => $".{action.RawValue}-{OldMarker}{Guid.NewGuid():D}";
+    internal static string OldPath(string root, PetAction action, Guid swap) =>
+        Path.Combine(root, $".{action.RawValue}-{OldMarker}{swap:D}");
 
-    /// <summary><c>.&lt;action&gt;-removed-&lt;guid&gt;</c>: a removed action folder, renamed in one step and then
-    /// deleted, so a file held open on Windows never leaves a half-deleted action behind.</summary>
-    internal static string RemovedName(PetAction action) => $".{action.RawValue}-{RemovedMarker}{Guid.NewGuid():D}";
+    internal static string SwapTempPath(string root, PetAction action, Guid swap) =>
+        Path.Combine(root, $"{TempPrefix}{action.RawValue}-{swap:D}{TempSuffix}");
+
+    internal static string RemovedPath(string root, PetAction action) =>
+        Path.Combine(root, $".{action.RawValue}-{RemovedMarker}{Guid.NewGuid():D}");
 
     /// <summary>Marks <paramref name="path"/> as in use by this process until the result is disposed.</summary>
-    internal static IDisposable Claim(string path)
+    internal static IDisposable Claim(string path) => Register(InFlight, path);
+
+    internal static bool IsClaimed(string path) => InFlight.ContainsKey(Path.GetFullPath(path));
+
+    /// <summary>Marks the action folder as briefly missing because this process is swapping it.</summary>
+    internal static IDisposable MarkSwapping(string actionFolder) => Register(Swapping, actionFolder);
+
+    /// <summary>Waits (polling) while this process is swapping <paramref name="actionFolder"/>, at most
+    /// <paramref name="timeout"/>. True when a swap was waited for.</summary>
+    internal static bool WaitWhileSwapping(string actionFolder, TimeSpan timeout)
     {
-        var full = Path.GetFullPath(path);
-        InFlight[full] = 0;
-        return new Release(full);
+        var full = Path.GetFullPath(actionFolder);
+        if (!Swapping.ContainsKey(full))
+        {
+            return false;
+        }
+        var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+        while (Swapping.ContainsKey(full) && Environment.TickCount64 < deadline)
+        {
+            Thread.Sleep(5);
+        }
+        return true;
     }
 
-    /// <summary>Repairs an interrupted save in <paramref name="root"/>. Only hidden entries this code names are
-    /// considered, and only those not in use by this process and last written before
-    /// <paramref name="operationStart"/>:
-    /// <list type="number">
-    /// <item>an action folder that is missing while exactly one <c>.&lt;action&gt;-old-*</c> folder exists (and it
-    /// is stale) gets that folder back: the crash came between moving the old one aside and moving the new one in,
-    /// and the manifest still describes the old one;</item>
-    /// <item>stale <c>-old-</c> folders of an action whose folder exists are deleted (the swap had finished);</item>
-    /// <item>stale staging folders, <c>-removed-</c> folders and manifest temp files are deleted.</item>
-    /// </list>
-    /// Best effort: never throws; whatever cannot be moved or deleted now is tried again next time.</summary>
-    internal static void Recover(string root, DateTime operationStart)
+    /// <summary>Creates <paramref name="path"/> (it must not exist), writes it and flushes it to disk before
+    /// closing it.</summary>
+    internal static void WriteDurably(string path, ReadOnlySpan<byte> bytes)
     {
-        List<(FileSystemInfo Entry, LeftoverKind Kind, PetAction Action, bool Stale)> leftovers;
-        try
-        {
-            var directory = new DirectoryInfo(root);
-            if (!directory.Exists)
-            {
-                return;
-            }
-            // No search pattern: Windows wildcard matching has legacy quirks; Classify checks every name exactly.
-            leftovers = directory.EnumerateFileSystemInfos()
-                .Select(entry => (Entry: entry, Parsed: Classify(entry)))
-                .Where(item => item.Parsed is not null)
-                .Select(item => (item.Entry, item.Parsed!.Value.Kind, item.Parsed!.Value.Action,
-                                 Stale: !InFlight.ContainsKey(item.Entry.FullName)
-                                        && item.Entry.LastWriteTimeUtc < operationStart))
-                .ToList();
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        foreach (var action in PetAction.AllCases)
-        {
-            var olds = leftovers.Where(item => item.Kind == LeftoverKind.Old && item.Action == action).ToList();
-            var folder = Path.Combine(root, action.RawValue);
-            if (olds.Count == 1 && olds[0].Stale && !Path.Exists(folder))
-            {
-                TryMoveDirectory(olds[0].Entry.FullName, folder);
-                continue;
-            }
-            if (Directory.Exists(folder))
-            {
-                foreach (var old in olds.Where(item => item.Stale))
-                {
-                    TryDeleteDirectory(old.Entry.FullName);
-                }
-            }
-        }
-        foreach (var item in leftovers.Where(item => item.Stale && item.Kind is LeftoverKind.Staging or LeftoverKind.Removed))
-        {
-            TryDeleteDirectory(item.Entry.FullName);
-        }
-        foreach (var item in leftovers.Where(item => item.Stale && item.Kind == LeftoverKind.TempFile))
-        {
-            TryDeleteFile(item.Entry.FullName);
-        }
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        stream.Write(bytes);
+        stream.Flush(flushToDisk: true);
     }
 
     /// <summary>Durable atomic replace of <paramref name="path"/>: a new temp file in the same folder, written,
-    /// flushed to disk and closed, then moved over the target. The new file's modification time is made later
-    /// than the replaced file's (see <see cref="PetFingerprint"/>). On failure the temp file is removed and the
-    /// target is untouched.</summary>
+    /// flushed and closed, dated after the replaced file (<see cref="MakeLaterThanCurrent"/>), then moved over the
+    /// target. On failure the temp file is removed and the target is untouched.</summary>
     internal static void WriteAtomically(string path, ReadOnlySpan<byte> bytes, Action beforeReplace)
     {
         var folder = Path.GetDirectoryName(Path.GetFullPath(path)) ?? throw new ArgumentException("no folder", nameof(path));
         var temp = Path.Combine(folder, $".{Path.GetFileName(path)}-{Guid.NewGuid():D}{TempSuffix}");
         using var claim = Claim(temp);
-        var previous = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : (DateTime?)null;
         try
         {
-            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-            if (previous is { } replaced)
-            {
-                MakeLaterThan(temp, replaced);
-            }
+            WriteDurably(temp, bytes);
+            MakeLaterThanCurrent(temp, path);
             beforeReplace();
             IoErrors.Retrying(() => File.Move(temp, path, overwrite: true));
         }
         catch
         {
-            TryDeleteFile(temp);
+            TryDeleteFile(temp, retry: true);
             throw;
         }
+    }
+
+    /// <summary>Gives <paramref name="temp"/> a modification time later than <paramref name="target"/>'s (when the
+    /// target exists), so replacing the target always changes <see cref="PetFingerprint"/>.</summary>
+    /// <exception cref="IOException">No later time could be set: the rewrite would be invisible to fingerprints.</exception>
+    internal static void MakeLaterThanCurrent(string temp, string target)
+    {
+        if (File.Exists(target))
+        {
+            MakeLaterThan(temp, File.GetLastWriteTimeUtc(target), File.SetLastWriteTimeUtc);
+        }
+    }
+
+    /// <summary><see cref="MakeLaterThanCurrent"/> with the time setter injectable (tests).</summary>
+    internal static void MakeLaterThan(string path, DateTime replaced, Action<string, DateTime> setTime)
+    {
+        if (File.GetLastWriteTimeUtc(path) > replaced)
+        {
+            return;
+        }
+        foreach (var bump in TimeBumps)
+        {
+            setTime(path, replaced + bump);
+            if (File.GetLastWriteTimeUtc(path) > replaced)
+            {
+                return;
+            }
+        }
+        throw new IOException($"could not date {path} after the file it replaces ({replaced:O})");
     }
 
     /// <summary>All bytes of a file, opened so that a writer can still replace or delete it meanwhile.</summary>
@@ -153,25 +141,50 @@ internal static class PetFolder
         return buffer.ToArray();
     }
 
-    internal static bool TryMoveDirectory(string source, string destination) =>
-        Try(() => IoErrors.Retrying(() => Directory.Move(source, destination)));
+    /// <summary>Renames a folder that is no longer wanted to a <c>-removed-</c> name, then deletes it. Best effort:
+    /// false when even the rename failed (the folder keeps its name). A failed delete leaves a <c>-removed-</c>
+    /// folder, which is only ever deleted later.</summary>
+    internal static bool TryRetire(string root, PetAction action, string folder, bool retry)
+    {
+        var removed = RemovedPath(root, action);
+        using var claim = Claim(removed);
+        if (!TryMoveDirectory(folder, removed, retry))
+        {
+            return false;
+        }
+        TryDeleteDirectory(removed, retry);
+        return true;
+    }
 
-    internal static bool TryDeleteDirectory(string path) =>
-        Try(() => IoErrors.Retrying(() =>
+    internal static bool TryMoveDirectory(string source, string destination, bool retry) =>
+        Try(() => Directory.Move(source, destination), retry);
+
+    internal static bool TryMoveFile(string source, string destination, bool retry) =>
+        Try(() => File.Move(source, destination, overwrite: true), retry);
+
+    internal static bool TryDeleteDirectory(string path, bool retry) =>
+        Try(() =>
         {
             if (Directory.Exists(path))
             {
                 Directory.Delete(path, recursive: true);
             }
-        }));
+        }, retry);
 
-    private static bool TryDeleteFile(string path) => Try(() => IoErrors.Retrying(() => File.Delete(path)));
+    internal static bool TryDeleteFile(string path, bool retry) => Try(() => File.Delete(path), retry);
 
-    private static bool Try(Action operation)
+    private static bool Try(Action operation, bool retry)
     {
         try
         {
-            operation();
+            if (retry)
+            {
+                IoErrors.Retrying(operation);
+            }
+            else
+            {
+                operation();
+            }
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -180,65 +193,15 @@ internal static class PetFolder
         }
     }
 
-    private static void MakeLaterThan(string path, DateTime replaced)
+    private static IDisposable Register(ConcurrentDictionary<string, byte> set, string path)
     {
-        if (File.GetLastWriteTimeUtc(path) > replaced)
-        {
-            return;
-        }
-        foreach (var bump in TimeBumps)
-        {
-            File.SetLastWriteTimeUtc(path, replaced + bump);
-            if (File.GetLastWriteTimeUtc(path) > replaced)
-            {
-                return;
-            }
-        }
+        var full = Path.GetFullPath(path);
+        set[full] = 0;
+        return new Release(set, full);
     }
 
-    /// <summary>Which of this code's hidden names <paramref name="entry"/> has, if any. Folders only, except the
-    /// manifest temp file (<c>.pet.json-&lt;guid&gt;.tmp</c>).</summary>
-    private static (LeftoverKind Kind, PetAction Action)? Classify(FileSystemInfo entry)
+    private sealed class Release(ConcurrentDictionary<string, byte> set, string path) : IDisposable
     {
-        var name = entry.Name;
-        if (entry is FileInfo)
-        {
-            const string tempPrefix = "." + PetStore.ManifestName + "-";
-            return name.StartsWith(tempPrefix, StringComparison.Ordinal)
-                   && name.EndsWith(TempSuffix, StringComparison.Ordinal)
-                   && IsGuid(name[tempPrefix.Length..^TempSuffix.Length])
-                ? (LeftoverKind.TempFile, PetAction.Walk)
-                : null;
-        }
-        foreach (var action in PetAction.AllCases)
-        {
-            var prefix = $".{action.RawValue}-";
-            if (!name.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                continue;
-            }
-            var rest = name[prefix.Length..];
-            if (IsGuid(rest))
-            {
-                return (LeftoverKind.Staging, action);
-            }
-            if (rest.StartsWith(OldMarker, StringComparison.Ordinal) && IsGuid(rest[OldMarker.Length..]))
-            {
-                return (LeftoverKind.Old, action);
-            }
-            if (rest.StartsWith(RemovedMarker, StringComparison.Ordinal) && IsGuid(rest[RemovedMarker.Length..]))
-            {
-                return (LeftoverKind.Removed, action);
-            }
-        }
-        return null;
-    }
-
-    /// <summary>A GUID in the hyphenated form, either case (Swift writes upper case, .NET lower case).</summary>
-    private static bool IsGuid(string text) => Guid.TryParseExact(text, "D", out _);
-
-    private sealed class Release(string path) : IDisposable
-    {
-        public void Dispose() => InFlight.TryRemove(path, out _);
+        public void Dispose() => set.TryRemove(path, out _);
     }
 }

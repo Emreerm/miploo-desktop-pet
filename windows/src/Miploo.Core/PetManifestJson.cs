@@ -109,9 +109,9 @@ internal static class PetManifestJson
         element.ValueKind == JsonValueKind.Object ? element : throw new FormatException("expected an object");
 
     private static double RequireDouble(JsonElement element) =>
-        element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var value)
+        element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var value) && double.IsFinite(value)
             ? value
-            : throw new FormatException("expected a number");
+            : throw new FormatException("expected a finite number"); // 1e400 parses as infinity; Swift rejects it
 
     /// <summary>An integer, also when written with a zero fraction (<c>6.0</c>). Lenient on purpose: Swift writes
     /// integers without a fraction, but a hand-edited or third-party file may not.</summary>
