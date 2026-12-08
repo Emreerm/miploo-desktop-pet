@@ -27,7 +27,9 @@ internal interface ISettleScheduler
 /// folders on the way to the root); while it exists its parent is watched too, so its deletion is seen (a moved
 /// root, which is what the Recycle Bin does, gives its own watcher no event at all). That parent is usually
 /// <c>%LOCALAPPDATA%</c>: the watch is not recursive and only for folder names, but it keeps a handle open there for
-/// the app's lifetime.</para>
+/// the app's lifetime. As a safety net for that parent's event (a root moved away or back is seen only there), the
+/// root's existence is also checked every <see cref="ExistenceCheck"/>: a change since the last set-up counts as a
+/// change.</para>
 /// <para>The callback runs on a background (thread-pool) thread, never two at once: the caller marshals to the
 /// UI thread, with a post, never a blocking invoke. No callback starts after <see cref="Dispose"/> returns;
 /// Dispose waits for one in progress (so a callback that blocks on the thread calling Dispose deadlocks). An
@@ -41,6 +43,9 @@ public sealed class LibraryWatcher : IDisposable
     /// <summary>When no folder could be watched at all (a race with a deletion, a watch limit), set up again after
     /// this long.</summary>
     internal static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
+
+    /// <summary>How often the root's existence is checked, whatever the events say (see the remarks).</summary>
+    internal static readonly TimeSpan ExistenceCheck = TimeSpan.FromSeconds(2);
 
     private const string IndexName = "pets.json";
     private const string PetsFolderName = "pets";
@@ -66,19 +71,27 @@ public sealed class LibraryWatcher : IDisposable
     private bool _pendingCallsBack;
     private long _generation;
     private bool _disposed;
+    /// <summary>Runs the root's existence check; null: none (tests that script every event).</summary>
+    private readonly ISettleScheduler? _check;
+    private IDisposable? _checkPending;
+    /// <summary>Whether the root existed when the watch was last set up.</summary>
+    private bool _rootExisted;
 
     /// <param name="root">The library folder (the data root); it may not exist yet.</param>
     /// <param name="settle">How long after the last event to call back.</param>
     /// <param name="changed">Called on a background thread once per settled burst.</param>
     /// <param name="warn">Gets a line for a watch error or a callback that threw (any thread, once per message).</param>
     public LibraryWatcher(string root, TimeSpan settle, Action changed, Action<string>? warn = null)
-        : this(root, settle, changed, TimerScheduler.Instance, warn)
+        : this(root, settle, changed, TimerScheduler.Instance, warn, existenceCheck: TimerScheduler.Instance)
     {
     }
 
     /// <param name="watchFolder">Tests: replaces the real folder watch (<see cref="_watchFolder"/>).</param>
+    /// <param name="existenceCheck">Runs the root's existence check every <see cref="ExistenceCheck"/>; null: no
+    /// check.</param>
     internal LibraryWatcher(string root, TimeSpan settle, Action changed, ISettleScheduler scheduler,
-        Action<string>? warn = null, Func<string, bool, IDisposable?>? watchFolder = null)
+        Action<string>? warn = null, Func<string, bool, IDisposable?>? watchFolder = null,
+        ISettleScheduler? existenceCheck = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
         ArgumentNullException.ThrowIfNull(changed);
@@ -90,9 +103,11 @@ public sealed class LibraryWatcher : IDisposable
         _scheduler = scheduler;
         _warn = warn;
         _watchFolder = watchFolder ?? TryWatch;
+        _check = existenceCheck;
         lock (_lock)
         {
             Arm();
+            ScheduleCheck();
         }
     }
 
@@ -161,8 +176,40 @@ public sealed class LibraryWatcher : IDisposable
                 _generation++;
                 _pending?.Dispose();
                 _pending = null;
+                _checkPending?.Dispose();
+                _checkPending = null;
                 Disarm();
             }
+        }
+    }
+
+    /// <summary>Call under <see cref="_lock"/>.</summary>
+    private void ScheduleCheck()
+    {
+        if (_check is not null && !_disposed)
+        {
+            _checkPending = _check.Schedule(ExistenceCheck, CheckExistence);
+        }
+    }
+
+    /// <summary>The safety net for a root moved away or back whose event never arrived: when the root's existence
+    /// differs from the last set-up, it counts as a change (a settle, then the watch set up again and a callback).
+    /// One directory lookup every <see cref="ExistenceCheck"/>.</summary>
+    internal void CheckExistence()
+    {
+        var exists = Directory.Exists(_root);
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            if (exists != _rootExisted && !_pendingCallsBack)
+            {
+                Log($"library root {(exists ? "appeared" : "disappeared")} without a folder event; watching again");
+                Schedule(_settle, callBack: true);
+            }
+            ScheduleCheck();
         }
     }
 
@@ -231,7 +278,8 @@ public sealed class LibraryWatcher : IDisposable
     private void Arm()
     {
         Disarm();
-        if (Directory.Exists(_root))
+        _rootExisted = Directory.Exists(_root);
+        if (_rootExisted)
         {
             Watch(_root, recursive: true);
             if (Path.GetDirectoryName(_root) is { } parent)

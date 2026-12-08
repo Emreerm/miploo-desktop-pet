@@ -298,6 +298,97 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         Assert.Equal(4, _watched.Count);
     }
 
+    // The root's existence check (the safety net for a moved root whose folder event never came)
+
+    private LibraryWatcher WatchChecked(ManualScheduler check) =>
+        new(_root.Path, TimeSpan.FromSeconds(0.3), () => Interlocked.Increment(ref _calls), _scheduler, Warn,
+            (folder, recursive) => FakeWatch(folder, recursive, canWatch: true), check);
+
+    [Fact]
+    public void ARootMovedAwayWithoutAnEventIsSeenByTheCheck()
+    {
+        var check = new ManualScheduler();
+        using var watcher = WatchChecked(check);
+        Assert.Equal(1, check.Live);
+        Assert.Equal(LibraryWatcher.ExistenceCheck, check.LastDelay);
+
+        Directory.Move(_root.Path, _root.Path + "-away");
+        try
+        {
+            check.RunAll();
+
+            Assert.Equal(1, _scheduler.Live);
+            Assert.Equal(TimeSpan.FromSeconds(0.3), _scheduler.LastDelay);
+            _scheduler.RunAll();
+            Assert.Equal(1, _calls);
+            // Set up again for a missing root: its nearest existing parent is watched now.
+            Assert.Equal((Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(_root.Path)))!, false), _watched[^1]);
+
+            // Back again, still without an event.
+            Directory.Move(_root.Path + "-away", _root.Path);
+            check.RunAll();
+            _scheduler.RunAll();
+            Assert.Equal(2, _calls);
+        }
+        finally
+        {
+            if (Directory.Exists(_root.Path + "-away"))
+            {
+                Directory.Move(_root.Path + "-away", _root.Path);
+            }
+        }
+    }
+
+    [Fact]
+    public void AnUnchangedRootGivesNoCallbackAndIsCheckedAgain()
+    {
+        var check = new ManualScheduler();
+        using var watcher = WatchChecked(check);
+
+        for (var round = 0; round < 3; round++)
+        {
+            check.RunAll();
+            Assert.Equal(1, check.Live);
+        }
+
+        Assert.Equal(0, _scheduler.Live);
+        Assert.Equal(0, _calls);
+        Assert.Empty(_warnings);
+    }
+
+    [Fact]
+    public void TheCheckAddsNothingToASettleAlreadyPending()
+    {
+        var check = new ManualScheduler();
+        using var watcher = WatchChecked(check);
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+        Directory.Delete(_root.Path, recursive: true);
+
+        check.RunAll();
+
+        // The settle already pending is kept as it is (not pushed back, nothing logged).
+        Assert.Empty(_warnings);
+        _scheduler.RunAll(includeCancelled: true);
+        Assert.Equal(1, _calls);
+    }
+
+    [Fact]
+    public void NoCheckRunsAfterDispose()
+    {
+        var check = new ManualScheduler();
+        var watcher = WatchChecked(check);
+        watcher.Dispose();
+        Directory.Delete(_root.Path, recursive: true);
+
+        check.RunAll(includeCancelled: true);
+
+        Assert.Equal(0, _scheduler.Live);
+        Assert.Empty(_warnings);
+        _scheduler.RunAll(includeCancelled: true);
+        Assert.Equal(0, check.Live);
+        Assert.Equal(0, _calls);
+    }
+
     [Fact]
     public void TheDefaultSettleIsTheMacs()
     {
