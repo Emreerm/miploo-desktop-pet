@@ -108,12 +108,14 @@ public sealed class AppLanguageTests : IDisposable
         Assert.Equal("tr", L10n.CurrentLanguage);
         Assert.Equal("Konuşma Balonları", L10n.String(L10n.Key.SpeechBubbles));
         Assert.Equal("8 bulundu, 6 bekleniyordu", L10n.Format(L10n.Key.ImportMismatch, null, 8, 6));
+        Assert.Equal("En fazla 30 karakter kullanın.", PetNameProblem.TooLong(30).Message());
         Assert.Equal("Sistem", AppLanguage.System.DisplayName());
 
         L10n.SetLanguage(AppLanguage.English);
         Assert.Equal("en", L10n.CurrentLanguage);
         Assert.Equal("Speech Bubbles", L10n.String(L10n.Key.SpeechBubbles));
         Assert.Equal("8 found, 6 expected", L10n.Format(L10n.Key.ImportMismatch, null, 8, 6));
+        Assert.Equal("Use at most 30 characters.", PetNameProblem.TooLong(30).Message());
     }
 
     /// <summary>Swift compares with <c>Locale.preferredLanguages</c>; here the system languages are whatever

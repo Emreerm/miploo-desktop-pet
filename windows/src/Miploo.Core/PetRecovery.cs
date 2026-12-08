@@ -7,6 +7,10 @@ namespace Miploo.Core;
 /// action and a GUID), this process holds no claim on it, and it was created or last written no later than the
 /// start of the current operation ("stale"). Within one process the claims make this exact; across processes it
 /// relies on the library lock serialising every writer (no second writer process exists on Windows).</para>
+/// <para>A writer that holds the library lock (<c>unclaimedAreDead</c>) drops the time test: no other save can be
+/// in progress, so every unclaimed entry belongs to a save that died. Otherwise a save dated in the future (the clock
+/// was set back after the crash) would not stop the writer, and would be rolled forward over its work once the clock
+/// passed that date (Task 5 review, N1). Readers keep the time test.</para>
 /// <para>A save is tied together by its GUID <c>g</c>. For each stale new-manifest temp
 /// <c>.pet.json-&lt;action&gt;-g.tmp</c>:</para>
 /// <list type="bullet">
@@ -37,10 +41,12 @@ internal static class PetRecovery
     private sealed record Leftover(string Path, Kind Kind, PetAction Action, Guid Swap, bool Stale);
 
     /// <summary>Runs recovery in <paramref name="root"/>. True when no stale save is left unresolved; a writer must
-    /// not go on otherwise, or a later recovery could roll an old save forward over its work.</summary>
-    internal static bool Recover(string root, DateTime operationStart)
+    /// not go on otherwise, or a later recovery could roll an old save forward over its work.
+    /// <paramref name="unclaimedAreDead"/>: the caller holds the library lock, so every unclaimed entry is stale
+    /// whatever its date.</summary>
+    internal static bool Recover(string root, DateTime operationStart, bool unclaimedAreDead = false)
     {
-        var leftovers = Scan(root, operationStart);
+        var leftovers = Scan(root, operationStart, unclaimedAreDead);
         if (leftovers.Count == 0)
         {
             return true;
@@ -50,7 +56,7 @@ internal static class PetRecovery
             ResolveSwap(root, temp);
         }
 
-        leftovers = Scan(root, operationStart);
+        leftovers = Scan(root, operationStart, unclaimedAreDead);
         var openSwaps = leftovers.Where(item => item.Kind == Kind.SwapTemp).Select(item => item.Swap).ToHashSet();
         foreach (var item in leftovers.Where(item => item.Stale && !openSwaps.Contains(item.Swap)))
         {
@@ -71,8 +77,9 @@ internal static class PetRecovery
     }
 
     /// <summary>The stale <c>-old-</c> folders of <paramref name="action"/>, for <c>RemoveAction</c> to retire.</summary>
-    internal static IReadOnlyList<string> OldFolders(string root, PetAction action, DateTime operationStart) =>
-        Scan(root, operationStart).Where(item => item.Kind == Kind.Old && item.Action == action && item.Stale)
+    internal static IReadOnlyList<string> OldFolders(string root, PetAction action, DateTime operationStart,
+                                                     bool unclaimedAreDead = false) =>
+        Scan(root, operationStart, unclaimedAreDead).Where(item => item.Kind == Kind.Old && item.Action == action && item.Stale)
             .Select(item => item.Path).ToList();
 
     private static void ResolveSwap(string root, Leftover temp)
@@ -106,7 +113,7 @@ internal static class PetRecovery
         }
     }
 
-    private static List<Leftover> Scan(string root, DateTime operationStart)
+    private static List<Leftover> Scan(string root, DateTime operationStart, bool unclaimedAreDead)
     {
         try
         {
@@ -117,7 +124,7 @@ internal static class PetRecovery
             }
             // No search pattern: Windows wildcard matching has legacy quirks; Classify checks every name exactly.
             return directory.EnumerateFileSystemInfos()
-                .Select(entry => Classify(entry, operationStart))
+                .Select(entry => Classify(entry, operationStart, unclaimedAreDead))
                 .OfType<Leftover>()
                 .ToList();
         }
@@ -127,14 +134,14 @@ internal static class PetRecovery
         }
     }
 
-    private static Leftover? Classify(FileSystemInfo entry, DateTime operationStart)
+    private static Leftover? Classify(FileSystemInfo entry, DateTime operationStart, bool unclaimedAreDead)
     {
         if (ParseName(entry) is not { } parsed)
         {
             return null;
         }
         var touched = entry.CreationTimeUtc < entry.LastWriteTimeUtc ? entry.CreationTimeUtc : entry.LastWriteTimeUtc;
-        var stale = !PetFolder.IsClaimed(entry.FullName) && touched <= operationStart;
+        var stale = !PetFolder.IsClaimed(entry.FullName) && (unclaimedAreDead || touched <= operationStart);
         return new Leftover(entry.FullName, parsed.Kind, parsed.Action, parsed.Swap, stale);
     }
 

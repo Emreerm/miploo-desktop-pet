@@ -97,6 +97,7 @@ public sealed class PetStore
 
     private readonly IChangeSignal _changeSignal;
     private readonly IPetStoreFaults _faults;
+    private readonly LibraryLockHold? _lockHold;
 
     public PetStore(string root, IChangeSignal? changeSignal = null)
         : this(root, changeSignal, faults: null)
@@ -104,11 +105,20 @@ public sealed class PetStore
     }
 
     internal PetStore(string root, IChangeSignal? changeSignal, IPetStoreFaults? faults)
+        : this(root, changeSignal, faults, lockHold: null)
+    {
+    }
+
+    /// <summary>A store whose writes run under the library lock while <paramref name="lockHold"/> is held
+    /// (<see cref="PetLibrary.Writing{T}"/>). While it is, its writers treat every unclaimed leftover of a save as
+    /// dead, whatever its date (<see cref="PetRecovery.Recover"/>).</summary>
+    internal PetStore(string root, IChangeSignal? changeSignal, IPetStoreFaults? faults, LibraryLockHold? lockHold)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
         Root = root;
         _changeSignal = changeSignal ?? NoChangeSignal.Instance;
         _faults = faults ?? NoFaults.Instance;
+        _lockHold = lockHold;
     }
 
     public string Root { get; }
@@ -274,7 +284,7 @@ public sealed class PetStore
     {
         var operationStart = DateTime.UtcNow;
         var manifest = LoadManifestForWrite(operationStart);
-        foreach (var old in PetRecovery.OldFolders(Root, action, operationStart))
+        foreach (var old in PetRecovery.OldFolders(Root, action, operationStart, WriterHoldsLock))
         {
             PetFolder.TryRetire(Root, action, old, retry: true);
         }
@@ -335,13 +345,17 @@ public sealed class PetStore
 
     private void Recover() => PetRecovery.Recover(Root, DateTime.UtcNow);
 
+    /// <summary>True while this store's caller holds the library lock (see the constructor).</summary>
+    private bool WriterHoldsLock => _lockHold is { IsHeld: true };
+
     /// <summary>Recovery before a write: the manifest, read after it. Refuses to write over a save that recovery
     /// could not resolve (for example a file still held open), so that save can never be rolled forward over
-    /// this one later.</summary>
+    /// this one later. Under the library lock every unclaimed save counts, also one dated in the future (a clock
+    /// set back after a crash), which would otherwise be rolled forward over this write once its date passed.</summary>
     /// <exception cref="IOException">An interrupted save is still unresolved.</exception>
     private PetManifest LoadManifestForWrite(DateTime? operationStart = null)
     {
-        if (!PetRecovery.Recover(Root, operationStart ?? DateTime.UtcNow))
+        if (!PetRecovery.Recover(Root, operationStart ?? DateTime.UtcNow, WriterHoldsLock))
         {
             throw new IOException($"An interrupted save in {Root} could not be repaired yet; try again.");
         }
@@ -551,4 +565,15 @@ public sealed class PetStore
 
         public bool IsCrash(Exception error) => false;
     }
+}
+
+/// <summary>Marks a store handed out under the library lock as a lock holder until disposed (when the lock is
+/// released), so a store kept past <see cref="PetLibrary.Writing{T}"/> no longer counts as one.</summary>
+internal sealed class LibraryLockHold : IDisposable
+{
+    private volatile bool _held = true;
+
+    public bool IsHeld => _held;
+
+    public void Dispose() => _held = false;
 }
