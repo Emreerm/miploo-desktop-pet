@@ -55,7 +55,8 @@ public sealed partial class PetCoordinator
             }
             catch (Exception error)
             {
-                Failed(entry, error);
+                // Task 2 review M4: a pet that cannot be hidden must not stay on screen, frozen; it fails (closed).
+                Fail(entry, error);
             }
             StepSpeech(entry, petNow);
         }
@@ -85,7 +86,9 @@ public sealed partial class PetCoordinator
             }
             catch (Exception error)
             {
-                Failed(entry, error);
+                // p3 final review M1: as at start (StartPet), a window that cannot show fails its pet; otherwise it
+                // would stay an invisible pet that still talks and greets.
+                Fail(entry, error);
             }
         }
     }

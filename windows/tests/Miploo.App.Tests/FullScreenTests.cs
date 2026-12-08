@@ -219,6 +219,27 @@ public sealed class FullScreenTests : IDisposable
         Assert.All(_bubbleWindows.Created, window => Assert.False(window.Visible));
     }
 
+    /// <summary>p3 final review M1: a window that cannot show again after a cover fails its pet, as at start, instead
+    /// of leaving an invisible pet that still talks and greets.</summary>
+    [Fact]
+    public void AWindowThatCannotShowAfterACoverFailsItsPet()
+    {
+        Start(2);
+        Run(2);
+        Cover();
+        var broken = _windows.Created[0];
+        var id = broken.Controller.Pet.Id;
+        broken.ThrowOnApply = true;
+
+        Uncover();
+
+        Assert.True(broken.Closed);
+        Assert.DoesNotContain(Coordinator.Controllers, controller => controller.Pet.Id == id);
+        Assert.Single(Coordinator.Controllers);
+        Assert.Contains($"pet {id}: hidden after an error", Log);
+        Assert.True(_windows.Created[1].Visible);
+    }
+
     [Fact]
     public void TheReasonIsLogged()
     {

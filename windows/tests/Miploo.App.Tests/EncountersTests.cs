@@ -47,10 +47,14 @@ public sealed class EncountersTests : IDisposable
         set => _platform.Idle.Seconds = value ? 1000 : 0;
     }
 
-    /// <summary>The language input throws: inside the encounter step (the view reads it), so the step fails.</summary>
-    public bool LanguageThrows { get; set; }
+    /// <summary>The bubbles setting input throws: inside the encounter step (the view reads it), so the step fails.
+    /// (The language source keeps its last good value, Task 2 review M1, so it no longer serves to inject one.)
+    /// </summary>
+    public bool SourceThrows { get; set; }
 
-    private string Language() => LanguageThrows ? throw new InvalidOperationException("languages broke") : "en";
+    private bool BubblesSetting() => SourceThrows ? throw new InvalidOperationException("settings broke") : BubblesOn;
+
+    private static string Language() => "en";
 
     private static PresenceWiring AtThreePm => new(new FakeWallClock(new DateTime(2026, 12, 8, 15, 0, 0)));
 
@@ -95,7 +99,7 @@ public sealed class EncountersTests : IDisposable
             });
         }
         var seeds = seed;
-        var wiring = speech ? new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, Language) : null;
+        var wiring = speech ? new SpeechWiring(_bubbleWindows, _bubbles, BubblesSetting, Language) : null;
         _coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens,
             _log, () => new SplitMix64(seeds++), wiring,
             new EncounterWiring(new SplitMix64(seed * 101), meet), presence ?? AtThreePm);
@@ -603,12 +607,11 @@ public sealed class EncountersTests : IDisposable
         var session = RunUntilMeeting();
         RunUntilFacing(session);
 
-        LanguageThrows = true;
-        // The language source is read at most once a second (p3 final review I1); the read that throws also turns the
-        // pets' speech off before the encounter step reads it again and is abandoned.
-        _platform.Clock.Seconds += PetCoordinator.LanguageInterval;
+        SourceThrows = true;
+        // The read that throws also turns the pets' speech off before the encounter step reads it again and is
+        // abandoned.
         Tick();
-        LanguageThrows = false;
+        SourceThrows = false;
         Assert.Null(Encounters.Session);
         Run(20);
 
@@ -626,12 +629,11 @@ public sealed class EncountersTests : IDisposable
         Start(["Boncuk", "Pamuk"]);
         var session = RunUntilMeeting();
         RunUntilFacing(session);
-        LanguageThrows = true;
-        // The language source is read at most once a second (p3 final review I1); the read that throws also turns the
-        // pets' speech off before the encounter step reads it again and is abandoned.
-        _platform.Clock.Seconds += PetCoordinator.LanguageInterval;
+        SourceThrows = true;
+        // The read that throws also turns the pets' speech off before the encounter step reads it again and is
+        // abandoned.
         Tick();
-        LanguageThrows = false;
+        SourceThrows = false;
         var abandoned = Now;
 
         Run(EncounterRules.PetCooldown - 1);

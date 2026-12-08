@@ -32,8 +32,14 @@ public sealed class CoordinatorSpeechTests : IDisposable
 
     public bool BubblesOn { get; set; } = true;
 
-    /// <summary>The language input throws: a speech failure with no line showing.</summary>
+    /// <summary>The bubbles setting input throws: a speech failure with no line showing (the language source keeps
+    /// its last good value, Task 2 review M1, so it no longer serves to inject one).</summary>
+    public bool SourceThrows { get; set; }
+
+    /// <summary>The language input throws.</summary>
     public bool LanguageThrows { get; set; }
+
+    private bool BubblesSetting() => SourceThrows ? throw new InvalidOperationException("settings broke") : BubblesOn;
 
     private string Language() => LanguageThrows ? throw new InvalidOperationException("languages broke") : "en";
 
@@ -57,7 +63,7 @@ public sealed class CoordinatorSpeechTests : IDisposable
                 TestFrames.Save(store, PetAction.Idle, [TestFrames.Canvas(20, 16, new Miploo.Core.PixelRect(4, 4, 12, 10)), TestFrames.Canvas(20, 16, new Miploo.Core.PixelRect(4, 3, 12, 11))]);
             });
         }
-        var speech = new SpeechWiring(_bubbleWindows, _bubbles, () => BubblesOn, Language, demo);
+        var speech = new SpeechWiring(_bubbleWindows, _bubbles, BubblesSetting, Language, demo);
         var coordinator = new PetCoordinator(_library.Library, _platform, PetSize.Small, _ticks, _windows, _screens,
             _log, () => new SplitMix64(3), speech, presence: AtThreePm);
         coordinator.Start(coordinator.LoadShown());
@@ -216,13 +222,44 @@ public sealed class CoordinatorSpeechTests : IDisposable
         Assert.True(coordinator.Floor.Arbiter.Claim(label, _platform.Clock.Seconds, _platform.Clock.Seconds + 5));
         Assert.Null(coordinator.Speeches[0].Session);
 
-        LanguageThrows = true;
-        // The language source is read at most once a second (p3 final review I1).
-        Tick(PetCoordinator.LanguageInterval);
+        SourceThrows = true;
+        Tick(1.0 / 30);
 
         Assert.Empty(coordinator.Speeches);
         Assert.False(coordinator.Floor.Arbiter.Holds(label, _platform.Clock.Seconds));
         Assert.True(coordinator.Floor.Arbiter.Claim("other", _platform.Clock.Seconds, _platform.Clock.Seconds + 1));
+    }
+
+    /// <summary>Task 2 review M1: one bad read of the language source after a good one keeps the last language; the
+    /// pet goes on speaking, and the failure is logged once.</summary>
+    [Fact]
+    public void ALanguageSourceThatFailsAfterAGoodReadKeepsTheLastLanguage()
+    {
+        var coordinator = Start(1);
+        Tick(0.2);
+
+        LanguageThrows = true;
+        Tick(1.5);
+
+        var speech = Assert.Single(coordinator.Speeches);
+        Assert.Equal("Hello!", speech.Session?.Text);
+        Assert.True(Assert.Single(_bubbleWindows.Created).Visible);
+        Assert.DoesNotContain("speech turned off", Log);
+        Assert.Equal(1, CoordinatorProbe.Count(Log, "language: could not be read"));
+        Assert.Contains("the last one (en) is kept", Log);
+    }
+
+    /// <summary>A language source that never read well still turns the pet's speech off (nothing to keep).</summary>
+    [Fact]
+    public void ALanguageSourceThatNeverReadWellTurnsSpeechOff()
+    {
+        LanguageThrows = true;
+        var coordinator = Start(1);
+        Tick(0.2);
+
+        Assert.Empty(coordinator.Speeches);
+        Assert.Single(coordinator.Controllers);
+        Assert.Contains("speech turned off after an error", Log);
     }
 
     [Fact]

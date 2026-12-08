@@ -71,6 +71,10 @@ public sealed class LiveSettingsTests : IDisposable
         get
         {
             Interlocked.Increment(ref _languageReads);
+            if (_languageSourceThrows)
+            {
+                throw new InvalidOperationException("languages broke");
+            }
             return _languages.Count > 0 && _languages[^1] == AppLanguage.Turkish ? "tr"
                 : _languages.Count > 0 && _languages[^1] == AppLanguage.English ? "en"
                 : _systemLanguage;
@@ -82,6 +86,21 @@ public sealed class LiveSettingsTests : IDisposable
 
     /// <summary>How many times the coordinator read the language source (Win32 in the app, p3 final review I1).</summary>
     private int _languageReads;
+
+    /// <summary>The language source throws.</summary>
+    private bool _languageSourceThrows;
+
+    /// <summary>The coordinator's <c>L10n</c> setter throws.</summary>
+    private bool _languageSetterThrows;
+
+    private void SetLanguage(AppLanguage language)
+    {
+        if (_languageSetterThrows)
+        {
+            throw new InvalidOperationException("L10n broke");
+        }
+        _languages.Add(language);
+    }
 
     private string Log => CoordinatorProbe.Log(_logRoot.Path);
 
@@ -125,7 +144,7 @@ public sealed class LiveSettingsTests : IDisposable
             new PresenceWiring(_wall));
         if (follow)
         {
-            _coordinator.Follow(_settings, _ui, _languages.Add);
+            _coordinator.Follow(_settings, _ui, SetLanguage);
         }
         _coordinator.Start(_coordinator.LoadShown());
         return _coordinator;
@@ -138,9 +157,17 @@ public sealed class LiveSettingsTests : IDisposable
     private void Tick(double step = 1.0 / 30)
     {
         _platform.Clock.Seconds += step;
+        var wasHidden = _coordinator?.PetsHidden ?? false;
         _ticks.Fire();
+        if (wasHidden && !Coordinator.PetsHidden)
+        {
+            _shownAt = Now;
+        }
         Record();
     }
+
+    /// <summary>When a tick last brought the hidden pets back (monotonic seconds).</summary>
+    private double? _shownAt;
 
     private void Record()
     {
@@ -436,6 +463,43 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.NotEqual(BehaviorMode.Falling, held.Snapshot.Mode);
     }
 
+    /// <summary>Task 2 review M4: a window that cannot hide fails its pet (closed); the others hide and come back.
+    /// </summary>
+    [Fact]
+    public void AWindowThatCannotHideFailsItsPet()
+    {
+        Start(3);
+        Run(1);
+        _windows.Created[1].ThrowOnHide = true;
+
+        Settings.IsHidden = true;
+
+        Assert.True(_windows.Created[1].Closed);
+        Assert.Equal(2, Coordinator.Controllers.Count);
+        Assert.DoesNotContain(Coordinator.Controllers, controller => controller == _windows.Created[1].Controller);
+        Assert.Contains("hidden after an error (InvalidOperationException: window cannot hide)", Log);
+        Settings.IsHidden = false;
+        Assert.True(_windows.Created[0].Visible);
+        Assert.True(_windows.Created[2].Visible);
+        Assert.False(_windows.Created[1].Visible);
+    }
+
+    /// <summary>Task 2 review M6: a window that fails during a size change does not stop the others' re-lay.</summary>
+    [Fact]
+    public void ASizeChangeReLaysTheOtherPetsWhenOneWindowFails()
+    {
+        Start(3);
+        Run(1);
+        _windows.Created[0].ThrowOnApply = true;
+
+        Settings.PetSize = PetSize.Large;
+
+        Assert.All(_windows.Created.Skip(1), window =>
+            Assert.Equal(window.Controller.Window.PixelSize, window.LastApplied!.Value.WindowPixelSize));
+        Assert.All(Coordinator.Controllers, controller => Assert.Equal(PetSize.Large, controller.Size));
+        Assert.Equal(1, LogCount("error (InvalidOperationException: window gone)"));
+    }
+
     [Fact]
     public void APetHiddenOnItsOwnStaysHiddenWhenThePetsShowAgain()
     {
@@ -481,6 +545,7 @@ public sealed class LiveSettingsTests : IDisposable
                 case Step.Show:
                     Settings.IsHidden = false;
                     hidden = false;
+                    _shownAt = Now;
                     break;
                 case Step.Cover:
                     Cover();
@@ -505,6 +570,10 @@ public sealed class LiveSettingsTests : IDisposable
         }
         Assert.All(_windows.Created, window => Assert.Equal(2, window.Shows));
         Assert.All(_windows.Created, window => Assert.Equal(1, window.Hides));
+        // Task 2 review M6: pet time resumes from where it stood, the whole span of both reasons left out: since the
+        // final show it ran with the clock.
+        Tick();
+        Assert.InRange(Coordinator.PetTime - petTime!.Value - (Now - _shownAt!.Value), -1e-6, 1e-6);
     }
 
     // The welcome while hidden by the user (Mac: the hidden pets' controllers are stopped and the ticker with them,
@@ -652,6 +721,23 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.InRange(_languageReads - reads, 9, 11);
     }
 
+    /// <summary>Task 2 review M1: a source that keeps failing after a good read is still read about once a second (the
+    /// last language kept in between), not on every use.</summary>
+    [Fact]
+    public void AFailingLanguageSourceIsStillReadAboutOnceASecond()
+    {
+        Start(4);
+        Settings.SpeechBubbles = false;
+        Run(2);
+        _languageSourceThrows = true;
+        var reads = _languageReads;
+
+        Run(10);
+
+        Assert.InRange(_languageReads - reads, 9, 11);
+        Assert.Equal(1, LogCount("language: could not be read"));
+    }
+
     [Fact]
     public void ASystemLanguageChangeIsPickedUpWithinASecond()
     {
@@ -741,6 +827,52 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.Equal(PetSize.Small, Coordinator.Size);
         Assert.Equal(PetSize.Small, Coordinator.Controllers[0].Size);
         Assert.Equal(new[] { AppLanguage.English }, _languages);
+    }
+
+    /// <summary>Task 2 review M6: the first frame a pet shows is already at the stored size (no Medium flash, no
+    /// re-lay after the start).</summary>
+    [Fact]
+    public void TheFirstFrameShownIsAtTheStoredSize()
+    {
+        Start(2, file: """{"petSize":"large"}""");
+
+        Assert.All(_windows.Created, window =>
+        {
+            Assert.Equal(1, window.Shows);
+            Assert.Equal(0, window.Applies);
+            Assert.Equal(PetSize.Large, window.Controller.Size);
+            Assert.Equal(window.Controller.Window.PixelSize, window.Applied[0].WindowPixelSize);
+        });
+    }
+
+    /// <summary>Task 2 review M6: a language source that throws when the settings apply at launch is logged, and the
+    /// other settings still apply.</summary>
+    [Fact]
+    public void ALanguageSourceThatThrowsAtLaunchIsLoggedAndTheOtherSettingsStillApply()
+    {
+        _languageSourceThrows = true;
+        Start(1, file: """{"petSize":"large","isHidden":true}""");
+
+        Assert.Equal(1, LogCount("language: could not be read (InvalidOperationException"));
+        Assert.Equal(PetSize.Large, Coordinator.Size);
+        Assert.True(Coordinator.PetsHidden);
+    }
+
+    /// <summary>Task 2 review M2: a language that could not be handed to <c>L10n</c> is tried again at the next change.
+    /// </summary>
+    [Fact]
+    public void ALanguageThatCouldNotBeAppliedIsTriedAgainAtTheNextChange()
+    {
+        Start(1);
+        _languageSetterThrows = true;
+        Settings.Language = AppLanguage.Turkish;
+        Assert.Equal(new[] { AppLanguage.System }, _languages);
+        Assert.Equal(1, LogCount("settings: the language could not be applied"));
+
+        _languageSetterThrows = false;
+        Settings.PetSize = PetSize.Large;
+
+        Assert.Equal(new[] { AppLanguage.System, AppLanguage.Turkish }, _languages);
     }
 
     [Fact]
@@ -857,6 +989,24 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.Equal(shows, _windows.Created[0].Shows);
     }
 
+    /// <summary>Task 2 review M5: a change posted from another thread before the stop, run after it, does nothing.
+    /// </summary>
+    [Fact]
+    public void AChangePostedBeforeStopAndRunAfterItDoesNothing()
+    {
+        Start(1);
+        Run(1);
+        OnAnotherThread(() => Settings.PetSize = PetSize.Large);
+        Assert.Equal(1, _ui.Pending);
+        var applied = _windows.Created[0].Applied.Count;
+
+        Coordinator.Stop();
+        _ui.RunPending();
+
+        Assert.Equal(PetSize.Medium, Coordinator.Size);
+        Assert.Equal(applied, _windows.Created[0].Applied.Count);
+    }
+
     // Hygiene (p3-6 approval minor): a dropped welcome forgets its hold on a pending cover
 
     /// <summary>Two covering windows alternate (the cover stays pending, never decides). A welcome owed then holds for
@@ -891,6 +1041,58 @@ public sealed class LiveSettingsTests : IDisposable
 
         Assert.True(Watch.Reads - samples >= Visibility.HideAfterSameWindow,
             $"The welcome went ahead after {Watch.Reads - samples} sample(s) of a pending cover.");
+    }
+
+    // p3 final review M2 and p3-5 m3: who welcomes
+
+    /// <summary>A pet whose speech was turned off after an error cannot say the welcome, so it is not chosen; the
+    /// next nearest pet says it.</summary>
+    [Fact]
+    public void AMutedPetIsNotChosenToWelcome()
+    {
+        Start(2, demoSpeech: "Hello!");
+        Speak();
+        var speaker = Coordinator.Speeches.Single(speech => speech.Session is not null).Label;
+        _bubbleWindows.ThrowOnApply = true;
+        Tick();
+        _bubbleWindows.ThrowOnApply = false;
+        Assert.DoesNotContain(Coordinator.Speeches, speech => speech.Label == speaker);
+        var frame = Pet(speaker).Window.Frame;
+        _platform.Pointer.Position = _screens.Primary!.ToPixels(new PointD(frame.MidX, frame.MidY));
+
+        GoAway();
+        ComeBack();
+        Run(EncounterSession.FloorWait + 3);
+
+        var welcome = Assert.Single(Welcomes);
+        Assert.NotEqual(speaker, welcome.Pet);
+    }
+
+    /// <summary>A pointer that cannot be read when the user comes back does not lose the welcome: the first pet in
+    /// library order says it, as with an unknown pointer.</summary>
+    [Fact]
+    public void APointerThatThrowsAtTheReturnStillGivesAWelcome()
+    {
+        Start(2);
+        Run(2);
+        GoAway();
+        // Presence samples once a second: the pointer breaks only in the tick that sees the return.
+        var sampled = Now;
+        _platform.Idle.Seconds = 0;
+        while (Now + 1.0 / 30 - sampled < 1)
+        {
+            Tick();
+        }
+        Assert.True(Coordinator.Presence!.Current.IsAway);
+        _platform.Pointer.Throws = true;
+        Tick();
+        _platform.Pointer.Throws = false;
+        Assert.False(Coordinator.Presence!.Current.IsAway);
+        Run(EncounterSession.FloorWait + 3);
+
+        var welcome = Assert.Single(Welcomes);
+        Assert.Equal(_ids[0], welcome.Pet);
+        Assert.DoesNotContain("ticker:", Log);
     }
 
     private static void OnAnotherThread(Action action)

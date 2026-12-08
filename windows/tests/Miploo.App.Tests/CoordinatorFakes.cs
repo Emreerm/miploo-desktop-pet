@@ -82,8 +82,18 @@ internal sealed class FakeStyler : IWindowStyler
 
 internal sealed class MovablePointer : IPointer
 {
-    public ScreenPixelPoint? Position { get; set; } = new ScreenPixelPoint(-10_000, -10_000);
+    private ScreenPixelPoint? _position = new ScreenPixelPoint(-10_000, -10_000);
+
+    public ScreenPixelPoint? Position
+    {
+        get => Throws ? throw new InvalidOperationException("pointer broke") : _position;
+        set => _position = value;
+    }
+
     public bool AnyButtonDown { get; set; }
+
+    /// <summary>Makes reading <see cref="Position"/> throw.</summary>
+    public bool Throws { get; set; }
 }
 
 internal sealed class FakeScreens : IScreenSource
@@ -161,8 +171,15 @@ internal sealed class FakePetWindow(PetController controller, Action<Exception> 
         Shows++;
     }
 
+    /// <summary>Makes <see cref="HidePet"/> throw.</summary>
+    public bool ThrowOnHide { get; set; }
+
     public void HidePet()
     {
+        if (ThrowOnHide)
+        {
+            throw new InvalidOperationException("window cannot hide");
+        }
         if (!Visible)
         {
             return;

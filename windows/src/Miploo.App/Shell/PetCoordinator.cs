@@ -123,12 +123,12 @@ public sealed partial class PetCoordinator
         _ticker.AfterSteps = AfterTick;
         _errors = new ErrorThrottle(() => platform.Clock.Seconds, line => _log?.Write(line));
         // Steps catch their own exceptions; this hears anything else the ticker runs (later after-tick work).
-        _ticker.OnError = error => _errors.Report($"ticker|{error.GetType().Name}|{error.Message}",
+        _ticker.OnError = error => _errors.Report($"ticker|{error.GetType().Name}",
             FormattableString.Invariant($"ticker: {error.GetType().Name}: {error.Message}"));
         var launch = platform.Clock.Seconds;
         _visibility = new Visibility(
             FullScreenDemo.Watch(platform.FullScreen, demoFullScreen, launch, () => platform.Clock.Seconds),
-            error => _errors.Report($"fullscreen|{error.GetType().Name}|{error.Message}",
+            error => _errors.Report($"fullscreen|{error.GetType().Name}",
                 FormattableString.Invariant($"full screen: the watch failed ({error.GetType().Name}: {error.Message}); read as not covered")),
             // The lock as presence last read it (once a second, the same Win32 reading; p3-6 re-review R1).
             () => _presence?.IsLocked ?? false,
@@ -139,14 +139,14 @@ public sealed partial class PetCoordinator
             // Swift `presence = PresenceMonitor(demo:launchTime:clock:)` with `launch` taken when the coordinator is made.
             _presence = PresenceMonitor.Make(presence.Demo, platform.IdleTime, presence.WallClock, platform.Clock.Seconds,
                 () => platform.Clock.Seconds,
-                error => _errors.Report($"presence|{error.GetType().Name}|{error.Message}",
+                error => _errors.Report($"presence|{error.GetType().Name}",
                     FormattableString.Invariant($"presence: a source failed ({error.GetType().Name}: {error.Message}); the sample changes nothing")),
                 () => platform.SessionLocked);
         }
     }
 
     /// <summary>The pets are out of the way of a full-screen app (windows hidden, pets paused).</summary>
-    public bool PetsHidden => _visibility.IsHidden;
+    internal bool PetsHidden => _visibility.IsHidden;
 
     /// <summary>Pet time now, for tests.</summary>
     internal double PetTime => PetNow(_platform.Clock.Seconds);
@@ -164,10 +164,10 @@ public sealed partial class PetCoordinator
     public PetSize Size { get; private set; }
 
     /// <summary>The running pets' controllers, in library order.</summary>
-    public IReadOnlyList<PetController> Controllers => _entries.Select(entry => entry.Controller).ToArray();
+    internal IReadOnlyList<PetController> Controllers => _entries.Select(entry => entry.Controller).ToArray();
 
     /// <summary>The shared ticker (for later after-tick work: encounters, presence, the tour).</summary>
-    public PetTicker Ticker => _ticker;
+    internal PetTicker Ticker => _ticker;
 
     /// <summary>Reads the library and loads every shown pet (not hidden, at most <see cref="PetLibrary.MaximumPets"/>,
     /// library order). A pet that cannot be loaded is logged and left out. Slow (decodes every frame): call it off
@@ -400,7 +400,7 @@ public sealed partial class PetCoordinator
             return;
         }
         var what = $"{error.GetType().Name}: {error.Message}";
-        _errors.Report($"pet|{entry.Id}|{what}", FormattableString.Invariant($"pet {entry.Id}: error ({what})"));
+        _errors.Report($"pet|{entry.Id}|{error.GetType().Name}", FormattableString.Invariant($"pet {entry.Id}: error ({what})"));
         entry.Failures++;
         if (entry.Failures >= FailureLimit)
         {

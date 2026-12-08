@@ -3,10 +3,8 @@ using Miploo.App.Platform;
 namespace Miploo.App.Shell;
 
 /// <summary>A change of the pets' visibility: hidden (with the reason of the sample that hid them) or shown again
-/// (<see cref="FullScreenCover.None"/>), with the deciding sample's log detail when hidden. <paramref name="ByUser"/>:
-/// the user's Hide/Show Pets made the change, not a sample.</summary>
-public readonly record struct VisibilityChange(bool IsHidden, FullScreenCover Reason, string? Detail = null,
-                                               bool ByUser = false);
+/// (<see cref="FullScreenCover.None"/>), with the deciding sample's log detail when hidden.</summary>
+public readonly record struct VisibilityChange(bool IsHidden, FullScreenCover Reason, string? Detail = null);
 
 /// <summary>Whether the pets step out of the way of a full-screen app on the primary monitor (the Mac's panels never
 /// show over one, Swift PetWindow.swift:3-4, :16-17). Pure: the watch and the time come in.</summary>
@@ -81,7 +79,7 @@ public sealed class Visibility
         }
         var was = IsHidden;
         HiddenByUser = hidden;
-        return IsHidden == was ? null : new VisibilityChange(IsHidden, FullScreenCover.None, ByUser: true);
+        return IsHidden == was ? null : new VisibilityChange(IsHidden, FullScreenCover.None);
     }
 
     /// <summary>Shown, but the last sample was a foreground window covering the monitor that has not covered long

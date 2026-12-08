@@ -19,11 +19,11 @@ public sealed partial class PetCoordinator
     public const double LanguageInterval = 1;
 
     /// <summary>The one bubble across all pets.</summary>
-    public SpeechFloor Floor => _floor;
+    internal SpeechFloor Floor => _floor;
 
     /// <summary>The running pets' speech, in library order; empty without <see cref="SpeechWiring"/> (and for a pet
     /// whose speech was turned off after an error).</summary>
-    public IReadOnlyList<PetSpeech> Speeches =>
+    internal IReadOnlyList<PetSpeech> Speeches =>
         _entries.Where(entry => entry.Speech is not null).Select(entry => entry.Speech!).ToArray();
 
     /// <summary>Says <paramref name="speechEvent"/> for pet <paramref name="petId"/> now, from outside its tick
@@ -54,8 +54,9 @@ public sealed partial class PetCoordinator
 
     /// <summary>The lines' language code: the source's value as read at most <see cref="LanguageInterval"/> ago (a
     /// system language change is picked up within that; a clock that went back reads again). A source that throws
-    /// throws here, to the caller, as it did when it was read on every use (that pet's speech is turned off, the
-    /// encounter step is abandoned), and is read again at the next use.</summary>
+    /// after a good read keeps the last value (logged, read again an interval later; Task 2 review M1: one bad Win32
+    /// read must not silence the pets); one that never read well throws here, to the caller (that pet's speech is
+    /// turned off, the encounter step is abandoned), and is read again at the next use.</summary>
     private string Language(double now)
     {
         if (_language is null || _languageReadAt is not { } at || now - at >= LanguageInterval || now < at)
@@ -65,11 +66,20 @@ public sealed partial class PetCoordinator
         return _language!;
     }
 
+    /// <summary>Reads the source now (see <see cref="Language"/> for a source that throws).</summary>
     private void ReadLanguage(double now)
     {
-        _languageReadAt = null;
-        _language = _speech is { } speech ? speech.Language() : L10n.CurrentLanguage;
-        _languageReadAt = now;
+        try
+        {
+            _language = _speech is { } speech ? speech.Language() : L10n.CurrentLanguage;
+            _languageReadAt = now;
+        }
+        catch (Exception error) when (_language is not null)
+        {
+            _languageReadAt = now;
+            _errors.Report($"language|{error.GetType().Name}", FormattableString.Invariant(
+                $"language: could not be read ({error.GetType().Name}: {error.Message}); the last one ({_language}) is kept"));
+        }
     }
 
     /// <summary>Swift <c>updateSpeech</c>, run after the pet's own update: the pet's bubble for this tick. Never throws;
@@ -125,7 +135,7 @@ public sealed partial class PetCoordinator
             return;
         }
         var what = $"{error.GetType().Name}: {error.Message}";
-        _errors.Report($"speech|{entry.Id}|{what}",
+        _errors.Report($"speech|{entry.Id}|{error.GetType().Name}",
             FormattableString.Invariant($"pet {entry.Id}: speech turned off after an error ({what})"));
         EndSpeech(entry);
         entry.Speech = null;

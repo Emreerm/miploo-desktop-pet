@@ -85,18 +85,35 @@ public sealed partial class PetCoordinator
     /// frame).</summary>
     private string? Welcomer()
     {
-        var candidates = _entries.Where(IsShown).ToArray();
+        // p3 final review M2: a pet whose speech was turned off after an error cannot say it (Windows only).
+        var candidates = _entries.Where(entry => IsShown(entry) && entry.Speech is not null).ToArray();
         if (candidates.Length == 0)
         {
             return null;
         }
-        // Windows: an unknown pointer (the secure desktop) cannot decide; the first in library order, as on a tie.
-        if (_space is not { } space || _platform.Pointer.Position is not { } position)
+        // Windows: an unknown pointer (the secure desktop), or one that cannot be read (p3-5 m3), cannot decide; the
+        // first in library order, as on a tie.
+        if (_space is not { } space || PointerPosition() is not { } position)
         {
             return candidates[0].Id;
         }
         var pointer = space.CursorPoint(position);
         return Nearest(candidates.Select(entry => (entry.Id, entry.Controller.Window.Frame)).ToArray(), pointer);
+    }
+
+    /// <summary>The pointer, or null when it cannot be read (logged through the throttle).</summary>
+    private Avalonia.PixelPoint? PointerPosition()
+    {
+        try
+        {
+            return _platform.Pointer.Position;
+        }
+        catch (Exception error)
+        {
+            _errors.Report($"pointer|{error.GetType().Name}",
+                FormattableString.Invariant($"presence: the pointer could not be read ({error.GetType().Name}: {error.Message}); the first pet welcomes"));
+            return null;
+        }
     }
 
     /// <summary>The id whose frame's centre is nearest <paramref name="pointer"/> (Swift <c>hypot</c> to
@@ -198,7 +215,7 @@ public sealed partial class PetCoordinator
         {
             DropWelcome();
             var what = $"{error.GetType().Name}: {error.Message}";
-            _errors.Report($"welcome|{what}", FormattableString.Invariant($"presence: welcome dropped after an error ({what})"));
+            _errors.Report($"welcome|{error.GetType().Name}", FormattableString.Invariant($"presence: welcome dropped after an error ({what})"));
         }
     }
 

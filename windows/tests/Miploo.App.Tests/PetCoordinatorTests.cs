@@ -232,6 +232,24 @@ public sealed class PetCoordinatorTests : IDisposable
         Assert.Contains($"pet {id}: error (InvalidOperationException: boom)", Log);
     }
 
+    /// <summary>p3 final review M8: the throttle key is the error's type and where it came from, not its message, so
+    /// a message that carries a changing value is still throttled.</summary>
+    [Fact]
+    public void FailuresWithChangingMessagesAreLoggedOnceAMinute()
+    {
+        AddPet("Ada");
+        var coordinator = Coordinator();
+        coordinator.Start(coordinator.LoadShown());
+        var id = coordinator.Controllers[0].Pet.Id;
+
+        for (var i = 0; i < 5; i++)
+        {
+            _windows.Created[0].OnFailure(new InvalidOperationException($"boom {i}"));
+        }
+
+        Assert.Equal(1, CoordinatorProbe.Count(Log, $"pet {id}: error"));
+    }
+
     [Fact]
     public void RepeatedInputFailuresHideThePet()
     {

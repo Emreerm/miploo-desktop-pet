@@ -55,13 +55,27 @@ public sealed partial class PetCoordinator
     }
 
     /// <summary>Brings the pets in line with every setting the store holds now (each change of one notification is
-    /// applied; an unchanged value does nothing). UI thread only. Never throws for a pet's failure.</summary>
+    /// applied; an unchanged value does nothing). UI thread only. Never throws (Task 2 review M3: the inline path
+    /// returns to the menu's setter, the posted one to the dispatcher).</summary>
     private void ApplySettings()
     {
         if (_stopped || _settings is not { } settings)
         {
             return;
         }
+        try
+        {
+            ApplySettings(settings);
+        }
+        catch (Exception error)
+        {
+            _errors.Report($"settings|{error.GetType().Name}",
+                FormattableString.Invariant($"settings: could not be applied ({error.GetType().Name}: {error.Message})"));
+        }
+    }
+
+    private void ApplySettings(SettingsStore settings)
+    {
         var now = _platform.Clock.Seconds;
         // First, so a line chosen below is already in it (Settings.swift:82 sets L10n before posting).
         ApplyLanguage(settings.Language);
@@ -73,7 +87,7 @@ public sealed partial class PetCoordinator
         }
         catch (Exception error)
         {
-            _errors.Report($"language|{error.GetType().Name}|{error.Message}",
+            _errors.Report($"language|{error.GetType().Name}",
                 FormattableString.Invariant($"language: could not be read ({error.GetType().Name}: {error.Message})"));
         }
         ApplyHidden(settings.IsHidden, now);
@@ -97,10 +111,11 @@ public sealed partial class PetCoordinator
         {
             return;
         }
-        _appliedLanguage = language;
         try
         {
             _setLanguage(language);
+            // Task 2 review M2: recorded only once applied, so a later change tries again after a failure.
+            _appliedLanguage = language;
             Write($"settings: language {language.RawValue}");
         }
         catch (Exception error)

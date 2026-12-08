@@ -8,7 +8,7 @@ namespace Miploo.App.Shell;
 public sealed partial class PetCoordinator
 {
     /// <summary>Encounters between pets; null without <see cref="EncounterWiring"/>.</summary>
-    public Encounters? Encounters => _encounters;
+    internal Encounters? Encounters => _encounters;
 
     /// <summary>Swift <c>stepEncounters(now:)</c> with this tick's presence (monotonic <paramref name="now"/>). Never
     /// throws.</summary>
@@ -38,7 +38,7 @@ public sealed partial class PetCoordinator
         catch (Exception error)
         {
             var what = $"{error.GetType().Name}: {error.Message}";
-            _errors.Report($"encounters|{what}", FormattableString.Invariant($"encounters: greeting abandoned after an error ({what})"));
+            _errors.Report($"encounters|{error.GetType().Name}", FormattableString.Invariant($"encounters: greeting abandoned after an error ({what})"));
             _encounters.Abandon(pets, now);
         }
     }
