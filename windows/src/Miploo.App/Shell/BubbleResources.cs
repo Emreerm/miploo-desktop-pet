@@ -53,6 +53,10 @@ public sealed class BubbleResources : IDisposable
 
     /// <summary>Disposes the raster; from then on <see cref="Raster"/> is null ("no bubbles"), so a late tick never
     /// draws with a disposed font. Dispose only after every pet's speech has ended.</summary>
+    /// <summary>Whether the bubble font draws every scalar of <paramref name="text"/> (Swift
+    /// <c>PetController.canDraw</c>): false while the resources are missing or failed.</summary>
+    public bool CanDraw(string text) => Raster is { } raster && raster.CanDraw(text);
+
     public void Dispose()
     {
         var raster = _raster;

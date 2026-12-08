@@ -47,7 +47,9 @@ internal sealed class PetRuntime
             DemoSpeech: context.Options.DemoSpeech);
         _coordinator = new PetCoordinator(_library, context.Platform, context.Options.Size ?? DefaultSize,
             new DispatcherTickSource(), new PetWindowFactory(context.Platform, context.Log), _screens, context.Log,
-            speech: speech);
+            speech: speech,
+            // Task 5 brings the presence monitor; until then the user is never away.
+            encounters: new EncounterWiring(new SystemRandomSource(), UserAway: () => false, context.Options.DemoMeet));
     }
 
     /// <summary>Starts loading; the pets appear once loaded. Call on the UI thread.</summary>

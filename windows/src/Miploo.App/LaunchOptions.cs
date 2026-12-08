@@ -24,6 +24,8 @@ namespace Miploo.App;
 /// after it starts; the floor lets one of them.</param>
 /// <param name="DumpBubble"><c>--dump-bubble &lt;text&gt; &lt;png&gt;</c> (development): write the bubble for the
 /// text, as a bubble window would show it, to the PNG and exit, without a window or the library.</param>
+/// <param name="DemoMeet"><c>--demo-meet</c> (Mac option): the first two shown pets start 300 points apart around the
+/// middle of the primary work area, facing each other, so they soon meet and greet.</param>
 /// <param name="Scale"><c>--scale &lt;n&gt;</c>: the display scale <c>--dump-bubble</c> draws for (1, 1.25, ...);
 /// 1 when absent (2 physical pixels per bubble pixel).</param>
 public sealed record LaunchOptions(
@@ -37,7 +39,8 @@ public sealed record LaunchOptions(
     bool? SpeechBubbles = null,
     string? DemoSpeech = null,
     (string Text, string Path)? DumpBubble = null,
-    double? Scale = null)
+    double? Scale = null,
+    bool DemoMeet = false)
 {
     private const string OptionPrefix = "--";
 
@@ -60,6 +63,7 @@ public sealed record LaunchOptions(
                 "--speech-bubbles" => options with { SpeechBubbles = OnOff(value) },
                 "--demo-speech" => options with { DemoSpeech = value },
                 "--dump-bubble" => options with { DumpBubble = TextAndPath(value, ValueAfter(args, index + 1)) },
+                "--demo-meet" => options with { DemoMeet = true },
                 "--scale" => options with { Scale = Number(value) is > 0 and var scale ? scale : null },
                 _ => options,
             };

@@ -44,8 +44,9 @@ public interface IScreenSource
 }
 
 /// <summary>Runs one <see cref="PetController"/> and one window per shown pet, all stepped by one shared
-/// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>, without encounters, presence and the tour), and each pet's
-/// speech and bubble window when <see cref="SpeechWiring"/> is given.</summary>
+/// <see cref="PetTicker"/> (Swift <c>PetCoordinator</c>, without presence and the tour), each pet's speech and bubble
+/// window when <see cref="SpeechWiring"/> is given, and encounters between pets when <see cref="EncounterWiring"/> is
+/// given.</summary>
 /// <remarks>
 /// <para>Shown pets are the library's pets not marked hidden in <c>pets.json</c>, at most
 /// <see cref="PetLibrary.MaximumPets"/>, in library order. They are read once (<see cref="LoadShown"/>, off the UI
@@ -61,6 +62,10 @@ public interface IScreenSource
 /// hidden, fails or stops ends its line and frees the floor in the same tick. An exception from a pet's speech or bubble
 /// window is logged once (through the same <see cref="ErrorThrottle"/>) and turns speech off for that pet only; the pet
 /// itself goes on. Bad bubble resources turn speech off for every pet (<see cref="BubbleResources"/>).</para>
+/// <para>Encounters (<see cref="Shell.Encounters"/>) step once per tick after every pet stepped (Swift
+/// <c>afterTick</c>). A pet that fails, is hidden or stops leaves its greeting on that step: the other pet is released
+/// and the pair's session ends. An exception there is logged through the same <see cref="ErrorThrottle"/>, and both
+/// pets are released.</para>
 /// <para>Not thread-safe except <see cref="LoadShown"/>: use it on the UI thread.</para>
 /// </remarks>
 public sealed class PetCoordinator
@@ -78,6 +83,11 @@ public sealed class PetCoordinator
     private readonly ErrorThrottle _errors;
     private readonly SpeechWiring? _speech;
     private readonly SpeechFloor _floor = new();
+    private readonly EncounterWiring? _encounterWiring;
+    private readonly Encounters? _encounters;
+    /// <summary>Every pet's name by id (Swift <c>names</c>), written by <see cref="LoadShown"/> off the UI thread and
+    /// replaced whole, so the UI thread reads a complete map.</summary>
+    private IReadOnlyDictionary<string, string> _names = new Dictionary<string, string>(StringComparer.Ordinal);
     private bool _started;
     private bool _stopped;
 
@@ -93,9 +103,11 @@ public sealed class PetCoordinator
     /// <param name="log">Diagnostic log; null logs nothing.</param>
     /// <param name="random">Each pet engine's (and speech rules') random source; the system's by default.</param>
     /// <param name="speech">Speech bubbles; null for none.</param>
+    /// <param name="encounters">Encounters between pets; null for none.</param>
     public PetCoordinator(PetLibrary library, IPlatform platform, PetSize size, ITickSource ticks,
                           IPetWindowFactory windows, IScreenSource screens, AppLog? log = null,
-                          Func<IRandomSource>? random = null, SpeechWiring? speech = null)
+                          Func<IRandomSource>? random = null, SpeechWiring? speech = null,
+                          EncounterWiring? encounters = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(platform);
@@ -111,7 +123,10 @@ public sealed class PetCoordinator
         _log = log;
         _random = random ?? (() => new SystemRandomSource());
         _speech = speech;
+        _encounterWiring = encounters;
+        _encounters = encounters is null ? null : new Encounters(encounters.DeckRandom, line => _log?.Write(line));
         _ticker = new PetTicker(platform.Clock, ticks);
+        _ticker.AfterSteps = AfterTick;
         _errors = new ErrorThrottle(() => platform.Clock.Seconds, line => _log?.Write(line));
         // Steps catch their own exceptions; this hears anything else the ticker runs (later after-tick work).
         _ticker.OnError = error => _errors.Report($"ticker|{error.GetType().Name}|{error.Message}",
@@ -128,6 +143,9 @@ public sealed class PetCoordinator
 
     /// <summary>The one bubble across all pets.</summary>
     public SpeechFloor Floor => _floor;
+
+    /// <summary>Encounters between pets; null without <see cref="EncounterWiring"/>.</summary>
+    public Encounters? Encounters => _encounters;
 
     /// <summary>The running pets' speech, in library order; empty without <see cref="SpeechWiring"/> (and for a pet
     /// whose speech was turned off after an error).</summary>
@@ -167,7 +185,15 @@ public sealed class PetCoordinator
     /// loaded.</exception>
     public IReadOnlyList<LoadedPet> LoadShown()
     {
-        var shown = _library.Pets().Where(record => record.IsShown(allHidden: false)).Take(PetLibrary.MaximumPets);
+        var records = _library.Pets();
+        // Swift `names` (:126): every pet, shown or not, the first of a repeated id kept.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var record in records)
+        {
+            names.TryAdd(record.Id, record.Name);
+        }
+        Volatile.Write(ref _names, names);
+        var shown = records.Where(record => record.IsShown(allHidden: false)).Take(PetLibrary.MaximumPets);
         var pets = new List<LoadedPet>();
         foreach (var record in shown)
         {
@@ -224,6 +250,8 @@ public sealed class PetCoordinator
         }
         _entries.Clear();
         _pending = null;
+        // Swift stop() (:87-88): the pets are gone, so the session is only forgotten.
+        _encounters?.Reset();
     }
 
     private void StartPending()
@@ -235,19 +263,32 @@ public sealed class PetCoordinator
         _pending = null;
         var visible = space.VisibleFrame;
         var starts = SpawnLayout.Positions(pets.Count, _entries.Select(entry => entry.Controller.Snapshot.X),
-            visible.MinX, visible.MaxX);
+            visible.MinX, visible.MaxX).ToArray();
+        // Swift --demo-meet (:132-141, meetPositions :217-222): the first two pets 300 points apart around the middle
+        // of the work area, facing each other; on the first listing only.
+        var meets = _encounterWiring is { DemoMeet: true } && pets.Count >= 2 && starts.Length >= 2;
+        if (meets)
+        {
+            starts[0] = visible.MidX - 150;
+            starts[1] = visible.MidX + 150;
+        }
         for (var index = 0; index < pets.Count; index++)
         {
-            StartPet(pets[index], space, index < starts.Count ? starts[index] : double.NaN);
+            Facing? meet = meets && index < 2 ? (index == 0 ? Facing.Right : Facing.Left) : null;
+            StartPet(pets[index], space, index < starts.Length ? starts[index] : double.NaN, meet);
         }
     }
 
-    private void StartPet(LoadedPet pet, ScreenSpace space, double startX)
+    private void StartPet(LoadedPet pet, ScreenSpace space, double startX, Facing? meet = null)
     {
         Entry? entry = null;
         try
         {
             var controller = new PetController(pet, Size, space, startX, _random());
+            if (meet is { } facing)
+            {
+                controller.StartDemoMeet(facing);
+            }
             entry = new Entry(pet.Id, controller);
             if (_speech is { } wiring)
             {
@@ -309,6 +350,38 @@ public sealed class PetCoordinator
             Failed(entry, error);
         }
         StepSpeech(entry, tick.Now);
+    }
+
+    /// <summary>Swift <c>afterTick</c> (PetCoordinator.swift:157-164), once per tick after every pet stepped: the
+    /// encounters (presence, the welcome and the tour join here later). Never throws.</summary>
+    private void AfterTick(PetTick tick)
+    {
+        if (_stopped || _encounters is null || _encounterWiring is null)
+        {
+            return;
+        }
+        var pets = _entries
+            .Select(entry => new EncounterPet(entry.Id, entry.Controller, entry.Speech, entry.Window is not null && !entry.Failed))
+            .ToArray();
+        try
+        {
+            var speech = _speech;
+            var view = new EncounterView(pets, _space, _encounterWiring.UserAway(),
+                BubblesOn: speech?.BubblesOn() ?? false,
+                Language: speech?.Language() ?? L10n.CurrentLanguage,
+                Hour: speech?.Hour() ?? 0,
+                CanDraw: speech is null ? _ => false : speech.Resources.CanDraw,
+                Names: _names,
+                SpeechFloor: _floor,
+                Say: (id, speechEvent, pool) => Say(id, speechEvent, pool));
+            _encounters.Step(tick.Now, view);
+        }
+        catch (Exception error)
+        {
+            var what = $"{error.GetType().Name}: {error.Message}";
+            _errors.Report($"encounters|{what}", FormattableString.Invariant($"encounters: greeting abandoned after an error ({what})"));
+            _encounters.Abandon(pets);
+        }
     }
 
     /// <summary>Swift <c>updateSpeech</c>, run after the pet's own update: the pet's bubble for this tick. Never throws;

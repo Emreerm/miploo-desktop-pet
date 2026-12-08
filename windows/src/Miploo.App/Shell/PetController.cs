@@ -159,6 +159,22 @@ public sealed class PetController
         return Frame;
     }
 
+    /// <summary><c>--demo-meet</c> (Swift <c>startDemoMeet</c>, PetController+Reactions.swift:123-131): the pet stands
+    /// facing <paramref name="facing"/>, pauses 1–2 s, and its first move heads that way. An encounter hold begun and
+    /// ended at once is the engine's own way to set where a pet goes next. Does nothing when the engine cannot
+    /// encounter now.</summary>
+    public PetFrame StartDemoMeet(Facing facing)
+    {
+        if (!Engine.BeginEncounter(facing, maxHold: 0))
+        {
+            return Frame;
+        }
+        Engine.EndEncounter(facing);
+        _lastTickTime = null;
+        Update(0);
+        return Frame;
+    }
+
     /// <summary>The next tick only lays out (Swift <c>lastTickTime = nil</c>), for a pause the controller cannot
     /// see: the shared ticker restarted or was reset (<see cref="PetTick.IsFirst"/>), the pet was shown again.</summary>
     public void ResetClock() => _lastTickTime = null;

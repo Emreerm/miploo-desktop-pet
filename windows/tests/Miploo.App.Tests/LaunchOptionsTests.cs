@@ -55,6 +55,14 @@ public sealed class LaunchOptionsTests
     }
 
     [Fact]
+    public void ReadsTheDemoMeetFlag()
+    {
+        Assert.True(LaunchOptions.Parse(["--demo-meet"]).DemoMeet);
+        Assert.True(LaunchOptions.Parse(["--root", "/r", "--demo-meet", "--size", "small"]).DemoMeet);
+        Assert.False(LaunchOptions.Parse([]).DemoMeet);
+    }
+
+    [Fact]
     public void ReadsTheDemoSpeechLine()
     {
         Assert.Equal("Merhaba!", LaunchOptions.Parse(["--demo-speech", "Merhaba!"]).DemoSpeech);
