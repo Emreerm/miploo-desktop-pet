@@ -2,12 +2,15 @@ using Miploo.App.Shell;
 
 namespace Miploo.App.Tests;
 
-/// <summary>Which file-system events concern the library, and the settle logic, without real events.</summary>
+/// <summary>Which file-system events concern the library, and the settle logic, without real events: the folder
+/// watches are fakes, so only the events a test scripts arrive (a real watch on the shared temp folder could deliver
+/// a late event for this test's own root and reschedule the settle while the test runs).</summary>
 public sealed class LibraryWatcherRulesTests : IDisposable
 {
     private readonly TempDirectory _root = new("miploo-watch-rules");
     private readonly ManualScheduler _scheduler = new();
     private readonly List<string> _warnings = [];
+    private readonly List<(string Folder, bool Recursive)> _watched = [];
     private int _calls;
 
     public LibraryWatcherRulesTests()
@@ -17,8 +20,19 @@ public sealed class LibraryWatcherRulesTests : IDisposable
 
     public void Dispose() => _root.Dispose();
 
-    private LibraryWatcher Watch() =>
-        new(_root.Path, TimeSpan.FromSeconds(0.3), () => Interlocked.Increment(ref _calls), _scheduler, Warn);
+    private LibraryWatcher Watch(string? root = null, bool canWatch = true) =>
+        new(root ?? _root.Path, TimeSpan.FromSeconds(0.3), () => Interlocked.Increment(ref _calls), _scheduler, Warn,
+            (folder, recursive) => FakeWatch(folder, recursive, canWatch));
+
+    /// <summary>A folder watch that never raises an event; records what was watched.</summary>
+    private IDisposable? FakeWatch(string folder, bool recursive, bool canWatch)
+    {
+        lock (_watched)
+        {
+            _watched.Add((folder, recursive));
+        }
+        return canWatch ? new ManualScheduler.Entry() : null;
+    }
 
     private void Warn(string line)
     {
@@ -234,7 +248,7 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         {
             calls++;
             throw new InvalidOperationException("caller bug");
-        }, _scheduler, Warn);
+        }, _scheduler, Warn, (folder, recursive) => FakeWatch(folder, recursive, canWatch: true));
 
         watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
         _scheduler.RunAll();
@@ -245,6 +259,43 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         // Review p4-2 M-7: logged (once per distinct message), not swallowed without a trace.
         Assert.Single(_warnings);
         Assert.Contains("caller bug", _warnings[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>The root is watched with its subfolders and its parent for the root's own name; a settle arms again.</summary>
+    [Fact]
+    public void TheRootAndItsParentAreWatchedAndASettleWatchesThemAgain()
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_root.Path));
+        using var watcher = Watch();
+        Assert.Equal([(root, true), (Path.GetDirectoryName(root)!, false)], _watched);
+
+        watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
+        _scheduler.RunAll();
+
+        Assert.Equal(4, _watched.Count);
+        Assert.Equal(1, _calls);
+    }
+
+    [Fact]
+    public void AMissingRootWatchesItsNearestExistingParent()
+    {
+        var root = Path.Combine(_root.Path, "a", "b");
+        using var watcher = Watch(root);
+
+        Assert.Equal([(Path.TrimEndingDirectorySeparator(Path.GetFullPath(_root.Path)), false)], _watched);
+        Assert.Equal(0, _scheduler.Live);
+    }
+
+    [Fact]
+    public void NothingWatchableLooksAgainLaterWithoutACallback()
+    {
+        using var watcher = Watch(canWatch: false);
+
+        Assert.Equal(1, _scheduler.Live);
+        Assert.Equal(LibraryWatcher.RetryDelay, _scheduler.LastDelay);
+        _scheduler.RunAll();
+        Assert.Equal(0, _calls);
+        Assert.Equal(4, _watched.Count);
     }
 
     [Fact]
@@ -308,7 +359,7 @@ public sealed class LibraryWatcherRulesTests : IDisposable
             }
         }
 
-        private sealed class Entry : IDisposable
+        internal sealed class Entry : IDisposable
         {
             public bool Cancelled { get; private set; }
 

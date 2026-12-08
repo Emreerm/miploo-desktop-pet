@@ -57,7 +57,10 @@ public sealed class LibraryWatcher : IDisposable
     private readonly Lock _lock = new();
     /// <summary>Held while a callback runs and by <see cref="Dispose"/>.</summary>
     private readonly Lock _gate = new();
-    private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly List<IDisposable> _watchers = [];
+    /// <summary>Starts watching one folder (recursive: the root; otherwise a parent on the way to it); null when it
+    /// cannot be watched. Tests replace it so no real file-system event reaches a test that scripts its events.</summary>
+    private readonly Func<string, bool, IDisposable?> _watchFolder;
     private IDisposable? _pending;
     /// <summary>Whether <see cref="_pending"/> ends in a callback (a settle) rather than only a new watch (a retry).</summary>
     private bool _pendingCallsBack;
@@ -73,8 +76,9 @@ public sealed class LibraryWatcher : IDisposable
     {
     }
 
+    /// <param name="watchFolder">Tests: replaces the real folder watch (<see cref="_watchFolder"/>).</param>
     internal LibraryWatcher(string root, TimeSpan settle, Action changed, ISettleScheduler scheduler,
-        Action<string>? warn = null)
+        Action<string>? warn = null, Func<string, bool, IDisposable?>? watchFolder = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(root);
         ArgumentNullException.ThrowIfNull(changed);
@@ -85,6 +89,7 @@ public sealed class LibraryWatcher : IDisposable
         _changed = changed;
         _scheduler = scheduler;
         _warn = warn;
+        _watchFolder = watchFolder ?? TryWatch;
         lock (_lock)
         {
             Arm();
@@ -228,15 +233,15 @@ public sealed class LibraryWatcher : IDisposable
         Disarm();
         if (Directory.Exists(_root))
         {
-            TryWatch(_root, recursive: true);
+            Watch(_root, recursive: true);
             if (Path.GetDirectoryName(_root) is { } parent)
             {
-                TryWatch(parent, recursive: false);
+                Watch(parent, recursive: false);
             }
         }
         else if (NearestExistingParent(_root) is { } ancestor)
         {
-            TryWatch(ancestor, recursive: false);
+            Watch(ancestor, recursive: false);
         }
         if (_watchers.Count == 0)
         {
@@ -250,13 +255,25 @@ public sealed class LibraryWatcher : IDisposable
     {
         foreach (var watcher in _watchers)
         {
-            watcher.EnableRaisingEvents = false;
+            if (watcher is FileSystemWatcher real)
+            {
+                real.EnableRaisingEvents = false;
+            }
             watcher.Dispose();
         }
         _watchers.Clear();
     }
 
-    private void TryWatch(string folder, bool recursive)
+    /// <summary>Call under <see cref="_lock"/>.</summary>
+    private void Watch(string folder, bool recursive)
+    {
+        if (_watchFolder(folder, recursive) is { } watcher)
+        {
+            _watchers.Add(watcher);
+        }
+    }
+
+    private FileSystemWatcher? TryWatch(string folder, bool recursive)
     {
         FileSystemWatcher? watcher = null;
         try
@@ -298,13 +315,14 @@ public sealed class LibraryWatcher : IDisposable
             }
             watcher.Error += (_, e) => ObserveError(e.GetException());
             watcher.EnableRaisingEvents = true;
-            _watchers.Add(watcher);
+            return watcher;
         }
         catch (Exception error) when (error is ArgumentException || FileErrors.IsFileSystem(error)
                                       || error is PlatformNotSupportedException)
         {
             // The folder vanished between the check and the watch, or the OS refused a watch: Arm retries.
             watcher?.Dispose();
+            return null;
         }
     }
 
