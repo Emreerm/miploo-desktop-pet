@@ -106,7 +106,7 @@ Found a problem or have an idea? [Open an issue](https://github.com/Emreerm/mipl
 
 ## License
 
-License: TBD by the project owner.
+Miploo is released under the [MIT License](LICENSE).
 
 ### Credits
 
