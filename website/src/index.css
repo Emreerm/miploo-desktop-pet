@@ -308,40 +308,58 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
 .section-head p.side { margin: 0 0 8px; font-size: 19px; color: var(--soft); }
 
 /* ---------- steps ---------- */
-/* No boxed cards below: each scene is one large rounded picture, its words sit on the page. */
+/* ---------- steps: three tinted tiles, the words on top, a picture rising from the bottom ---------- */
 .steps { padding: 56px 0 64px; }
-.steps__list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
-.step__art {
-  position: relative; height: 260px; border-radius: var(--radius); overflow: hidden;
-  background: var(--lav); color: var(--ink);
-  transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease);
+.steps__list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.step {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: flex; flex-direction: column;
+  min-height: 460px; padding: 34px 36px 0;
+  border-radius: 32px; background: var(--lav); color: var(--ink);
+  transition: transform 0.35s var(--ease);
 }
-.step:hover .step__art { transform: translateY(-6px); box-shadow: 0 30px 50px -34px #2c183c80; }
-.mini-bar { height: 30px; display: flex; justify-content: flex-end; align-items: center; padding: 0 18px; background: #ffffffa6; }
+.step:hover { transform: translateY(-6px); }
+.step--sheet { background: #e9eeff; }
+.step--desk { background: #fdebe3; }
+.step__n {
+  display: inline-block; margin-bottom: 18px; padding: 7px 12px 6px; border-radius: 999px;
+  background: #fff; font: 700 16px/1 var(--pixel); letter-spacing: 0.08em; color: var(--accent);
+}
+.step__text h3 { margin: 0 0 10px; font: 700 30px/1.08 var(--pixel); }
+.step__text p { margin: 0; color: var(--soft); font-size: 17px; max-width: 22em; }
+.step__stage { position: relative; margin-top: auto; padding-top: 36px; display: flex; flex-direction: column; align-items: center; }
+/* 01: the paw's menu, running off the tile's edge */
+.mini-bar {
+  align-self: stretch; height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px;
+  border-radius: 14px; background: #fff;
+}
+.mini-bar span { width: 34px; height: 7px; border-radius: 4px; background: #2c183c1f; }
+.mini-bar i { margin-left: auto; display: grid; place-items: center; width: 30px; height: 26px; border-radius: 8px; background: #7a47e62e; }
 .mini-menu {
-  list-style: none; margin: 12px 22px 0 auto; padding: 6px; width: 72%;
-  background: #fff; border-radius: 12px; box-shadow: 0 18px 34px -18px #2c183c88; font-size: 15px;
+  list-style: none; align-self: flex-end; margin: 10px 0 -26px; padding: 7px; width: 82%;
+  background: #fff; border-radius: 16px; box-shadow: 0 26px 44px -22px #2c183c73; font-size: 16px;
 }
-.mini-menu li { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-radius: 8px; }
+.mini-menu li { display: flex; align-items: center; gap: 8px; padding: 11px 13px; border-radius: 10px; }
 .mini-menu li.is-hl { background: var(--violet); color: #fff; font-weight: 600; }
-.mini-menu li.is-hl svg { width: 16px; height: 16px; }
-.skel { display: block; height: 8px; width: 70%; border-radius: 5px; background: #e8def3; }
-.step__art--menu { background: var(--wallpaper); }
-.step__art--sheet { display: grid; place-items: center; background: var(--lav); }
-.step__art--sheet img {
-  width: auto; height: auto; max-width: 70%; max-height: 76%; border: 7px solid #fff; border-radius: 10px; transform: rotate(-3deg);
-  box-shadow: 0 24px 40px -22px #2c183c99;
+.mini-menu li.is-hl svg { width: 17px; height: 17px; }
+.skel { display: block; height: 8px; width: 64%; border-radius: 5px; background: #e8def3; }
+/* 02: the sheet, tilted, sinking below the edge */
+.step--sheet .step__stage img {
+  width: 100%; height: auto; margin-bottom: -44px; border: 8px solid #fff; border-radius: 14px; transform: rotate(-4deg);
+  box-shadow: 0 30px 50px -26px #2c183c8c;
 }
-.step__art--desk { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 18px; background: var(--wallpaper); }
-.sparkle { position: absolute; top: 30%; left: 66%; }
-.sparkle i { position: absolute; width: 5px; height: 15px; background: var(--gold); transform-origin: 50% 30px; }
+/* 03: the pet has landed, on the same wallpaper sun as elsewhere */
+.step__sun {
+  position: absolute; z-index: -1; left: 50%; bottom: -150px; width: 320px; aspect-ratio: 1; transform: translateX(-50%);
+  border-radius: 50%; background: var(--wallpaper);
+  box-shadow: 0 0 0 14px #7a47e612, 0 0 0 34px #7a47e609;
+}
+.step--desk .step__stage { padding-bottom: 26px; }
+.sparkle { position: absolute; top: -6px; left: 73%; }
+.sparkle i { position: absolute; width: 5px; height: 15px; border-radius: 2px; background: var(--gold); transform-origin: 50% 30px; }
 .sparkle i:nth-child(1) { transform: rotate(-30deg); }
 .sparkle i:nth-child(2) { transform: rotate(5deg) translateY(-6px); }
 .sparkle i:nth-child(3) { transform: rotate(40deg); }
-.step__text { padding: 0 6px; }
-.step__text h3 { margin: 22px 0 6px; font: 600 22px/1.25 var(--body); display: flex; align-items: baseline; gap: 12px; }
-.step__n { font: 700 28px/1 var(--pixel); color: var(--accent); }
-.step__text p { margin: 0; color: var(--soft); font-size: 16px; max-width: 24em; }
 
 /* ---------- features: a bento of soft tinted tiles; words inside, the pet at the bottom ---------- */
 .features { padding: 64px 0; }
@@ -477,7 +495,9 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   .scene { aspect-ratio: 4 / 3; }
   .faux-app { display: none; }
   .section-head { grid-template-columns: 1fr; margin-bottom: 32px; }
-  .steps__list { grid-template-columns: 1fr; gap: 36px; }
+  .steps__list { grid-template-columns: 1fr; gap: 18px; }
+  .step { min-height: 0; padding: 30px 28px 0; }
+  .step--sheet .step__stage img { max-width: 420px; }
   .bento { grid-template-columns: 1fr; gap: 18px; }
   .tile, .tile--touch, .tile--friends { grid-column: auto; }
   .tile { min-height: 0; padding: 30px 28px 0; }

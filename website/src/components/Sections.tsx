@@ -109,27 +109,28 @@ export function Steps({ t }: { t: Strings }) {
         <p className="side">{t.steps.side}</p>
       </div>
       <ol className="steps__list">
-        <li className="step">
-          <div className="step__art step__art--menu" aria-hidden="true">
-            <div className="mini-bar"><Icon name="paw" /></div>
+        <li className="step step--menu">
+          <StepText n="01" title={a.title} text={a.text} />
+          <div className="step__stage" aria-hidden="true">
+            <div className="mini-bar"><span /><span /><i><Icon name="paw" /></i></div>
             <ul className="mini-menu">
-              {[0, 1, 2].map((i) => <li key={i} className={i === 1 ? 'is-hl' : ''}>{i === 1 ? <><Icon name="check" />{t.demo.menu[1]}</> : <span className="skel" />}</li>)}
+              {[0, 1, 2, 3].map((i) => <li key={i} className={i === 1 ? 'is-hl' : ''}>{i === 1 ? <><Icon name="check" />{t.demo.menu[1]}</> : <span className="skel" />}</li>)}
             </ul>
           </div>
-          <StepText n="01" title={a.title} text={a.text} />
         </li>
-        <li className="step">
-          <div className="step__art step__art--sheet" aria-hidden="true">
+        <li className="step step--sheet">
+          <StepText n="02" title={b.title} text={b.text} />
+          <div className="step__stage" aria-hidden="true">
             <img src="/sample-sheet.webp" alt="" width="384" height="256" loading="lazy" />
           </div>
-          <StepText n="02" title={b.title} text={b.text} />
         </li>
-        <li className="step">
-          <div className="step__art step__art--desk" aria-hidden="true">
-            <span className="sparkle"><i /><i /><i /></span>
-            <Sprite kind="pet" action="idle" scale={0.66} />
-          </div>
+        <li className="step step--desk">
           <StepText n="03" title={c.title} text={c.text} />
+          <span className="step__sun" aria-hidden="true" />
+          <div className="step__stage" aria-hidden="true">
+            <span className="sparkle"><i /><i /><i /></span>
+            <Sprite kind="pet" action="idle" scale={0.95} />
+          </div>
         </li>
       </ol>
     </section>
@@ -139,7 +140,8 @@ export function Steps({ t }: { t: Strings }) {
 function StepText({ n, title, text }: { n: string; title: string; text: string }) {
   return (
     <div className="step__text">
-      <h3><span className="step__n">{n}</span>{title}</h3>
+      <span className="step__n">{n}</span>
+      <h3>{title}</h3>
       <p>{text}</p>
     </div>
   )
