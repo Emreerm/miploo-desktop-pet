@@ -58,6 +58,16 @@ public sealed class LaunchOptionsTests
     }
 
     [Fact]
+    public void ReadsTheDemoTourFlag()
+    {
+        // Swift LaunchOptions: `demoTour = rest.contains("--demo-tour")`.
+        Assert.True(LaunchOptions.Parse(["--demo-tour"]).DemoTour);
+        Assert.True(LaunchOptions.Parse(["--root", "/r", "--demo-tour", "--size", "small"]).DemoTour);
+        Assert.False(LaunchOptions.Parse([]).DemoTour);
+        Assert.False(LaunchOptions.Parse(["--demo-meet"]).DemoTour);
+    }
+
+    [Fact]
     public void ReadsTheDemoMeetFlag()
     {
         Assert.True(LaunchOptions.Parse(["--demo-meet"]).DemoMeet);

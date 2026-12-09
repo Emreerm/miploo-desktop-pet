@@ -32,6 +32,12 @@ public sealed class OverlayStylesTests
         { WindowMode.Region, OverlayKind.Bubble, true, false, Base | Through, false, "alpha" },
         { WindowMode.Plain, OverlayKind.Bubble, false, false, Base | Through, false, "key" },
         { WindowMode.Plain, OverlayKind.Bubble, true, true, Base | Through, false, "alpha" },
+        // The tour card: takes every click in its rectangle, never activated, never layered or cut to a region.
+        { WindowMode.Layered, OverlayKind.Card, true, false, Base, false, "none" },
+        { WindowMode.Layered, OverlayKind.Card, false, true, Base, false, "none" },
+        { WindowMode.Region, OverlayKind.Card, false, false, Base, false, "none" },
+        { WindowMode.Region, OverlayKind.Card, true, true, Base, false, "none" },
+        { WindowMode.Plain, OverlayKind.Card, false, true, Base, false, "none" },
     };
 
     [Theory]
@@ -56,6 +62,7 @@ public sealed class OverlayStylesTests
     [Theory]
     [InlineData(OverlayKind.Pet)]
     [InlineData(OverlayKind.Bubble)]
+    [InlineData(OverlayKind.Card)]
     public void UnrelatedBitsAreKeptAndTheTaskbarBitIsDropped(OverlayKind kind)
     {
         const long other = 0x0000_0100 | WS_EX_NOREDIRECTIONBITMAP;

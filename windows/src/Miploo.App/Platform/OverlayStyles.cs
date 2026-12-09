@@ -10,6 +10,11 @@ public enum OverlayKind
     /// <summary>A speech bubble: never takes a click (Swift <c>BubbleWindow.ignoresMouseEvents = true</c>), in every
     /// window mode.</summary>
     Bubble,
+
+    /// <summary>The tour's card: takes every click in its rectangle without activating the app (Swift
+    /// <c>TourCardPanel</c>, a non-activating panel that accepts the first mouse); never layered, never a region, in
+    /// every window mode. Its pixels outside the card's shape are transparent but still take the click.</summary>
+    Card,
 }
 
 /// <summary>How the Win32 layered attributes are set (<c>SetLayeredWindowAttributes</c>).</summary>
@@ -42,6 +47,7 @@ public readonly record struct OverlayPlan(long ExStyle, bool UsesRegion, Layered
 /// <c>LWA_COLORKEY</c> instead: the bubble art and its text are strictly opaque or fully transparent, the window's
 /// background is painted in <see cref="BubbleKey"/>, a colour that never occurs in the art, and the key removes it.
 /// The window mode then only names the path in the log.</item>
+/// <item>The tour card: only the tool-window and no-activate bits, whatever the mode: it takes clicks.</item>
 /// </list>
 /// Every overlay is a tool window (not in the taskbar or Alt-Tab) that is never activated.</summary>
 public static class OverlayStyles
@@ -75,6 +81,10 @@ public static class OverlayStyles
     public static OverlayPlan Plan(WindowMode mode, OverlayKind kind, bool composed, bool passThrough, long exStyle)
     {
         var style = (exStyle & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        if (kind == OverlayKind.Card)
+        {
+            return new OverlayPlan(style & ~(WS_EX_LAYERED | WS_EX_TRANSPARENT), UsesRegion: false, Layered: null);
+        }
         if (kind == OverlayKind.Bubble)
         {
             var attributes = composed

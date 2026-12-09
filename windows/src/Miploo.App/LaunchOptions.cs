@@ -49,6 +49,8 @@ namespace Miploo.App;
 /// <param name="OpenImport"><c>--open-import [path]</c> (Mac option): the import window opens at launch.</param>
 /// <param name="OpenImportPath">The path after <c>--open-import</c>, when given: that file is then handled as if chosen
 /// in the window.</param>
+/// <param name="DemoTour"><c>--demo-tour</c> (Mac option): the first-run tour starts as Show Tour does, whatever
+/// <c>tourSeen</c> says, and writes no setting.</param>
 public sealed record LaunchOptions(
     string? Root = null,
     AppLanguage? Language = null,
@@ -71,7 +73,8 @@ public sealed record LaunchOptions(
     double? DemoFullScreen = null,
     bool DumpMenu = false,
     bool OpenImport = false,
-    string? OpenImportPath = null)
+    string? OpenImportPath = null,
+    bool DemoTour = false)
 {
     /// <summary>The scripted presence of the three demo options (values the Mac drops are dropped there).</summary>
     public PresenceDemo PresenceDemo => new(DemoAway, DemoBack, DemoHour);
@@ -112,6 +115,7 @@ public sealed record LaunchOptions(
                     DumpBubbleRequested = true,
                 },
                 "--demo-meet" => options with { DemoMeet = true },
+                "--demo-tour" => options with { DemoTour = true },
                 "--demo-away" => options with { DemoAway = Number(value) },
                 "--demo-back" => options with { DemoBack = Number(value) },
                 "--demo-hour" => options with { DemoHour = Number(value) },

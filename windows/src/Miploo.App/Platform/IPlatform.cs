@@ -35,6 +35,10 @@ public interface IPlatform
     /// gives one.</summary>
     IClipboardText Clipboard => NoClipboardText.Instance;
 
+    /// <summary>Where the tray icon is, for the tour card; <see cref="NoTrayIconBounds"/> (unknown) on every platform
+    /// for now (see <see cref="ITrayIconBounds"/>).</summary>
+    ITrayIconBounds TrayIcon => NoTrayIconBounds.Instance;
+
     /// <summary>Where a removed pet's folder goes: the Recycle Bin on Windows
     /// (<see cref="Windows.WindowsRecycleBin"/>), otherwise <c>&lt;data root&gt;/.trash/</c>
     /// (<see cref="TrashFolderRecycleBin"/>). Never a permanent delete.</summary>

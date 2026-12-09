@@ -43,6 +43,7 @@ internal sealed class WindowsWindowStyler : IWindowStyler
     private readonly ConditionalWeakTable<Window, State> _states = new();
     private int _loggedPetStyles;
     private int _loggedBubbleStyles;
+    private int _loggedCardStyles;
 
     public WindowsWindowStyler(WindowMode requestedMode, AppLog log)
     {
@@ -117,7 +118,7 @@ internal sealed class WindowsWindowStyler : IWindowStyler
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_FRAMECHANGED);
 
         if (NativeMethods.IsWindowVisible(hwnd)
-            && Interlocked.Exchange(ref kind == OverlayKind.Bubble ? ref _loggedBubbleStyles : ref _loggedPetStyles, 1) == 0)
+            && Interlocked.Exchange(ref LoggedFlag(kind), 1) == 0)
         {
             var final = NativeMethods.GetExStyle(hwnd);
             var layered = plan.Layered switch
@@ -129,15 +130,29 @@ internal sealed class WindowsWindowStyler : IWindowStyler
             _log.Write(string.Create(CultureInfo.InvariantCulture,
                 $"overlay window: mode={state.Mode} (requested {_requestedMode}); ex-style=0x{final:X8}; " +
                 $"composition={((final & NativeMethods.WS_EX_NOREDIRECTIONBITMAP) != 0 ? "WinUI or DirectComposition" : "redirection surface")}; " +
-                $"kind={(kind == OverlayKind.Bubble ? "bubble" : "pet")}; layered={layered}"));
+                $"kind={kind switch { OverlayKind.Bubble => "bubble", OverlayKind.Card => "card", _ => "pet" }}; layered={layered}"));
         }
+    }
+
+    /// <summary>Each kind's styles are logged once.</summary>
+    private ref int LoggedFlag(OverlayKind kind)
+    {
+        if (kind == OverlayKind.Bubble)
+        {
+            return ref _loggedBubbleStyles;
+        }
+        if (kind == OverlayKind.Card)
+        {
+            return ref _loggedCardStyles;
+        }
+        return ref _loggedPetStyles;
     }
 
     public void SetClickThrough(Window window, bool passThrough)
     {
         // Region-mode pets use the region; bubbles always pass clicks through.
         if (Handle(window) is not { } hwnd || !_states.TryGetValue(window, out var state)
-            || state.Kind == OverlayKind.Bubble || state.Mode == WindowMode.Region)
+            || state.Kind != OverlayKind.Pet || state.Mode == WindowMode.Region)
         {
             return;
         }

@@ -40,6 +40,11 @@
     <Content Include="Fixtures/bubbles/**/*"
              Exclude="Fixtures/bubbles/generator/**"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The tour card's pixel art drawn by the Mac's own TourCardArt (Fixtures/tourcard/README.md), compared pixel for
+         pixel. The generator stays out of the build and the output. -->
+    <Content Include="Fixtures/tourcard/**/*"
+             Exclude="Fixtures/tourcard/generator/**"
+             CopyToOutputDirectory="PreserveNewest" />
     <!-- The pixel font, for the core tests' character set reader (FontCharacters, linked below). -->
     <Content Include="../../../Sources/ScreenPet/Resources/PixelifySans.ttf"
              Link="Resources/PixelifySans.ttf"

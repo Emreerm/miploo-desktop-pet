@@ -5,14 +5,18 @@ using Avalonia.Threading;
 using Miploo.App.Platform;
 using Miploo.App.Shell;
 using Miploo.App.Shell.Import;
+using Miploo.App.Shell.Tour;
 using Miploo.App.Views.Import;
+using Miploo.App.Views.Tour;
 using Miploo.Core;
 
 namespace Miploo.App.Views;
 
 /// <summary>The running app's pets (Swift <c>AppDelegate.applicationDidFinishLaunching</c> → <c>PetCoordinator.start</c>):
-/// opens the library at the data root, installs the sample pet once (settings.json) into an empty library and loads the shown pets off the
-/// UI thread, then starts the coordinator on the UI thread. Created after the single-instance claim.</summary>
+/// opens the library and the settings at the data root and loads the shown pets off the UI thread, then starts the
+/// coordinator and the tour on the UI thread. The sample pet comes with the first-run tour, after the coordinator's first
+/// reload (Swift <c>tour.startIfFirstLaunch()</c>; only <c>--demo-pets</c> still installs pets at launch). Created
+/// after the single-instance claim.</summary>
 internal sealed class PetRuntime
 {
     /// <summary>How long a library call waits for another holder of its lock (the core's default).</summary>
@@ -36,6 +40,8 @@ internal sealed class PetRuntime
     private TrayView? _trayView;
     private TrayWiring? _trayWiring;
     private ImportWindowController? _import;
+    private TourCardWindow? _card;
+    private TourLaunch? _tour;
     private LibraryWatcher? _libraryWatcher;
     private bool _stopped;
 
@@ -84,6 +90,9 @@ internal sealed class PetRuntime
         _libraryWatcher?.Dispose();
         _coordinator.Stop();
         _trayWiring?.Dispose();
+        _tour?.Dispose();
+        _screens.Changed -= OnScreensChanged;
+        _card?.Close();
         // A menu choice made just before quitting is written before the process ends (review p4-2 I-3).
         _settings?.FlushAtExit();
         // After every pet's speech has ended (Stop closes the bubbles).
@@ -91,13 +100,13 @@ internal sealed class PetRuntime
         _screens.Dispose();
     }
 
-    /// <summary>Off the UI thread: the sample pet, then every shown pet. Never throws.</summary>
+    /// <summary>Off the UI thread: the settings, then every shown pet. Never throws.</summary>
     private void LoadInBackground()
     {
         IReadOnlyList<LoadedPet> pets = [];
         try
         {
-            InstallSamplePet();
+            OpenSettings();
             pets = _coordinator.LoadShown();
         }
         catch (Exception error)
@@ -130,17 +139,44 @@ internal sealed class PetRuntime
         }
     }
 
-    private void InstallSamplePet()
+    /// <summary>The menu's Import: a running tour ends first (Swift AppDelegate.swift:29-32).</summary>
+    private void OpenImportFromMenu()
     {
+        if (_tour is { } tour)
+        {
+            tour.OpenImportFromMenu(() => OpenImport(null));
+        }
+        else
+        {
+            OpenImport(null);
+        }
+    }
+
+    /// <summary>Opens the settings; under <c>--demo-pets</c> also installs that many sample pets into an empty
+    /// library (otherwise the first-run tour installs the sample pet).</summary>
+    private void OpenSettings()
+    {
+        SettingsStore settings;
         try
         {
             // The store hands the language to L10n at once and before each Changed (review p4-3 I1).
-            var settings = SettingsStore.Open(_context.DataRoot, _context.Options, line => Write($"{line}"),
+            settings = SettingsStore.Open(_context.DataRoot, _context.Options, line => Write($"{line}"),
                 L10n.SetLanguage);
             _settings = settings;
-            var count = _context.Options.DemoPets ?? 1;
+        }
+        catch (Exception error)
+        {
+            Write($"settings: could not be opened ({error.GetType().Name}: {error.Message})");
+            return;
+        }
+        if (_context.Options.DemoPets is not { } count)
+        {
+            return;
+        }
+        try
+        {
             var outcome = SamplePet.InstallOnce(_library, settings, count);
-            var demo = count > 1 ? $" (--demo-pets {count})" : "";
+            var demo = $" (--demo-pets {count})";
             switch (outcome)
             {
                 case SamplePet.Outcome.Installed:
@@ -150,14 +186,7 @@ internal sealed class PetRuntime
                     Write($"sample pet: installed before ({SettingsStore.SamplePetInstalledKey}), not installed again{demo}");
                     break;
                 default:
-                    if (count > 1)
-                    {
-                        Write($"sample pet: the library has pets, --demo-pets {count} changes nothing (use it with --root <new folder>)");
-                    }
-                    else
-                    {
-                        Write($"sample pet: the library has pets, not installed");
-                    }
+                    Write($"sample pet: the library has pets, --demo-pets {count} changes nothing (use it with --root <new folder>)");
                     break;
             }
         }
@@ -189,12 +218,16 @@ internal sealed class PetRuntime
                 Write($"settings: not followed ({error.GetType().Name}: {error.Message})");
             }
         }
+        if (_settings is { } tourSettings)
+        {
+            StartTour(tourSettings);
+        }
         if (_settings is { } store && _trayView is { } trayView)
         {
             try
             {
                 _trayWiring = TrayWiring.Start(_context, _library, store, trayView, () => _desktop.Shutdown(),
-                    openImport: () => OpenImport(null));
+                    openImport: OpenImportFromMenu, tour: _tour);
             }
             catch (Exception error)
             {
@@ -230,12 +263,19 @@ internal sealed class PetRuntime
             {
                 _coordinator.LibraryChanged += tray.Refresh;
             }
+            // The launch's tour decision reads the index the first reload migrated and repaired.
+            if (_tour is { } tour)
+            {
+                _coordinator.LibraryChanged += tour.FirstReloadApplied;
+            }
             // A change made while the pets loaded, before the watch began (only fingerprints are read for it).
             _coordinator.RequestReload();
         }
         catch (Exception error)
         {
             Write($"library: not watched ({error.GetType().Name}: {error.Message}); changes are seen at the next launch");
+            // No reload will come: the launch decides on the index as loaded.
+            _tour?.FirstReloadApplied();
         }
         if (_context.Options.DumpFrame is { } path)
         {
@@ -274,6 +314,35 @@ internal sealed class PetRuntime
         }
     }
 
+    /// <summary>The tour, its card by the tray icon and its hooks (Swift <c>makeTour</c>, AppDelegate.swift:47-63).
+    /// UI thread, before the tray menu (which shows Show Tour or Skip Tour) and before the pets start.</summary>
+    private void StartTour(SettingsStore settings)
+    {
+        try
+        {
+            var ui = new DispatcherUiThread();
+            var card = new TourCardWindow(_context.Platform, _context.Platform.TrayIcon, screen: null,
+                () => L10n.CurrentLanguage, () => _bubbles.Raster?.Font, new DispatcherScheduler(),
+                line => Write($"{line}"));
+            var controller = new TourController(new PetLibraryTourLibrary(_library), _coordinator, card, settings,
+                new BackgroundImportWork(ui), ui, _context.Platform.Clipboard, () => OpenImport(null),
+                new SystemRandomSource(), TourLaunch.Persists(_context.Options), line => Write($"{line}"));
+            _card = card;
+            _tour = new TourLaunch(controller, _context.Options);
+            _coordinator.Tour = controller;
+            // The card follows the language and the screens while it shows.
+            settings.Changed += () => Dispatcher.UIThread.Post(() => _card?.LanguageMayHaveChanged());
+            _screens.Changed += OnScreensChanged;
+        }
+        catch (Exception error)
+        {
+            Write($"tour: not started ({error.GetType().Name}: {error.Message}); no first-run tour");
+        }
+    }
+
+    private void OnScreensChanged(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() => _card?.ScreensChanged());
+
     private void Write(FormattableString message) => _context.Log.Write(FormattableString.Invariant(message));
 
     /// <summary>Avalonia's dispatcher: settings changes raised off the UI thread are posted to it.</summary>
@@ -282,6 +351,12 @@ internal sealed class PetRuntime
         public bool CheckAccess() => Dispatcher.UIThread.CheckAccess();
 
         public void Post(Action action) => Dispatcher.UIThread.Post(action);
+    }
+
+    /// <summary>One-shot timers on the UI thread (the card's "Copied").</summary>
+    private sealed class DispatcherScheduler : ISettleScheduler
+    {
+        public IDisposable Schedule(TimeSpan delay, Action action) => DispatcherTimer.RunOnce(action, delay);
     }
 
     /// <summary>No signal of its own: the library watcher sees every write, the app's own included.</summary>
