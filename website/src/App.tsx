@@ -19,8 +19,9 @@ export default function App() {
   }, [lang, t])
 
   return (
-    <div className="page" id="top">
+    <>
       <Header t={t} lang={lang} setLang={setLang} />
+      <div className="page" id="top">
       <main>
         <Hero t={t} />
         <Demo t={t} />
@@ -30,6 +31,7 @@ export default function App() {
         <Cta t={t} />
       </main>
       <Footer t={t} />
-    </div>
+      </div>
+    </>
   )
 }
