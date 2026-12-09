@@ -195,6 +195,9 @@ ikisinde de çalışır.
 
 ## Sık karşılaşılanlar
 
+- **Deneme kurulumu `0x80073D2B` veriyor ("an unsigned package cannot include Executable activations"):**
+  terminal yönetici olarak açılmamış. `net session` yaz; "Erişim engellendi" diyorsa pencereyi kapat, Başlat'a sağ
+  tıkla › **Terminal (Yönetici)** ile aç ve komutu yeniden çalıştır. Paket bozuk değildir.
 - **Yükleme "publisher does not match" diyor:** paket yer tutucu kimlikle yapılmış ya da secret'lar yanlış.
   Dosya adına bak; 2. adımı kontrol edip CI'ı yeniden çalıştır.
 - **"Package/Identity/Name" uyuşmuyor:** `MSIX_IDENTITY_NAME` secret'ı Product identity sayfasındakiyle birebir
