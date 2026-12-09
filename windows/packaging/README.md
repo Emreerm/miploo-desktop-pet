@@ -23,16 +23,20 @@ as the zip. Nothing here changes the zip or the unpackaged app.
 ## Identity: never in the repository
 
 The Store gives each app three values in Partner Center (Product identity): package name, publisher and publisher
-display name. They live only in the repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and
-`MSIX_PUBLISHER_DISPLAY_NAME` (Settings > Secrets and variables > Actions > Variables). CI passes them to the script;
-the script never prints them and masks them in tool output.
+display name. They live only in the repository secrets `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and
+`MSIX_PUBLISHER_DISPLAY_NAME` (Settings > Secrets and variables > Actions > Secrets). They are secrets, not
+variables, because GitHub prints variables unmasked in the logs (every step lists its environment) and masks
+secrets. CI passes them to the script; the script never prints them and masks them in tool output too. Pull requests
+from forks get no secrets and so build the placeholder package.
 
-When the variables are not set, the package gets the placeholder identity `Miploo.Placeholder` /
+When the secrets are not set, the package gets the placeholder identity `Miploo.Placeholder` /
 `CN=Placeholder, OID.2.25.311729368913984317654407730594956997722=1` / `Placeholder`, and both the file and the CI
 artifact say so:
 
 - file names end in `PLACEHOLDER-DO-NOT-UPLOAD` (for example `Miploo_x64-PLACEHOLDER-DO-NOT-UPLOAD.msix`),
-- artifacts are named `Miploo-windows-<arch>-msix-unsigned-placeholder` and `Miploo-windows-msixbundle-unsigned-placeholder`.
+- artifacts are named `Miploo-windows-<arch>-msix-unsigned-placeholder` and
+  `Miploo-windows-msixbundle-unsigned-placeholder` (with the real identity: `Miploo-windows-<arch>-msix` and
+  `Miploo-windows-msixbundle`).
 
 **Never upload a placeholder package to the Store.** Partner Center refuses it anyway (the publisher is not the
 account's), but it must not get that far. The placeholder publisher carries the OID Windows 11 asks of an unsigned

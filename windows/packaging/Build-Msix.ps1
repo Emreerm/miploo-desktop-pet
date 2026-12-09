@@ -10,7 +10,7 @@
     Bundle (-Bundle): puts every .msix in -PackageDir into one .msixbundle with the packages' version.
 
     The package is not signed: the Microsoft Store signs it. The identity comes from -IdentityName, -Publisher and
-    -PublisherDisplayName (in CI: the repository variables MSIX_IDENTITY_NAME, MSIX_PUBLISHER,
+    -PublisherDisplayName (in CI: the repository secrets MSIX_IDENTITY_NAME, MSIX_PUBLISHER,
     MSIX_PUBLISHER_DISPLAY_NAME). When all three are empty the placeholder identity below is used and the output
     file name says PLACEHOLDER-DO-NOT-UPLOAD. The script never prints an identity value, and tool output is shown with
     the identity values masked.
@@ -73,6 +73,11 @@ $PlaceholderMark = 'PLACEHOLDER-DO-NOT-UPLOAD'
 $MachineByArch = @{ 'x64' = 0x8664; 'arm64' = 0xAA64 }
 $Here = $PSScriptRoot
 $Secrets = New-Object System.Collections.Generic.List[string]
+
+# A full path for a path given relative to PowerShell's current location (which .NET's GetFullPath does not see).
+function Resolve-FullPath([string] $Path) {
+    return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+}
 
 function Fail([string] $Message) {
     throw "Build-Msix: $Message"
@@ -152,7 +157,7 @@ function Test-PackageVersion([string] $Text) {
 
 # Puts PLACEHOLDER-DO-NOT-UPLOAD into the file name of a package built with the placeholder identity.
 function Get-OutputPath([string] $Path, [bool] $IsPlaceholder) {
-    $full = [System.IO.Path]::GetFullPath($Path)
+    $full = Resolve-FullPath $Path
     if ($IsPlaceholder -and ([System.IO.Path]::GetFileName($full) -notmatch $PlaceholderMark)) {
         $folder = [System.IO.Path]::GetDirectoryName($full)
         $name = [System.IO.Path]::GetFileNameWithoutExtension($full) + '-' + $PlaceholderMark + [System.IO.Path]::GetExtension($full)
@@ -178,6 +183,13 @@ function Get-PeMachine([string] $Path) {
     }
 }
 
+# In GitHub Actions, tells later steps whether the placeholder identity was used (for the artifact name).
+function Write-StepOutput([bool] $IsPlaceholder) {
+    if ($env:GITHUB_OUTPUT) {
+        Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value ('placeholder=' + $IsPlaceholder.ToString().ToLowerInvariant())
+    }
+}
+
 function Write-Utf8([string] $Path, [string] $Text) {
     [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
 }
@@ -189,7 +201,7 @@ function New-WorkFolder {
 }
 
 function Invoke-Pack {
-    $publish = [System.IO.Path]::GetFullPath($PublishDir)
+    $publish = Resolve-FullPath $PublishDir
     $exe = Join-Path $publish 'Miploo.exe'
     $dll = Join-Path $publish 'Miploo.dll'
     if (-not (Test-Path -LiteralPath $exe) -or -not (Test-Path -LiteralPath $dll)) {
@@ -300,6 +312,7 @@ function Invoke-Pack {
     }
     $note = if ($isPlaceholder) { ' (placeholder identity: for trying on a PC, never for the Store)' } else { '' }
     Write-Host "Wrote $([System.IO.Path]::GetFileName($out)), version $Version, $Arch$note."
+    Write-StepOutput $isPlaceholder
 }
 
 function Read-PackageIdentity([string] $Path) {
@@ -334,7 +347,7 @@ function Read-PackageIdentity([string] $Path) {
 }
 
 function Invoke-Bundle {
-    $folder = [System.IO.Path]::GetFullPath($PackageDir)
+    $folder = Resolve-FullPath $PackageDir
     $packages = @(Get-ChildItem -LiteralPath $folder -File -Recurse | Where-Object { $_.Extension -eq '.msix' })
     if ($packages.Count -eq 0) {
         Fail 'the package folder holds no .msix file.'
@@ -376,6 +389,7 @@ function Invoke-Bundle {
     }
     $note = if ($isPlaceholder) { ' (placeholder identity: for trying on a PC, never for the Store)' } else { '' }
     Write-Host "Wrote $([System.IO.Path]::GetFileName($out)), version $($first.Version), $($archs -join ' + ')$note."
+    Write-StepOutput $isPlaceholder
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Bundle') {

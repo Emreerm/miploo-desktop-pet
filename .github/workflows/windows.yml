@@ -8,6 +8,7 @@ on:
       - "Tests/ScreenPetCoreTests/Fixtures/**"
       - "Sources/ScreenPet/Resources/**"
       - "Sources/ScreenPetCore/**"
+      - "assets/app-logo.png"
   pull_request:
     paths:
       - "windows/**"
@@ -15,6 +16,7 @@ on:
       - "Tests/ScreenPetCoreTests/Fixtures/**"
       - "Sources/ScreenPet/Resources/**"
       - "Sources/ScreenPetCore/**"
+      - "assets/app-logo.png"
 
 permissions:
   contents: read
@@ -95,4 +97,111 @@ jobs:
           name: Miploo-windows-${{ matrix.arch }}
           path: windows/publish/win-${{ matrix.arch }}
           if-no-files-found: error
+          retention-days: 14
+
+      # The MSIX package for the Microsoft Store, from the same publish folder (windows/packaging/README.md); the zip
+      # above is already uploaded and the folder is not changed. The Store identity comes from repository secrets
+      # (GitHub prints variables unmasked); without them the package carries the placeholder identity and its file
+      # and artifact names say so. Not signed: the Store signs.
+      - name: MSIX package
+        id: msix
+        shell: pwsh
+        working-directory: windows
+        env:
+          MSIX_IDENTITY_NAME: ${{ secrets.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: >-
+          ./packaging/Build-Msix.ps1
+          -PublishDir publish/win-${{ matrix.arch }}
+          -Arch ${{ matrix.arch }}
+          -IdentityName "$env:MSIX_IDENTITY_NAME"
+          -Publisher "$env:MSIX_PUBLISHER"
+          -PublisherDisplayName "$env:MSIX_PUBLISHER_DISPLAY_NAME"
+          -OutFile msix/Miploo_${{ matrix.arch }}.msix
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Miploo-windows-${{ matrix.arch }}-msix${{ steps.msix.outputs.placeholder == 'true' && '-unsigned-placeholder' || '' }}
+          path: windows/msix
+          if-no-files-found: error
+          retention-days: 14
+
+  bundle:
+    name: MSIX bundle
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # Not used by the bundle step (it reads the identity from the packages); here so GitHub masks the values in
+      # this job's output too.
+      MSIX_IDENTITY_NAME: ${{ secrets.MSIX_IDENTITY_NAME }}
+      MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
+      MSIX_PUBLISHER_DISPLAY_NAME: ${{ secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Both architectures' packages, whichever identity they carry; the zips do not match this pattern.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Miploo-windows-*-msix*
+          path: windows/msix
+          merge-multiple: true
+
+      - name: Bundle
+        id: bundle
+        shell: pwsh
+        working-directory: windows
+        run: ./packaging/Build-Msix.ps1 -Bundle -PackageDir msix -OutFile bundle/Miploo.msixbundle
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Miploo-windows-msixbundle${{ steps.bundle.outputs.placeholder == 'true' && '-unsigned-placeholder' || '' }}
+          path: windows/bundle
+          if-no-files-found: error
+          retention-days: 14
+
+      # With the real identity: the Windows App Certification Kit on the x64 package, when the runner has it. Its
+      # findings never fail the build (the report is uploaded for reading); a failure of the kit's own run is shown
+      # as a warning and as this step failing, and the job still passes.
+      - name: Windows App Certification Kit
+        id: wack
+        if: steps.bundle.outputs.placeholder == 'false'
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $kit = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\App Certification Kit\appcert.exe'
+          if (-not (Test-Path -LiteralPath $kit)) {
+            Write-Host 'The Windows App Certification Kit is not installed on this runner: skipped.'
+            exit 0
+          }
+          $package = Get-ChildItem -LiteralPath msix -File | Where-Object { $_.Extension -eq '.msix' -and $_.Name -like '*x64*' } | Select-Object -First 1
+          if ($null -eq $package) {
+            Write-Host '::warning::No x64 package to test.'
+            exit 1
+          }
+          New-Item -ItemType Directory -Force -Path wack | Out-Null
+          $report = Join-Path (Resolve-Path wack) 'report.xml'
+          & $kit reset
+          & $kit test -appxpackagepath $package.FullName -reportoutputpath $report
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Write-Host "::warning::The Windows App Certification Kit could not complete its run (exit code $code)."
+            exit 1
+          }
+          if (Test-Path -LiteralPath $report) {
+            $result = ([xml] (Get-Content -Raw -LiteralPath $report)).DocumentElement.GetAttribute('OVERALL_RESULT')
+            Write-Host "Windows App Certification Kit overall result: $result (details in the report artifact)."
+          }
+
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.wack.outcome != 'skipped'
+        with:
+          name: Miploo-windows-wack-report
+          path: windows/wack
+          if-no-files-found: warn
           retention-days: 14
