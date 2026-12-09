@@ -9,15 +9,15 @@ type Props = {
   /** Screen pixels per sprite pixel. */
   scale: number
   flip?: boolean
-  /** Hold the first frame instead of playing (a standing cat, reduced motion). */
+  /** Hold the first frame instead of playing (reduced motion). */
   still?: boolean
   className?: string
 }
 
 /** One action's frame strip, played with a CSS steps() animation. */
 export function Sprite({ kind, action = 'idle', scale, flip = false, still = false, className = '' }: Props) {
-  const meta = kind === 'cat' ? sprites.cat.walk : sprites.pet[action]
-  const src = kind === 'cat' ? '/cat/walk.png' : `/pet/${action}.png`
+  const meta = sprites[kind][action]
+  const src = `/${kind}/${action}.png`
   const w = Math.round(meta.w * scale)
   const h = Math.round(meta.h * scale)
   const style = {

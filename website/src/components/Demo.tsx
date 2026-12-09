@@ -83,6 +83,12 @@ export function Demo({ t }: { t: Strings }) {
     return ms
   }, [later, reduced, update])
 
+  /** Holds an action for a while, then stands the actor up again (unless something else took over). */
+  const pose = useCallback((who: 'pet' | 'cat', action: PetAction, ms: number) => {
+    update(who, (a) => ({ ...a, action, dur: 0 }))
+    later(ms, () => update(who, (a) => (a.action === action ? { ...a, action: 'idle' } : a)))
+  }, [later, update])
+
   // measure the stage: sprites scale with it
   useEffect(() => {
     const el = stage.current
@@ -115,21 +121,23 @@ export function Demo({ t }: { t: Strings }) {
     if (reduced || !landed) return
     const id = setInterval(() => {
       if (Date.now() < busyUntil.current) return
-      if (Math.random() < 0.6) {
-        if (petRef.current.action !== 'sleep') walk('pet', 42 + Math.random() * 38)
-      } else {
-        walk('cat', 8 + Math.random() * 26)
-      }
-    }, 4200)
+      const who = Math.random() < 0.5 ? 'pet' : 'cat'
+      const now = (who === 'pet' ? petRef : catRef).current.action
+      if (now === 'sleep') { update(who, (a) => ({ ...a, action: 'idle' })); return } // nap over
+      if (now !== 'idle') return // mid-walk or mid-pose: leave it be
+      const roll = Math.random()
+      if (roll < 0.55) walk(who, who === 'pet' ? 42 + Math.random() * 38 : 8 + Math.random() * 26)
+      else pose(who, roll < 0.8 ? 'sit' : 'stretch', roll < 0.8 ? 3600 : 1500)
+    }, 3000)
     return () => clearInterval(id)
-  }, [landed, reduced, walk])
+  }, [landed, pose, reduced, update, walk])
 
   const act = (kind: 'hi' | 'pet' | 'walk' | 'sleep') => {
     clearAll()
     setSay(null)
-    // a walk cut short by clearAll would never get its end: stand both up
-    update('pet', (p) => (p.action === 'walk' ? { ...p, action: 'idle' } : p))
-    update('cat', (c) => (c.action === 'walk' ? { ...c, action: 'idle' } : c))
+    // a walk or a pose cut short by clearAll would never get its end: stand both up
+    update('pet', (p) => (p.action === 'idle' ? p : { ...p, action: 'idle' }))
+    update('cat', (c) => (c.action === 'idle' ? c : { ...c, action: 'idle' }))
     busyUntil.current = Date.now() + 7000
     setLanded(true)
     if (kind === 'hi') {
@@ -143,21 +151,23 @@ export function Demo({ t }: { t: Strings }) {
         later(1700, () => speak('cat', t.lines.reply[i], 2200))
       })
     } else if (kind === 'pet') {
-      update('pet', (p) => ({ ...p, x: p.x, action: 'petted', dur: 0 }))
+      pose('pet', 'petted', 2800)
+      pose('cat', 'petted', 2800)
       speak('pet', pick(t.lines.petted))
-      later(2800, () => update('pet', (p) => ({ ...p, action: 'idle' })))
     } else if (kind === 'walk') {
-      const ms = walk('pet', petRef.current.x > 55 ? 40 : 82)
+      const ms = walk('pet', petRef.current.x > 62 ? 46 : 84)
+      walk('cat', catRef.current.x > 20 ? 8 : 32)
       speak('pet', pick(t.lines.walk), Math.max(2200, ms))
     } else {
       update('pet', (p) => ({ ...p, action: 'sleep', dur: 0 }))
+      update('cat', (c) => ({ ...c, action: 'sleep', dur: 0 }))
       speak('pet', pick(t.lines.sleep), 3200)
       busyUntil.current = Date.now() + 12000
     }
   }
 
   const scale = Math.max(0.42, Math.min(1.15, width / 820))
-  const catScale = scale * 0.36
+  const catScale = scale * 0.85
   const bubbleScale = Math.max(0.7, Math.min(1, width / 760))
 
   return (
@@ -213,7 +223,7 @@ export function Demo({ t }: { t: Strings }) {
           <div className={`ground ground--${platform}`}>
             <div className="actor" style={{ left: `${cat.x}%`, transitionDuration: `${cat.dur}ms` }}>
               {say?.who === 'cat' && <Bubble key={say.key} text={say.text} scale={bubbleScale} />}
-              <Sprite kind="cat" scale={catScale} flip={cat.facing < 0} still={reduced || cat.action !== 'walk'} />
+              <Sprite kind="cat" action={cat.action} scale={catScale} flip={cat.facing < 0} still={reduced} />
             </div>
             <div className={`actor ${!landed && !dropping ? 'actor--hidden' : ''} ${dropping && !landed ? 'actor--drop' : ''}`}
               style={{ left: `${pet.x}%`, transitionDuration: `${pet.dur}ms` }}>

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Builds the site's images from the app's own assets.
 
-Usage: prepare_assets.py <pet folder cut by the app's importer, with walk/, run/, ... and pet.json>
-Writes into website/public/: pet sprite strips + pets.json, the README cat strip, the sample sheet,
-the icon, the favicon and the social preview image.
+Usage: prepare_assets.py <pet folder> [<cat folder>]
+Each folder is one cut by the app's importer, with walk/, run/, ... and pet.json.
+Writes into website/public/: the pet's and the cat's sprite strips, the sample sheet, the icon,
+the favicon and the social preview image. Without a cat folder the cat only walks (the README gif).
 """
 import glob, json, os, sys
 from PIL import Image, ImageSequence
@@ -24,9 +25,9 @@ def strip(frames, out):
     return cw, ch
 
 
-def pets(src):
+def pets(src, name="pet"):
     meta = json.load(open(os.path.join(src, "pet.json")))
-    os.makedirs(os.path.join(PUB, "pet"), exist_ok=True)
+    os.makedirs(os.path.join(PUB, name), exist_ok=True)
     table = {}
     for action, info in meta["actions"].items():
         files = sorted(glob.glob(os.path.join(src, action, "frame-*.png")))
@@ -38,9 +39,8 @@ def pets(src):
         l, t = min(b[0] for b in boxes), min(b[1] for b in boxes)
         r, b = max(b[2] for b in boxes), max(b[3] for b in boxes)
         frames = [f.crop((l, t, r, b)) for f in frames]
-        cw, ch = strip(frames, os.path.join(PUB, "pet", action + ".png"))
+        cw, ch = strip(frames, os.path.join(PUB, name, action + ".png"))
         table[action] = {"frames": len(frames), "w": cw, "h": ch, "fps": info.get("fps", 8)}
-    json.dump(table, open(os.path.join(PUB, "pet", "pets.json"), "w"), indent=1)
     return table
 
 
@@ -63,8 +63,7 @@ def cat():
     frames = [f.crop(box) for f in frames]
     os.makedirs(os.path.join(PUB, "cat"), exist_ok=True)
     cw, ch = strip(frames, os.path.join(PUB, "cat", "walk.png"))
-    json.dump({"walk": {"frames": len(frames), "w": cw, "h": ch, "fps": 9}},
-              open(os.path.join(PUB, "cat", "cat.json"), "w"), indent=1)
+    return {"walk": {"frames": len(frames), "w": cw, "h": ch, "fps": 9}}
 
 
 def images():
@@ -82,11 +81,8 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     table = pets(sys.argv[1])
-    cat()
+    cats = pets(sys.argv[2], "cat") if len(sys.argv) > 2 else cat()
     images()
     # the same frame tables, for the code to import
-    cats = json.load(open(os.path.join(PUB, "cat", "cat.json")))
     os.makedirs(os.path.join(SITE, "src", "data"), exist_ok=True)
     json.dump({"pet": table, "cat": cats}, open(os.path.join(SITE, "src", "data", "sprites.json"), "w"), indent=1)
-    os.remove(os.path.join(PUB, "pet", "pets.json"))
-    os.remove(os.path.join(PUB, "cat", "cat.json"))

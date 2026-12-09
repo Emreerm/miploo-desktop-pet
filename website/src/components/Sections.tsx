@@ -166,7 +166,7 @@ export function Features({ t }: { t: Strings }) {
         </li>
         <li className="tile tile--wide">
           <div className="tile__art tile__art--dusk" aria-hidden="true">
-            <Sprite kind="cat" scale={0.42} />
+            <Sprite kind="cat" action="sit" scale={0.95} />
             <span className="withbubble"><Bubble text={t.lines.hi[3]} scale={1.25} /><Sprite kind="pet" action="idle" scale={0.95} flip /></span>
           </div>
           <TileText {...friends} />
