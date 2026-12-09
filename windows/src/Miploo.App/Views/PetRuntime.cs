@@ -135,7 +135,7 @@ internal sealed class PetRuntime
         }
         catch (Exception error)
         {
-            Write($"import: window not opened ({error.GetType().Name}: {error.Message})");
+            Write($"import: window not opened ({LogText.Failure(error)})");
         }
     }
 
@@ -166,7 +166,7 @@ internal sealed class PetRuntime
         }
         catch (Exception error)
         {
-            Write($"settings: could not be opened ({error.GetType().Name}: {error.Message})");
+            Write($"settings: could not be opened ({LogText.Failure(error)})");
             return;
         }
         if (_context.Options.DemoPets is not { } count)
@@ -192,7 +192,7 @@ internal sealed class PetRuntime
         }
         catch (Exception error)
         {
-            Write($"sample pet: install failed ({error.GetType().Name}: {error.Message})");
+            Write($"sample pet: install failed ({LogText.Failure(error)})");
         }
     }
 
@@ -340,7 +340,7 @@ internal sealed class PetRuntime
         }
         catch (Exception error)
         {
-            Write($"tour: not started ({error.GetType().Name}: {error.Message}); no first-run tour");
+            Write($"tour: not started ({LogText.Failure(error)}); no first-run tour");
         }
     }
 

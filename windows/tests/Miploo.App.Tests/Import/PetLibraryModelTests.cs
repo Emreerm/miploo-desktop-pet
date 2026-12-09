@@ -388,12 +388,17 @@ public sealed class PetLibraryModelTests : IDisposable
         var library = new PetLibrary(root.Path, new RefusingRecycleBin(), new NoSignal(), TimeSpan.FromSeconds(5));
         var pamuk = library.AddPet("Pamuk").Id;
         library.Writing(pamuk, store => TestFrames.Save(store, PetAction.Walk, WalkFrames()));
-        var model = new PetLibraryModel(library, _settings, _work);
+        var log = new List<string>();
+        var model = new PetLibraryModel(library, _settings, _work, log.Add);
         model.Open(preferredName: null);
         _work.RunAll();
         var started = _work.Started;
         model.Delete(pamuk);
         _work.RunAll();
+
+        // Review p5 I-1: the pet's id and the failure's kind, never the folder's path.
+        Assert.Equal($"import: the Recycle Bin refused {pamuk} (PetLibraryException TrashFailed, from IOException 0x80070020)",
+            Assert.Single(log));
 
         // Nothing changed, so nothing is read again.
         Assert.Equal(1, _work.Started - started);
@@ -458,6 +463,89 @@ public sealed class PetLibraryModelTests : IDisposable
         Assert.Equal(0, proceeded);
         _work.RunAll();
         Assert.Equal(["Pamuk"], Library.Pets().Select(pet => pet.Name));
+    }
+
+    // Review p5 M-4: a confirmed Delete or New Pet that arrives while an outside change is being read runs after it.
+
+    [Fact]
+    public void ADeleteAskedDuringAReloadRunsAfterIt()
+    {
+        Library.AddPet("Pamuk");
+        var second = Library.AddPet("Zeytin").Id;
+        var model = Opened();
+        model.Reload();
+        Assert.True(model.IsWorking);
+
+        model.Delete(second);
+        Assert.Equal(1, _work.Pending);
+        _work.RunAll();
+
+        Assert.Equal(["Pamuk"], Library.Pets().Select(pet => pet.Name));
+        Assert.Equal(["Pamuk"], model.Pets.Select(pet => pet.Name));
+        Assert.Null(model.Notice);
+        Assert.False(model.IsWorking);
+    }
+
+    [Fact]
+    public void ANewPetAskedDuringAReloadRunsAfterIt()
+    {
+        Library.AddPet("Pamuk");
+        var model = Opened();
+        model.Reload();
+
+        model.Add();
+        _work.RunAll();
+
+        Assert.Equal(["Pamuk", "Pet 1"], Library.Pets().Select(pet => pet.Name));
+        Assert.Equal(model.Pets.Single(pet => pet.Name == "Pet 1").Id, model.SelectedId);
+        Assert.NotNull(model.Rename);
+    }
+
+    [Fact]
+    public void ADeleteAskedDuringAReloadThatRemovesThePetDoesNothingMore()
+    {
+        Library.AddPet("Pamuk");
+        var second = Library.AddPet("Zeytin").Id;
+        var model = Opened();
+        Library.Remove(second);
+        model.Reload();
+
+        model.Delete(second);
+        _work.RunAll();
+
+        Assert.Equal(["Pamuk"], Library.Pets().Select(pet => pet.Name));
+        Assert.Equal(["Pamuk"], model.Pets.Select(pet => pet.Name));
+        Assert.Null(model.Notice);
+    }
+
+    [Fact]
+    public void RequestsQueuedDuringAReloadRunInTheOrderAsked()
+    {
+        var first = Library.AddPet("Pamuk").Id;
+        Library.AddPet("Zeytin");
+        var model = Opened();
+        model.Reload();
+
+        model.Delete(first);
+        model.Add();
+        _work.RunAll();
+
+        Assert.Equal(["Zeytin", "Pet 1"], Library.Pets().Select(pet => pet.Name));
+    }
+
+    [Fact]
+    public void AClosedWindowRunsNothingQueued()
+    {
+        Library.AddPet("Pamuk");
+        var second = Library.AddPet("Zeytin").Id;
+        var model = Opened();
+        model.Reload();
+        model.Delete(second);
+
+        model.Stop();
+        _work.RunAll();
+
+        Assert.Equal(2, Library.Pets().Count);
     }
 
     // MARK: - Outside changes (PetLibraryModel.swift:86-98, 253-280)
@@ -692,7 +780,8 @@ public sealed class PetLibraryModelTests : IDisposable
 
     private sealed class RefusingRecycleBin : IRecycleBin
     {
-        public void MoveToRecycleBin(string folderPath) => throw new IOException("The Recycle Bin refused.");
+        public void MoveToRecycleBin(string folderPath) =>
+            throw new IOException($"The Recycle Bin refused {folderPath}.", unchecked((int)0x80070020));
     }
 
     private sealed class NoSignal : IChangeSignal

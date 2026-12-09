@@ -60,6 +60,10 @@ public interface ITourStage
     /// <summary>The guide's petted, picked-up and landed events since the last call.</summary>
     IReadOnlySet<SpeechEvent> TakeGuideEvents(string id);
 
+    /// <summary>The tour wrote to the library (the sample pet, a hidden guide shown): read it again now, not only
+    /// when the watcher sees the write, so the guide starts even without a working watcher (review p5 M-3).</summary>
+    void LibraryWritten();
+
     /// <summary>Keeps the pets' ticker running for <paramref name="owner"/> while <paramref name="keep"/> (Swift
     /// <c>keepTicking</c>/<c>stopTicking</c>), so the tour is stepped even with no pet ticking.</summary>
     void KeepTicking(object owner, bool keep);

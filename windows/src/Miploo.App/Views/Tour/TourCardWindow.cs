@@ -182,6 +182,7 @@ internal sealed class TourCardWindow : OverlayWindow, ITourCard
     private Action? _onImport;
     private Action? _onDone;
     private bool _showing;
+    private bool _closed;
     private string _appliedLanguage = "";
     private long _copiedGeneration;
     private TourCardLayout? _layout;
@@ -227,7 +228,22 @@ internal sealed class TourCardWindow : OverlayWindow, ITourCard
         // A click makes the card the active window, so the keys reach it then and never before (Swift: becomes key
         // only when clicked).
         AddHandler(PointerPressedEvent, (_, _) => Activate(), RoutingStrategies.Tunnel, handledEventsToo: true);
-        Closed += (_, _) => _bitmap?.Dispose();
+        // Alt+F4 or any close the user asks of the system is Done; the window stays for the next tour (review p5
+        // M-2). The app's own Close (quitting) and a system shutdown close it.
+        Closing += (_, e) =>
+        {
+            if (KeepsOpenOnClose(e.CloseReason, e.IsProgrammatic))
+            {
+                e.Cancel = true;
+                UserAskedToClose();
+            }
+        };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _showing = false;
+            _bitmap?.Dispose();
+        };
     }
 
     protected override OverlayKind Kind => OverlayKind.Card;
@@ -260,6 +276,12 @@ internal sealed class TourCardWindow : OverlayWindow, ITourCard
         _onCopyPrompt = onCopyPrompt;
         _onImport = onImport;
         _onDone = onDone;
+        if (_closed)
+        {
+            // A closed window cannot be shown again; the tour then sees no card and ends by its limit.
+            _log?.Invoke("tour card: closed, not shown again this session");
+            return;
+        }
         _showing = true;
         Rebuild();
         MakeOverlay();
@@ -272,6 +294,20 @@ internal sealed class TourCardWindow : OverlayWindow, ITourCard
     {
         _showing = false;
         base.Hide();
+    }
+
+    /// <summary>Whether a close is the user's (Alt+F4, the system menu): kept open and turned into Done. The app's
+    /// own <see cref="Window.Close()"/> and a shutdown are not.</summary>
+    internal static bool KeepsOpenOnClose(WindowCloseReason reason, bool isProgrammatic) =>
+        reason == WindowCloseReason.WindowClosing && !isProgrammatic;
+
+    /// <summary>The user asked the system to close the card: Done, as Escape is; the tour hides it.</summary>
+    internal void UserAskedToClose()
+    {
+        if (_showing)
+        {
+            _onDone?.Invoke();
+        }
     }
 
     /// <summary>A settings change: lays the card out again when the language differs from the one shown.</summary>

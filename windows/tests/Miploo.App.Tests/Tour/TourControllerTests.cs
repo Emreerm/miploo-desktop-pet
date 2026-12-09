@@ -190,9 +190,12 @@ public sealed class TourControllerTests : IDisposable
         _work.RunOne();
         Assert.Equal("pet-1", tour.GuideId);
         Assert.Empty(_library.Shown);
+        Assert.Equal(0, _stage.LibraryWrites);
 
         _work.RunAll();
         Assert.Equal(["pet-1"], _library.Shown);
+        // The coordinator reads the library again, watcher or not (review p5 M-3).
+        Assert.Equal(1, _stage.LibraryWrites);
         _stage.Put("pet-1", "Pamuk");
         tour.Pump();
         Assert.Equal(["pet-1"], _stage.Began);
@@ -208,6 +211,8 @@ public sealed class TourControllerTests : IDisposable
         Assert.Equal(1, _library.Installs);
         Assert.True(_settings.SamplePetInstalled);
         Assert.Equal("pet-boncuk", tour.GuideId);
+        // The coordinator reads the library again, watcher or not (review p5 M-3).
+        Assert.Equal(1, _stage.LibraryWrites);
         _stage.Put("pet-boncuk", "Boncuk");
         tour.Pump();
         Assert.Equal(Line(TourStep.Hello, "Boncuk"), _stage.LastLine);
@@ -234,6 +239,7 @@ public sealed class TourControllerTests : IDisposable
         AssertEndedAndSeen(tour, seen: false);
         Assert.False(_settings.SamplePetInstalled);
         Assert.Equal(2, _stateChanges);
+        Assert.Equal(0, _stage.LibraryWrites);
     }
 
     [Fact]
@@ -245,7 +251,9 @@ public sealed class TourControllerTests : IDisposable
         _work.RunAll();
 
         AssertEndedAndSeen(tour, seen: false);
-        Assert.Contains(_log, line => line.Contains("tour", StringComparison.Ordinal) && line.Contains("disk", StringComparison.Ordinal));
+        // The failure's kind, never its message (review p5 I-1).
+        Assert.Contains(_log, line => line.Contains("tour", StringComparison.Ordinal)
+            && line.Contains("IOException 0x", StringComparison.Ordinal) && !line.Contains("disk", StringComparison.Ordinal));
         Assert.Equal(2, _stateChanges);
     }
 
@@ -310,7 +318,8 @@ public sealed class TourControllerTests : IDisposable
 
         Assert.False(tour.IsRunning);
         Assert.Equal(0, _library.Installs);
-        Assert.Contains(_log, line => line.Contains("disk", StringComparison.Ordinal));
+        Assert.Contains(_log, line => line.Contains("IOException 0x", StringComparison.Ordinal)
+            && !line.Contains("disk", StringComparison.Ordinal));
     }
 
     [Fact]

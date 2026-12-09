@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Miploo.App.Bubbles;
@@ -392,6 +393,66 @@ public sealed class TourCardWindowTests : IDisposable
             Assert.Equal(placement, card.Placement);
             Assert.Equal(lines, _log.Count);
             Assert.Equal(0, _dones);
+        });
+    }
+
+    // Review p5 M-2: Alt+F4 (any close the user asks of the system) is Done; the window stays for the next tour.
+
+    [Theory]
+    [InlineData(WindowCloseReason.WindowClosing, false, true)]
+    [InlineData(WindowCloseReason.WindowClosing, true, false)]
+    [InlineData(WindowCloseReason.ApplicationShutdown, false, false)]
+    [InlineData(WindowCloseReason.OSShutdown, false, false)]
+    [InlineData(WindowCloseReason.OwnerWindowClosing, false, false)]
+    [InlineData(WindowCloseReason.Undefined, false, false)]
+    public void OnlyAUsersCloseIsTurnedIntoDone(WindowCloseReason reason, bool programmatic, bool keeps)
+    {
+        Assert.Equal(keeps, TourCardWindow.KeepsOpenOnClose(reason, programmatic));
+    }
+
+    [Fact]
+    public void AUsersCloseOnAShownCardIsDoneAndTheCardStaysUsable()
+    {
+        Run(card =>
+        {
+            Show(card);
+
+            card.UserAskedToClose();
+
+            Assert.Equal(1, _dones);
+            card.Hide();
+            Show(card);
+            Assert.True(card.IsShowing);
+            Assert.True(card.IsVisible);
+        });
+    }
+
+    [Fact]
+    public void AUsersCloseOnAHiddenCardDoesNothing()
+    {
+        Run(card =>
+        {
+            Show(card);
+            card.Hide();
+
+            card.UserAskedToClose();
+
+            Assert.Equal(0, _dones);
+        });
+    }
+
+    [Fact]
+    public void ACardClosedAnywayIsNotShownAgainAndSaysSo()
+    {
+        Run(card =>
+        {
+            Show(card);
+            card.Close();
+
+            Show(card);
+
+            Assert.False(card.IsShowing);
+            Assert.Contains(_log, line => line.StartsWith("tour card: closed", StringComparison.Ordinal));
         });
     }
 }

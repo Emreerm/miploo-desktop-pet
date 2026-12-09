@@ -7,8 +7,9 @@ namespace Miploo.App.Shell.Import;
 /// core (<see cref="PetSelection"/>, <see cref="PetName"/>, <see cref="RenameSession"/>); this only applies them.
 /// <para>Port differences: every library call runs through <see cref="IImportWork"/> (the Mac calls the library on the
 /// main thread); one change runs at a time (<see cref="IsWorking"/>), and New Pet, Delete and a rename commit asked
-/// for meanwhile are ignored, as the window's buttons are disabled then; a <see cref="Reload"/> asked for meanwhile
-/// runs once after it. Ending a rename takes the action to run next (<see cref="EndRename"/>) instead of returning
+/// for during another change of the window's own are ignored (a second click); a <see cref="Reload"/> asked for
+/// meanwhile runs once after it. New Pet and Delete asked for while an outside change is read (a reload) run after it,
+/// in order, each checked again then (review p5 M-4: a confirmed Delete must not vanish). Ending a rename takes the action to run next (<see cref="EndRename"/>) instead of returning
 /// whether it may run, because a commit finishes later. Outside changes arrive as <see cref="Reload"/> calls from the
 /// window (the coordinator's library reload), not through notifications of its own.</para>
 /// <para>Call every member on the UI thread. <see cref="Changed"/> is raised after every change, on the UI thread.</para>
@@ -24,6 +25,9 @@ public sealed class PetLibraryModel
     private IReadOnlyDictionary<string, PetFingerprint> _fingerprints = new Dictionary<string, PetFingerprint>();
     private LocalizedText? _notice;
     private bool _reloadAgain;
+    private bool _reloading;
+    private bool _runningWaiting;
+    private readonly Queue<Action> _afterReload = new();
     private bool _stopped;
     private int _thumbnailGeneration;
 
@@ -147,7 +151,8 @@ public sealed class PetLibraryModel
             return;
         }
         IReadOnlyList<PetRecord> records = [];
-        Change(() => records = ReadPets(_library, PetSelection.Occasion.OutsideChange), failure => ApplyRead(records, failure));
+        Change(() => records = ReadPets(_library, PetSelection.Occasion.OutsideChange), failure => ApplyRead(records, failure),
+            isReload: true);
     }
 
     // MARK: - Changes (PetLibraryModel.swift:102-204)
@@ -257,6 +262,10 @@ public sealed class PetLibraryModel
         {
             return;
         }
+        if (WaitForReload(Add))
+        {
+            return;
+        }
         PetRecord? added = null;
         IReadOnlyList<PetRecord> records = [];
         Exception? readFailure = null;
@@ -286,6 +295,10 @@ public sealed class PetLibraryModel
         {
             return;
         }
+        if (WaitForReload(() => Delete(id)))
+        {
+            return;
+        }
         var before = Pets;
         IReadOnlyList<PetRecord> records = [];
         Exception? readFailure = null;
@@ -301,7 +314,7 @@ public sealed class PetLibraryModel
                 case null:
                     break;
                 case PetLibraryException { Error.Kind: PetLibraryErrorKind.TrashFailed }:
-                    _log?.Invoke($"import: the Recycle Bin refused {id} ({failure.InnerException?.GetType().Name}: {failure.InnerException?.Message})");
+                    _log?.Invoke($"import: the Recycle Bin refused {id} ({LogText.Failure(failure)})");
                     _notice = failed;
                     return;
                 case PetLibraryException { Error.Kind: PetLibraryErrorKind.UnknownPet }:
@@ -323,13 +336,14 @@ public sealed class PetLibraryModel
 
     /// <summary>Runs one library job unless one is running or the window closed; afterwards runs a reload asked for
     /// meanwhile.</summary>
-    private void Change(Action background, Action<Exception?> thenOnUi)
+    private void Change(Action background, Action<Exception?> thenOnUi, bool isReload = false)
     {
         if (_stopped || IsWorking)
         {
             return;
         }
         IsWorking = true;
+        _reloading = isReload;
         _work.Run(background, failure =>
         {
             IsWorking = false;
@@ -339,12 +353,40 @@ public sealed class PetLibraryModel
             }
             thenOnUi(failure);
             Raise();
+            // Asked for during a reload: each checks itself again (the reload may have removed the pet); the first
+            // starts its change and the others wait behind it again, in order.
+            var waiting = _afterReload.ToList();
+            _afterReload.Clear();
+            _runningWaiting = true;
+            try
+            {
+                foreach (var request in waiting)
+                {
+                    request();
+                }
+            }
+            finally
+            {
+                _runningWaiting = false;
+            }
             if (_reloadAgain)
             {
                 _reloadAgain = false;
                 Reload();
             }
         });
+    }
+
+    /// <summary>While a reload is read, keeps <paramref name="request"/> for after it (and a request that waited
+    /// for one behind the change the one before it started); true when kept.</summary>
+    private bool WaitForReload(Action request)
+    {
+        if (!IsWorking || !(_reloading || _runningWaiting))
+        {
+            return false;
+        }
+        _afterReload.Enqueue(request);
+        return true;
     }
 
     /// <summary>The Mac's <c>reload</c> after its read: tells about a removed selected pet, then applies.</summary>
@@ -394,7 +436,7 @@ public sealed class PetLibraryModel
     /// <summary>A library that cannot be read keeps what is on screen and disables the strip and Save.</summary>
     private void Fail(Exception error)
     {
-        _log?.Invoke($"import: could not read the pet library ({error.GetType().Name}: {error.Message})");
+        _log?.Invoke($"import: could not read the pet library ({LogText.Failure(error)})");
         LibraryProblem = PetSelection.LibraryProblemKey(error);
         CloseRename();
     }
@@ -407,7 +449,7 @@ public sealed class PetLibraryModel
             Fail(error);
             return;
         }
-        _log?.Invoke($"import: pet change failed ({error?.GetType().Name}: {error?.Message})");
+        _log?.Invoke($"import: pet change failed ({LogText.Failure(error)})");
         _notice = message;
         Reload();
     }

@@ -71,8 +71,11 @@ public sealed class RecycleBinTests : IDisposable
     [Fact]
     public void AMissingFolderThrowsAndCreatesNothingInTrash()
     {
-        Assert.ThrowsAny<IOException>(() =>
+        var error = Assert.ThrowsAny<IOException>(() =>
             new TrashFolderRecycleBin(_root.Path).MoveToRecycleBin(Path.Combine(_root.Path, "pets", "gone")));
+        // Review p5 I-1: the folder's name, never its full path.
+        Assert.Contains("gone", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(_root.Path, error.Message, StringComparison.Ordinal);
         var trash = Path.Combine(_root.Path, ".trash");
         Assert.False(Directory.Exists(trash));
     }
@@ -166,6 +169,17 @@ public sealed class RecycleBinTests : IDisposable
 
     [Fact]
     public void ANullPathIsRefused() => Assert.Throws<ArgumentNullException>(() => RecycleBinRequest.For(null!));
+
+    [Fact]
+    public void ARefusalNamesTheFolderAndTheCodeButNotThePath()
+    {
+        var error = RecycleBinRequest.Refused(@"C:\Users\ayse\AppData\Roaming\Miploo\pets\pet-abc", 0x7C,
+            aborted: true);
+
+        Assert.Equal("The Recycle Bin did not take pet-abc (SHFileOperation 0x7C, cancelled).", error.Message);
+        Assert.Equal("The Recycle Bin did not take pet-abc (SHFileOperation 0x4C7).",
+            RecycleBinRequest.Refused(@"C:\data\pets\pet-abc\", 1223, aborted: false).Message);
+    }
 
     [Fact]
     public void ResultsOtherThanSuccessAreFailures()

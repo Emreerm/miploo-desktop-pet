@@ -31,7 +31,8 @@ public sealed class TrashFolderRecycleBin : IRecycleBin
         var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));
         if (!Directory.Exists(folder))
         {
-            throw new DirectoryNotFoundException($"No folder to move to the trash: {folder}");
+            // The folder's name only: the full path holds the user name and may reach the log (review p5 I-1).
+            throw new DirectoryNotFoundException($"No folder to move to the trash: {Path.GetFileName(folder)}");
         }
         Directory.CreateDirectory(_trash);
         var name = Path.GetFileName(folder);

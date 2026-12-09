@@ -385,6 +385,35 @@ public sealed class CoordinatorTourTests : IDisposable
         Assert.Equal(!guided, met);
     }
 
+    // What the tour asks
+
+    [Fact]
+    public void AfterTheTourWritesTheLibraryItIsReadWithoutTheWatcher()
+    {
+        // Review p5 M-3: no watcher runs here; the sample pet the tour installed still starts.
+        Start(1);
+        var sample = _library.Library.AddPet("Boncuk");
+        _library.Library.Writing(sample.Id, store =>
+        {
+            TestFrames.Save(store, PetAction.Walk, [Frame(4, 4, 12, 10), Frame(4, 3, 12, 11)]);
+            TestFrames.Save(store, PetAction.Idle, [Frame(4, 4, 12, 10), Frame(4, 3, 12, 11)]);
+        });
+        Assert.False(Stage.IsLoaded(sample.Id));
+
+        Stage.LibraryWritten();
+        for (var round = 0; _ui.Pending > 0 || _background.Count > 0; round++)
+        {
+            Assert.True(round < 20, "The reload never settled.");
+            _ui.RunPending();
+            while (_background.TryDequeue(out var work))
+            {
+                work();
+            }
+        }
+
+        Assert.True(Stage.IsLoaded(sample.Id));
+    }
+
     // What the tour reads
 
     [Fact]

@@ -141,7 +141,7 @@ public sealed class TourController : ITourHost
             }
             if (failure is not null)
             {
-                Log($"tour: not started, the library is unreadable ({failure.GetType().Name}: {failure.Message})");
+                Log($"tour: not started, the library is unreadable ({LogText.Failure(failure)})");
                 SetState(State.Idle);
                 return;
             }
@@ -199,15 +199,19 @@ public sealed class TourController : ITourHost
         {
             if (failure is not null)
             {
-                Log($"tour: the sample pet could not be installed ({failure.GetType().Name}: {failure.Message})");
+                Log($"tour: the sample pet could not be installed ({LogText.Failure(failure)})");
             }
             else if (installed is null)
             {
                 Log("tour: the sample pet was not installed, the library has a pet now");
             }
-            else if (_persists)
+            else
             {
-                _settings.SamplePetInstalled = true;
+                _stage.LibraryWritten();
+                if (_persists)
+                {
+                    _settings.SamplePetInstalled = true;
+                }
             }
             if (!ReferenceEquals(_state, installing))
             {
@@ -224,15 +228,17 @@ public sealed class TourController : ITourHost
         });
     }
 
-    /// <summary>Shows a pet hidden on its own, off the UI thread; the reload that follows starts it (Swift :149-160).
-    /// </summary>
+    /// <summary>Shows a pet hidden on its own, off the UI thread; the reload that follows starts it (Swift :149-160),
+    /// asked for here as well as by the watcher.</summary>
     private void ShowPet(string id) =>
         _work.Run(() => _library.ShowPet(id), failure =>
         {
             if (failure is not null)
             {
-                Log($"tour: could not show the guide ({failure.GetType().Name}: {failure.Message})");
+                Log($"tour: could not show the guide ({LogText.Failure(failure)})");
+                return;
             }
+            _stage.LibraryWritten();
         });
 
     private void Wait(string guide)

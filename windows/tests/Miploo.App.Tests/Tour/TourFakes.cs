@@ -83,6 +83,11 @@ internal sealed class FakeStage : ITourStage
         return events;
     }
 
+    /// <summary>Times the tour asked for the library to be read again.</summary>
+    public int LibraryWrites { get; private set; }
+
+    public void LibraryWritten() => LibraryWrites++;
+
     public void KeepTicking(object owner, bool keep)
     {
         if (keep)

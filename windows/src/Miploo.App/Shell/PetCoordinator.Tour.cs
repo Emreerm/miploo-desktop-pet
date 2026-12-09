@@ -36,7 +36,7 @@ public sealed partial class PetCoordinator : ITourStage
         catch (Exception error)
         {
             _errors.Report($"tour|{error.GetType().Name}",
-                FormattableString.Invariant($"tour: a step failed ({error.GetType().Name}: {error.Message})"));
+                FormattableString.Invariant($"tour: a step failed ({LogText.Failure(error)})"));
         }
     }
 
@@ -75,6 +75,8 @@ public sealed partial class PetCoordinator : ITourStage
             SpeechFailed(entry, error);
         }
     }
+
+    void ITourStage.LibraryWritten() => RequestReload();
 
     double ITourStage.Now => PetNow(_platform.Clock.Seconds);
 

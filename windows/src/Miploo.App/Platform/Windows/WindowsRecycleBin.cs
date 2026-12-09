@@ -21,8 +21,7 @@ public sealed class WindowsRecycleBin : IRecycleBin
         var (result, aborted) = NativeMethods.FileOperation(request);
         if (!RecycleBinRequest.Succeeded(result, aborted))
         {
-            throw new IOException(
-                $"The Recycle Bin did not take {folderPath} (SHFileOperation 0x{result:X}{(aborted ? ", cancelled" : "")}).");
+            throw RecycleBinRequest.Refused(folderPath, result, aborted);
         }
     }
 }
@@ -51,6 +50,18 @@ public sealed record RecycleBinRequest(uint Function, string From, ushort Flags)
     public const ushort FOF_WANTNUKEWARNING = 0x4000;
 
     public const ushort RecycleFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;
+
+    /// <summary>The error for a move that failed: the folder's name (the pet's id) and the operation's code, never the
+    /// full path, which holds the Windows user name and may reach the log (review p5 I-1).</summary>
+    public static IOException Refused(string folderPath, int result, bool aborted)
+    {
+        ArgumentNullException.ThrowIfNull(folderPath);
+        // Both separators on every system (the tests run on macOS too).
+        var trimmed = folderPath.TrimEnd('\\', '/');
+        var name = trimmed[(trimmed.LastIndexOfAny(['\\', '/']) + 1)..];
+        return new IOException(FormattableString.Invariant(
+            $"The Recycle Bin did not take {name} (SHFileOperation 0x{result:X}{(aborted ? ", cancelled" : "")})."));
+    }
 
     /// <summary>The request for <paramref name="folderPath"/>: its full path without a trailing separator, ended by two
     /// nulls (the list <c>pFrom</c> takes).</summary>
