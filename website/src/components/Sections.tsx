@@ -253,7 +253,6 @@ export function Cta({ t }: { t: Strings }) {
     <section className="cta">
       <h2 className="h2 cta__title">{t.cta.title}</h2>
       <Downloads t={t} />
-      <div className="cta__walk" aria-hidden="true"><Sprite kind="pet" action="walk" scale={0.5} /></div>
     </section>
   )
 }
@@ -262,7 +261,10 @@ export function Footer({ t }: { t: Strings }) {
   const ext = { target: '_blank', rel: 'noopener noreferrer' }
   return (
     <footer className="foot">
-      <div className="foot__nap" aria-hidden="true"><Sprite kind="cat" action="sleep" scale={0.62} /></div>
+      <div className="foot__walk" aria-hidden="true">
+        <Sprite kind="pet" action="walk" scale={0.5} className="foot__dog" />
+        <Sprite kind="cat" action="walk" scale={0.46} flip className="foot__cat" />
+      </div>
       <div className="foot__grid">
         <div className="foot__brand">
           <a className="brand" href="#top" aria-label="Miploo">

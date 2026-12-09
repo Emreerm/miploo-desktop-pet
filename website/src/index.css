@@ -412,12 +412,9 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
 .plat dt { color: var(--dim); font-size: 15px; }
 .plat dd { font-weight: 600; }
 
-/* ---------- final call: no panel, the dog walks along the footer's edge ---------- */
-.cta { position: relative; margin: 24px 0 0; padding: 72px 0 132px; text-align: center; }
+/* ---------- final call: no panel ---------- */
+.cta { margin: 24px 0 0; padding: 72px 0 150px; text-align: center; }
 .cta__title { margin-bottom: 34px; }
-.cta__walk { position: absolute; left: 0; right: 0; bottom: 0; height: 90px; pointer-events: none; }
-.cta__walk .sprite { position: absolute; bottom: 0; animation: play var(--dur) steps(var(--frames)) infinite, stroll 30s linear infinite; }
-@keyframes stroll { from { left: -120px; } to { left: 100%; } }
 
 /* ---------- footer ---------- */
 /* like the header: the band spans the window, its content keeps the page width */
@@ -432,7 +429,13 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
     linear-gradient(90deg, #ffffff0a 1px, transparent 1px) 0 0 / 44px 44px,
     linear-gradient(#241a78, #150e4d);
 }
-.foot__nap { position: absolute; right: calc(var(--gutter) + 64px); bottom: calc(100% - 3px); pointer-events: none; }
+/* the pets cross the whole window along the band's top edge, in opposite directions */
+.foot__walk { position: absolute; left: 0; right: 0; bottom: 100%; height: 96px; overflow: hidden; pointer-events: none; }
+.foot__walk .sprite { position: absolute; bottom: 0; }
+.foot__dog { animation: play var(--dur) steps(var(--frames)) infinite, stroll 34s linear infinite; }
+.foot__cat { animation: play var(--dur) steps(var(--frames)) infinite, stroll-back 46s linear -12s infinite; }
+@keyframes stroll { from { left: -120px; } to { left: 100%; } }
+@keyframes stroll-back { from { left: 100%; } to { left: -120px; } }
 .foot__grid { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 40px; }
 .foot .brand span { font-size: 32px; }
 .foot .brand img { border-radius: 10px; }
@@ -484,7 +487,7 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   .tile__art .bubble { left: 38%; }
   .plat__body { padding: 20px; }
   .plat dl { gap: 0 14px; }
-  .cta { padding: 48px 0 120px; }
+  .cta { padding: 48px 0 130px; }
   .stars i:nth-child(n + 2) { display: none; }
   .stars i:nth-child(1) { top: 4%; }
 }
@@ -492,7 +495,8 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .reveal { animation: none; opacity: 1; transform: none; }
-  .sprite, .cta__walk .sprite, .stars i, .paw { animation: none; }
-  .cta__walk .sprite { left: 70%; }
+  .sprite, .foot__walk .sprite, .stars i, .paw { animation: none; }
+  .foot__dog { left: 62%; }
+  .foot__cat { left: 24%; }
   .actor, .bubble, .appmenu { transition: none; animation: none; }
 }
