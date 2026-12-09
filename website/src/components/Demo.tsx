@@ -36,11 +36,9 @@ export function Demo({ t }: { t: Strings }) {
   const reduced = useReducedMotion()
   const clock = useClock()
   const [platform, setPlatform] = useState<Platform>('mac')
-  const [pet, setPet] = useState<Actor>({ x: 60, facing: -1, action: 'fall', dur: 0 })
+  const [pet, setPet] = useState<Actor>({ x: 60, facing: -1, action: 'idle', dur: 0 })
   const [cat, setCat] = useState<Actor>({ x: 24, facing: 1, action: 'idle', dur: 0 })
   const [say, setSay] = useState<Say>(null)
-  const [landed, setLanded] = useState(false)
-  const [dropping, setDropping] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [width, setWidth] = useState(900)
@@ -98,27 +96,9 @@ export function Demo({ t }: { t: Strings }) {
     return () => ro.disconnect()
   }, [])
 
-  // the pet drops in the first time the demo comes into view
-  useEffect(() => {
-    const el = stage.current
-    if (!el || landed) return
-    const io = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return
-      io.disconnect()
-      setDropping(true)
-      later(reduced ? 0 : 650, () => {
-        setLanded(true)
-        update('pet', (a) => ({ ...a, action: 'idle' }))
-        speak('pet', pick(t.lines.landed))
-      })
-    }, { threshold: 0.45 })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [landed, later, reduced, speak, t, update])
-
   // a little life of their own while nobody is playing
   useEffect(() => {
-    if (reduced || !landed) return
+    if (reduced) return
     const id = setInterval(() => {
       if (Date.now() < busyUntil.current) return
       const who = Math.random() < 0.5 ? 'pet' : 'cat'
@@ -130,7 +110,7 @@ export function Demo({ t }: { t: Strings }) {
       else pose(who, roll < 0.8 ? 'sit' : 'stretch', roll < 0.8 ? 3600 : 1500)
     }, 3000)
     return () => clearInterval(id)
-  }, [landed, pose, reduced, update, walk])
+  }, [pose, reduced, update, walk])
 
   const act = (kind: 'hi' | 'pet' | 'walk' | 'sleep') => {
     clearAll()
@@ -139,7 +119,6 @@ export function Demo({ t }: { t: Strings }) {
     update('pet', (p) => (p.action === 'idle' ? p : { ...p, action: 'idle' }))
     update('cat', (c) => (c.action === 'idle' ? c : { ...c, action: 'idle' }))
     busyUntil.current = Date.now() + 7000
-    setLanded(true)
     if (kind === 'hi') {
       const i = Math.floor(Math.random() * t.lines.hi.length)
       const a = walk('cat', 30)
@@ -225,7 +204,7 @@ export function Demo({ t }: { t: Strings }) {
               {say?.who === 'cat' && <Bubble key={say.key} text={say.text} scale={bubbleScale} />}
               <Sprite kind="cat" action={cat.action} scale={catScale} flip={cat.facing < 0} still={reduced} />
             </div>
-            <div className={`actor ${!landed && !dropping ? 'actor--hidden' : ''} ${dropping && !landed ? 'actor--drop' : ''}`}
+            <div className="actor"
               style={{ left: `${pet.x}%`, transitionDuration: `${pet.dur}ms` }}>
               {say?.who === 'pet' && <Bubble key={say.key} text={say.text} scale={bubbleScale} />}
               <Sprite kind="pet" action={pet.action} scale={scale} flip={pet.facing < 0} still={reduced} />

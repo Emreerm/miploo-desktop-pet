@@ -31,7 +31,6 @@ const tr = {
     sceneLabel: 'Masaüstünde yürüyen bir kaniş ve bir kedi',
   },
   lines: {
-    landed: ['Of! İndim.', 'Ta-da!', 'Tam on puan!', 'Sağ salim indim.'],
     petted: ['Mırr… devam et', 'Tam orası!', 'Biraz daha, lütfen…', 'Oh, ne güzel!', 'Mutluluktan eridim…'],
     hi: ['Selam! Nereye böyle?', 'Naber, nasılsın?', 'Aa, ne tesadüf!', 'Selam komşu!'],
     reply: ['Şöyle bir turluyorum.', 'İyilik, sağlık!', 'Ekran küçük, olur böyle.', 'Sana da selam komşu!'],
@@ -111,7 +110,6 @@ const en: Strings = {
     sceneLabel: 'A poodle and a cat walking on a desktop',
   },
   lines: {
-    landed: ['Oof. Landed.', 'Ta-da!', 'Stuck the landing!', 'Ten out of ten.'],
     petted: ['Purr… don’t stop', 'Right there!', 'A little more, please…', 'Best day ever!', 'Mmm, so nice…'],
     hi: ['Oh, hi there!', 'Look who’s here!', 'How’s it going?', 'Hello, neighbor!'],
     reply: ['Hey! Fancy meeting you!', 'Live and in pixels!', 'Pretty paw-some, thanks!', 'Howdy, neighbor!'],

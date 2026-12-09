@@ -245,13 +245,6 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   transform: translateX(-50%);
   transition-property: left; transition-timing-function: linear;
 }
-.actor--hidden { opacity: 0; }
-.actor--drop { animation: drop 0.65s cubic-bezier(0.5, 0, 1, 1) both; }
-@keyframes drop {
-  from { transform: translate(-50%, -360px); }
-  to { transform: translate(-50%, 0); }
-}
-
 /* sprites: one strip per action, stepped through */
 .sprite {
   background-repeat: no-repeat;
@@ -486,5 +479,5 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   .reveal { animation: none; opacity: 1; transform: none; }
   .sprite, .cta__walk .sprite, .stars i, .paw { animation: none; }
   .cta__walk .sprite { left: 70%; }
-  .actor, .actor--drop, .bubble, .appmenu { transition: none; animation: none; }
+  .actor, .bubble, .appmenu { transition: none; animation: none; }
 }
