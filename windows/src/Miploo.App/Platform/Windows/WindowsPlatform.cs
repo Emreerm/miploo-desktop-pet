@@ -15,7 +15,7 @@ public sealed class WindowsPlatform : IPlatform
         var executable = Platform.StartWithWindows.ExecutableFor(Environment.ProcessPath, Path.GetTempPath());
         if (executable is null)
         {
-            log.Write($"start with Windows: unavailable for {Environment.ProcessPath ?? "an unknown executable"} (the dotnet host, or a copy under the temp folder such as an opened zip)");
+            log.Write(Platform.StartWithWindows.UnavailableLine(Environment.ProcessPath));
         }
         StartWithWindows = new StartWithWindows(new WindowsRunKey(), executable, log.Write);
     }

@@ -153,7 +153,7 @@ public sealed class LibraryWatcher : IDisposable
             {
                 return;
             }
-            Log($"library watch failed ({error?.GetType().Name ?? "unknown error"}: {error?.Message}); watching again in {RetryDelay.TotalSeconds:0} s");
+            Log($"library watch failed ({LogText.Failure(error)}); watching again in {RetryDelay.TotalSeconds:0} s");
             if (!_pendingCallsBack)
             {
                 Schedule(RetryDelay, callBack: false);
@@ -266,7 +266,7 @@ public sealed class LibraryWatcher : IDisposable
             {
                 lock (_lock)
                 {
-                    Log($"library reload failed ({error.GetType().Name}: {error.Message})");
+                    Log($"library reload failed ({LogText.Failure(error)})");
                 }
             }
         }

@@ -1027,6 +1027,21 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(2, Warnings().Count(line => line.Contains("language could not be applied", StringComparison.Ordinal)));
     }
 
+    /// <summary>Part 6 task 1: the warning names the error's kind, never its message.</summary>
+    [Fact]
+    public void AFailingHandOverLogsTheKindNotTheMessage()
+    {
+        var store = new SettingsStore(FilePath, new LaunchOptions(), Warn,
+            applyLanguage: _ => throw LeakyErrors.Bug());
+        _stores.Add(store);
+
+        store.Language = AppLanguage.Turkish;
+
+        var lines = Warnings().Where(line => line.Contains("language could not be applied", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(lines);
+        Assert.All(lines, line => LeakyErrors.AssertKindOnly(line, nameof(InvalidOperationException)));
+    }
+
     // The app's stop path (review p4-2 I-3, M-6)
 
     /// <summary>A menu choice made just before Quit is on disk when the stop path returns, even when the write is
@@ -1104,7 +1119,7 @@ public sealed class SettingsStoreTests : IDisposable
 
         var written = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
         Assert.True(written["isHidden"]!.GetValue<bool>());
-        Assert.Contains(Warnings(), line => line.Contains("writer bug", StringComparison.Ordinal));
+        Assert.Contains(Warnings(), line => line.Contains("the writer failed (InvalidOperationException 0x", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -70,7 +70,7 @@ public static class BubbleDump
         }
         catch (Exception failure)
         {
-            error.WriteLine($"dump-bubble: failed ({failure.GetType().Name}: {failure.Message})");
+            error.WriteLine($"dump-bubble: failed ({LogText.Failure(failure)})");
             return Failed;
         }
     }

@@ -46,6 +46,16 @@ public sealed class LogTextTests
         Assert.Equal(3, text.Split(", from ").Length);
     }
 
+    /// <summary>Part 6 task 1: a Win32 error's HRESULT is always E_FAIL; its system error code is what tells kinds
+    /// apart (5 access denied, 1400 invalid window), so it is named too. The message is still not.</summary>
+    [Fact]
+    public void AWin32ErrorNamesItsSystemCode()
+    {
+        var error = new System.ComponentModel.Win32Exception(1400, "Invalid window handle for " + UserPath);
+
+        Assert.Equal("Win32Exception 0x80004005 code 1400", LogText.Failure(error));
+    }
+
     [Fact]
     public void NoErrorIsUnknown()
     {

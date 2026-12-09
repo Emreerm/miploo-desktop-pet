@@ -174,7 +174,7 @@ public sealed class TrayCommands
         catch (Exception error) when (error is PetLibraryException or PetStoreException or FileLockException
                                       || FileErrors.IsFileSystem(error))
         {
-            _warn($"{what} ({error.GetType().Name}: {error.Message})");
+            _warn($"{what} ({LogText.Failure(error)})");
         }
     }
 }

@@ -177,6 +177,43 @@ public sealed class StartWithWindowsTests
         Assert.Equal(0, _key.Reads + _key.Writes + _key.Deletes);
     }
 
+    /// <summary>Part 6 task 1: the warnings name the error's kind, never its message.</summary>
+    [Fact]
+    public void ARefusalLogsTheKindNotThePath()
+    {
+        _key.WriteFails = LeakyErrors.Access();
+        var start = Make();
+
+        start.Set(true);
+
+        LeakyErrors.AssertKindOnly(Assert.Single(_warnings), nameof(UnauthorizedAccessException));
+    }
+
+    [Fact]
+    public void AnUnreadableApprovalLogsTheKindNotThePath()
+    {
+        _key.Values["Miploo"] = $"\"{Exe}\"";
+        _key.ApprovalReadFails = LeakyErrors.Io();
+
+        _ = Make().State;
+
+        LeakyErrors.AssertKindOnly(Assert.Single(_warnings), nameof(IOException));
+    }
+
+    /// <summary>The line logged when no Run value may be written names the exe, never its folder (which holds the
+    /// Windows user name).</summary>
+    [Theory]
+    [InlineData(@"C:\Users\Ada.Lovelace\AppData\Local\Temp\Temp1_Miploo.zip\Miploo.exe", "Miploo.exe")]
+    [InlineData(@"C:\Users\Ada.Lovelace\.dotnet\dotnet.exe", "dotnet.exe")]
+    [InlineData(null, "an unknown executable")]
+    public void TheUnavailableLineNamesTheExeOnly(string? processPath, string named)
+    {
+        var line = StartWithWindows.UnavailableLine(processPath);
+
+        Assert.Contains($"unavailable for {named} (", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(LeakyErrors.UserName, line, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AProgrammingErrorIsNotSwallowed()
     {

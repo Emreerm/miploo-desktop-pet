@@ -21,15 +21,16 @@ internal static class WindowsSessionLock
             var desktop = NativeMethods.OpenInputDesktop(0, false, NativeMethods.DESKTOP_READOBJECTS);
             if (desktop == 0)
             {
-                var error = Marshal.GetLastPInvokeError();
+                var code = Marshal.GetLastPInvokeError();
                 // p3-6 re-review c: an unexpected error reads as not locked; the first of each code goes to the log
-                // (the presence monitor reports a throwing lock source, and reads it as not locked).
-                if (Unexpected.FirstSighting(false, error))
+                // (the presence monitor reports a throwing lock source, and reads it as not locked; the log line
+                // names the code through LogText, not this message).
+                if (Unexpected.FirstSighting(false, code))
                 {
-                    throw new Win32Exception(error, FormattableString.Invariant(
-                        $"OpenInputDesktop failed with error {error}; the session reads as not locked"));
+                    throw new Win32Exception(code, FormattableString.Invariant(
+                        $"OpenInputDesktop failed with error {code}; the session reads as not locked"));
                 }
-                return InputDesktop.IsLocked(false, error, null);
+                return InputDesktop.IsLocked(false, code, null);
             }
             try
             {

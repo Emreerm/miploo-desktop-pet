@@ -78,7 +78,7 @@ public sealed partial class PetCoordinator
         {
             _languageReadAt = now;
             _errors.Report($"language|{error.GetType().Name}", FormattableString.Invariant(
-                $"language: could not be read ({error.GetType().Name}: {error.Message}); the last one ({_language}) is kept"));
+                $"language: could not be read ({LogText.Failure(error)}); the last one ({_language}) is kept"));
         }
     }
 
@@ -134,7 +134,7 @@ public sealed partial class PetCoordinator
         {
             return;
         }
-        var what = $"{error.GetType().Name}: {error.Message}";
+        var what = LogText.Failure(error);
         _errors.Report($"speech|{entry.Id}|{error.GetType().Name}",
             FormattableString.Invariant($"pet {entry.Id}: speech turned off after an error ({what})"));
         EndSpeech(entry);

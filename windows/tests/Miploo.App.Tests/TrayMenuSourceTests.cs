@@ -208,7 +208,7 @@ public sealed class TrayMenuRefreshTests
         var refresh = Make(() =>
         {
             _builds++;
-            return fail ? throw new InvalidOperationException("bug") : [TrayMenuItem.Item("ok", TrayCommand.Quit.Instance)];
+            return fail ? throw LeakyErrors.Bug() : [TrayMenuItem.Item("ok", TrayCommand.Quit.Instance)];
         });
 
         refresh.Request();
@@ -218,7 +218,8 @@ public sealed class TrayMenuRefreshTests
         _work.RunAll();
         _ui.RunAll();
 
-        Assert.Contains("bug", Assert.Single(_warnings), StringComparison.Ordinal);
+        // Part 6 task 1: the kind, never the message.
+        LeakyErrors.AssertKindOnly(Assert.Single(_warnings), nameof(InvalidOperationException));
         Assert.Equal("ok", Assert.Single(_applied)[0].Text);
     }
 }

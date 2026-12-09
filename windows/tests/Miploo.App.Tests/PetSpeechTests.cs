@@ -339,7 +339,8 @@ public sealed class PetSpeechTests : IDisposable
         Assert.Empty(started);
         Assert.Null(driver.Speech.Session);
         Assert.Single(log);
-        Assert.Contains("no sprite", log[0]);
+        Assert.Contains("InvalidDataException 0x", log[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("no sprite", log[0], StringComparison.Ordinal);
         Assert.True(driver.Floor.Arbiter.Claim("pet-2", driver.Now, driver.Now + 1));
     }
 

@@ -134,7 +134,7 @@ internal sealed class AppSettings
             {
                 if (attempt >= attempts)
                 {
-                    return new Contents(FileState.Unreadable, [], $"{error.GetType().Name}: {error.Message}");
+                    return new Contents(FileState.Unreadable, [], LogText.Failure(error));
                 }
                 Thread.Sleep(20 << (attempt - 1));
             }
@@ -230,7 +230,7 @@ internal sealed class AppSettings
         }
         catch (Exception error) when (FileErrors.IsFileSystem(error))
         {
-            _warn?.Invoke($"settings: {keys} not saved ({error.GetType().Name}: {error.Message})");
+            _warn?.Invoke($"settings: {keys} not saved ({LogText.Failure(error)})");
             return false;
         }
         _values = updated;

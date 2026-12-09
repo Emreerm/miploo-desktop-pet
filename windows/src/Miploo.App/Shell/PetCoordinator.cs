@@ -126,12 +126,12 @@ public sealed partial class PetCoordinator
         _errors = new ErrorThrottle(() => platform.Clock.Seconds, line => _log?.Write(line));
         // Steps catch their own exceptions; this hears anything else the ticker runs (later after-tick work).
         _ticker.OnError = error => _errors.Report($"ticker|{error.GetType().Name}",
-            FormattableString.Invariant($"ticker: {error.GetType().Name}: {error.Message}"));
+            FormattableString.Invariant($"ticker: {LogText.Failure(error)}"));
         var launch = platform.Clock.Seconds;
         _visibility = new Visibility(
             FullScreenDemo.Watch(platform.FullScreen, demoFullScreen, launch, () => platform.Clock.Seconds),
             error => _errors.Report($"fullscreen|{error.GetType().Name}",
-                FormattableString.Invariant($"full screen: the watch failed ({error.GetType().Name}: {error.Message}); read as not covered")),
+                FormattableString.Invariant($"full screen: the watch failed ({LogText.Failure(error)}); read as not covered")),
             // The lock as presence last read it (once a second, the same Win32 reading; p3-6 re-review R1).
             () => _presence?.IsLocked ?? false,
             platform.FullScreen.Describe);
@@ -142,7 +142,7 @@ public sealed partial class PetCoordinator
             _presence = PresenceMonitor.Make(presence.Demo, platform.IdleTime, presence.WallClock, platform.Clock.Seconds,
                 () => platform.Clock.Seconds,
                 error => _errors.Report($"presence|{error.GetType().Name}",
-                    FormattableString.Invariant($"presence: a source failed ({error.GetType().Name}: {error.Message}); the sample changes nothing")),
+                    FormattableString.Invariant($"presence: a source failed ({LogText.Failure(error)}); the sample changes nothing")),
                 () => platform.SessionLocked);
         }
     }
@@ -314,7 +314,7 @@ public sealed partial class PetCoordinator
             }
             else
             {
-                Write($"pet {pet.Id}: not shown, starting failed ({error.GetType().Name}: {error.Message})");
+                Write($"pet {pet.Id}: not shown, starting failed ({LogText.Failure(error)})");
             }
         }
     }
@@ -386,7 +386,7 @@ public sealed partial class PetCoordinator
         {
             return;
         }
-        var what = $"{error.GetType().Name}: {error.Message}";
+        var what = LogText.Failure(error);
         _errors.Report($"pet|{entry.Id}|{error.GetType().Name}", FormattableString.Invariant($"pet {entry.Id}: error ({what})"));
         entry.Failures++;
         if (entry.Failures >= FailureLimit)
@@ -403,7 +403,7 @@ public sealed partial class PetCoordinator
             return;
         }
         entry.Failed = true;
-        Write($"pet {entry.Id}: hidden after an error ({error.GetType().Name}: {error.Message})");
+        Write($"pet {entry.Id}: hidden after an error ({LogText.Failure(error)})");
         _entries.Remove(entry);
         _ticker.Remove(entry);
         Close(entry);

@@ -106,7 +106,7 @@ public sealed class StartWithWindows : IStartWithWindows
             if (!_approvalWarned)
             {
                 _approvalWarned = true;
-                _warn?.Invoke($"start with Windows: Task Manager's approval could not be read ({error.GetType().Name}: {error.Message}); the Run value alone decides");
+                _warn?.Invoke($"start with Windows: Task Manager's approval could not be read ({LogText.Failure(error)}); the Run value alone decides");
             }
             return null;
         }
@@ -187,13 +187,23 @@ public sealed class StartWithWindows : IStartWithWindows
         return processPath;
     }
 
+    /// <summary>The log line for a copy that may not write a Run value (<see cref="ExecutableFor"/> gave null). It
+    /// names the exe only: its folder holds the Windows user name.</summary>
+    public static string UnavailableLine(string? processPath)
+    {
+        var name = string.IsNullOrWhiteSpace(processPath)
+            ? "an unknown executable"
+            : processPath[(processPath.LastIndexOfAny(['\\', '/']) + 1)..];
+        return $"start with Windows: unavailable for {name} (the dotnet host, or a copy under the temp folder such as an opened zip)";
+    }
+
     private static bool IsRefusal(Exception error) =>
         error is UnauthorizedAccessException or SecurityException or IOException;
 
     private void Refused(string what, Exception error)
     {
         _refused = true;
-        _warn?.Invoke($"start with Windows: {what} refused ({error.GetType().Name}: {error.Message}); unavailable this session");
+        _warn?.Invoke($"start with Windows: {what} refused ({LogText.Failure(error)}); unavailable this session");
     }
 }
 

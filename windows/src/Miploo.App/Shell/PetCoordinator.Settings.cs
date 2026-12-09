@@ -65,7 +65,7 @@ public sealed partial class PetCoordinator
         catch (Exception error)
         {
             _errors.Report($"settings|{error.GetType().Name}",
-                FormattableString.Invariant($"settings: could not be applied ({error.GetType().Name}: {error.Message})"));
+                FormattableString.Invariant($"settings: could not be applied ({LogText.Failure(error)})"));
         }
     }
 
@@ -82,7 +82,7 @@ public sealed partial class PetCoordinator
         catch (Exception error)
         {
             _errors.Report($"language|{error.GetType().Name}",
-                FormattableString.Invariant($"language: could not be read ({error.GetType().Name}: {error.Message})"));
+                FormattableString.Invariant($"language: could not be read ({LogText.Failure(error)})"));
         }
         ApplyHidden(settings.IsHidden, now);
         ApplySize(settings.PetSize, now);

@@ -192,7 +192,7 @@ public sealed class PetCoordinatorTests : IDisposable
         Assert.Single(coordinator.Controllers);
         Assert.Equal(1 + PetCoordinator.FailureLimit, _windows.Created[1].Applied.Count);
         // Thirty failures in one second: one error line, one hidden line.
-        Assert.Equal(1, LinesContaining($"pet {first}: error (InvalidOperationException: window gone)"));
+        Assert.Equal(1, LinesContaining($"pet {first}: error (InvalidOperationException 0x"));
         Assert.Equal(1, LinesContaining($"pet {first}: hidden after an error"));
         Assert.True(_ticks.IsRunning);
     }
@@ -225,11 +225,13 @@ public sealed class PetCoordinatorTests : IDisposable
         var coordinator = Coordinator();
         coordinator.Start(coordinator.LoadShown());
 
-        _windows.Created[0].OnFailure(new InvalidOperationException("boom"));
+        _windows.Created[0].OnFailure(LeakyErrors.Bug());
 
         Assert.False(_windows.Created[0].Closed);
         Assert.Single(coordinator.Controllers);
-        Assert.Contains($"pet {id}: error (InvalidOperationException: boom)", Log);
+        // Part 6 task 1: the kind, never the message.
+        var line = Assert.Single(Log.Split('\n'), line => line.Contains($"pet {id}: error (", StringComparison.Ordinal));
+        LeakyErrors.AssertKindOnly(line, nameof(InvalidOperationException));
     }
 
     /// <summary>p3 final review M8: the throttle key is the error's type and where it came from, not its message, so
@@ -265,7 +267,7 @@ public sealed class PetCoordinatorTests : IDisposable
         Assert.True(_windows.Created[0].Closed);
         Assert.Empty(coordinator.Controllers);
         Assert.False(_ticks.IsRunning);
-        Assert.Contains("hidden after an error (InvalidOperationException: boom)", Log);
+        Assert.Contains("hidden after an error (InvalidOperationException 0x", Log);
     }
 
     [Theory]

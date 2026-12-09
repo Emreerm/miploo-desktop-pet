@@ -40,7 +40,7 @@ public sealed partial class PetCoordinator
         }
         catch (Exception error)
         {
-            var what = $"{error.GetType().Name}: {error.Message}";
+            var what = LogText.Failure(error);
             _errors.Report($"encounters|{error.GetType().Name}", FormattableString.Invariant($"encounters: greeting abandoned after an error ({what})"));
             _encounters.Abandon(pets, now);
         }

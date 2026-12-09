@@ -150,6 +150,30 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(kind is "io" or "access" ? 6 : 1, attempts);
     }
 
+    /// <summary>Part 6 task 1: the warnings name the error's kind, never its message (which quotes the full path).</summary>
+    [Fact]
+    public void AnUnreadableFileLogsTheKindNotThePath()
+    {
+        File.WriteAllText(FilePath, "{}");
+
+        AppSettings.LoadFile(FilePath, _warnings.Add, move: null, read: _ => throw LeakyErrors.Io());
+
+        var warning = Assert.Single(_warnings);
+        Assert.StartsWith("settings: settings.json could not be read (", warning, StringComparison.Ordinal);
+        LeakyErrors.AssertKindOnly(warning, nameof(IOException));
+    }
+
+    [Fact]
+    public void ARefusedWriteLogsTheKindNotThePath()
+    {
+        var settings = AppSettings.Load(_root, _warnings.Add, (_, _) =>
+            throw new NotSupportedException($"The given path's format is not supported: '{LeakyErrors.FilePath}'."));
+
+        Assert.False(settings.SetSamplePetInstalled(true));
+
+        LeakyErrors.AssertKindOnly(Assert.Single(_warnings), nameof(NotSupportedException));
+    }
+
     [Fact]
     public void AProgrammingErrorIsNotSwallowed()
     {

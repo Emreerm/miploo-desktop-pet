@@ -114,7 +114,7 @@ public sealed partial class PetCoordinator
         catch (Exception error)
         {
             _errors.Report($"pointer|{error.GetType().Name}",
-                FormattableString.Invariant($"presence: the pointer could not be read ({error.GetType().Name}: {error.Message}); the first pet welcomes"));
+                FormattableString.Invariant($"presence: the pointer could not be read ({LogText.Failure(error)}); the first pet welcomes"));
             return null;
         }
     }
@@ -217,7 +217,7 @@ public sealed partial class PetCoordinator
         catch (Exception error)
         {
             DropWelcome();
-            var what = $"{error.GetType().Name}: {error.Message}";
+            var what = LogText.Failure(error);
             _errors.Report($"welcome|{error.GetType().Name}", FormattableString.Invariant($"presence: welcome dropped after an error ({what})"));
         }
     }

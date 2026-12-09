@@ -111,7 +111,7 @@ internal sealed class PetRuntime
         }
         catch (Exception error)
         {
-            Write($"library: could not be read ({error.GetType().Name}: {error.Message}); no pet is shown");
+            Write($"library: could not be read ({LogText.Failure(error)}); no pet is shown");
         }
         Dispatcher.UIThread.Post(() => ShowPets(pets));
     }
@@ -215,7 +215,7 @@ internal sealed class PetRuntime
             }
             catch (Exception error)
             {
-                Write($"settings: not followed ({error.GetType().Name}: {error.Message})");
+                Write($"settings: not followed ({LogText.Failure(error)})");
             }
         }
         if (_settings is { } tourSettings)
@@ -233,7 +233,7 @@ internal sealed class PetRuntime
             }
             catch (Exception error)
             {
-                Write($"menu: not started ({error.GetType().Name}: {error.Message})");
+                Write($"menu: not started ({LogText.Failure(error)})");
             }
         }
         if (_settings is { } languageSource)
@@ -251,7 +251,7 @@ internal sealed class PetRuntime
         }
         catch (Exception error)
         {
-            Write($"pets: could not start ({error.GetType().Name}: {error.Message})");
+            Write($"pets: could not start ({LogText.Failure(error)})");
         }
         try
         {
@@ -277,7 +277,7 @@ internal sealed class PetRuntime
         }
         catch (Exception error)
         {
-            Write($"library: not watched ({error.GetType().Name}: {error.Message}); changes are seen at the next launch");
+            Write($"library: not watched ({LogText.Failure(error)}); changes are seen at the next launch");
             // No reload will come: the launch decides on the index as loaded.
             _tour?.FirstReloadApplied();
         }
@@ -310,7 +310,7 @@ internal sealed class PetRuntime
         }
         catch (Exception error)
         {
-            Write($"dump-frame: failed ({error.GetType().Name}: {error.Message})");
+            Write($"dump-frame: failed ({LogText.Failure(error)})");
         }
         finally
         {

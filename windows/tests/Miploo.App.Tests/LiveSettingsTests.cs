@@ -502,7 +502,7 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.True(_windows.Created[1].Closed);
         Assert.Equal(2, Coordinator.Controllers.Count);
         Assert.DoesNotContain(Coordinator.Controllers, controller => controller == _windows.Created[1].Controller);
-        Assert.Contains("hidden after an error (InvalidOperationException: window cannot hide)", Log);
+        Assert.Contains("hidden after an error (InvalidOperationException 0x", Log);
         Settings.IsHidden = false;
         Assert.True(_windows.Created[0].Visible);
         Assert.True(_windows.Created[2].Visible);
@@ -522,7 +522,7 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.All(_windows.Created.Skip(1), window =>
             Assert.Equal(window.Controller.Window.PixelSize, window.LastApplied!.Value.WindowPixelSize));
         Assert.All(Coordinator.Controllers, controller => Assert.Equal(PetSize.Large, controller.Size));
-        Assert.Equal(1, LogCount("error (InvalidOperationException: window gone)"));
+        Assert.Equal(1, LogCount("error (InvalidOperationException 0x"));
     }
 
     [Fact]

@@ -66,5 +66,5 @@ public sealed class AvaloniaClipboardText : IClipboardText
     }
 
     private void Failed(Exception? error) =>
-        _warn?.Invoke($"copy: the clipboard refused the text ({error?.GetType().Name ?? "cancelled"}: {error?.Message}); nothing copied");
+        _warn?.Invoke($"copy: the clipboard refused the text ({(error is null ? "cancelled" : LogText.Failure(error))}); nothing copied");
 }

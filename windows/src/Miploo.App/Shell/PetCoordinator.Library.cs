@@ -96,7 +96,7 @@ public sealed partial class PetCoordinator
         catch (Exception error)
         {
             _reloading = false;
-            Write($"library: reload not started ({error.GetType().Name}: {error.Message})");
+            Write($"library: reload not started ({LogText.Failure(error)})");
         }
     }
 
@@ -114,7 +114,7 @@ public sealed partial class PetCoordinator
         catch (Exception error)
         {
             _errors.Report($"library|{error.GetType().Name}",
-                FormattableString.Invariant($"library: reload failed ({error.GetType().Name}: {error.Message})"));
+                FormattableString.Invariant($"library: reload failed ({LogText.Failure(error)})"));
         }
         // Swift reload's `defer { tour?.pump() }` (:94): a guide hidden or removed ends the tour even with no pet left
         // ticking.
@@ -138,7 +138,7 @@ public sealed partial class PetCoordinator
             catch (Exception error)
             {
                 _errors.Report($"library-changed|{error.GetType().Name}", FormattableString.Invariant(
-                    $"library: a listener failed ({error.GetType().Name}: {error.Message})"));
+                    $"library: a listener failed ({LogText.Failure(error)})"));
             }
         }
     }
@@ -208,7 +208,7 @@ public sealed partial class PetCoordinator
         }
         catch (Exception error)
         {
-            Write($"pet {id}: not shown, loading failed ({error.GetType().Name}: {error.Message})");
+            Write($"pet {id}: not shown, loading failed ({LogText.Failure(error)})");
             return null;
         }
     }
@@ -395,5 +395,5 @@ internal sealed record LibraryRead(
     private static readonly LibraryDiff NoDiff = new([], [], [], [], [], false, []);
 
     public static LibraryRead Failed(Exception error) => new(null, [], new Dictionary<string, PetFingerprint>(),
-        new Dictionary<string, LoadedPet?>(), NoDiff, $"{error.GetType().Name}: {error.Message}");
+        new Dictionary<string, LoadedPet?>(), NoDiff, LogText.Failure(error));
 }

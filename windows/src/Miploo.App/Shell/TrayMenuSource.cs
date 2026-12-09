@@ -68,7 +68,7 @@ public sealed class TrayMenuSource
         }
         catch (Exception error) when (error is PetLibraryException or FileLockException || FileErrors.IsFileSystem(error))
         {
-            var line = $"menu: the pet list could not be read ({error.GetType().Name}: {error.Message})";
+            var line = $"menu: the pet list could not be read ({LogText.Failure(error)})";
             bool fresh;
             lock (_lock)
             {
@@ -145,7 +145,7 @@ public sealed class TrayMenuRefresh
             catch (Exception error)
 #pragma warning restore CA1031
             {
-                _warn($"menu: could not be built ({error.GetType().Name}: {error.Message})");
+                _warn($"menu: could not be built ({LogText.Failure(error)})");
             }
             lock (_lock)
             {

@@ -157,25 +157,26 @@ public sealed class LibraryWatcherRulesTests : IDisposable
 
         for (var round = 0; round < 5; round++)
         {
-            watcher.ObserveError(new IOException("The network request is not supported."));
+            watcher.ObserveError(LeakyErrors.Io());
             Assert.Equal(1, _scheduler.Live);
             Assert.Equal(TimeSpan.FromSeconds(2), _scheduler.LastDelay);
             _scheduler.RunAll();
         }
 
         Assert.Equal(0, _calls);
-        Assert.Single(_warnings);
-        Assert.Contains("The network request is not supported.", _warnings[0], StringComparison.Ordinal);
+        // Part 6 task 1: the kind, never the message (it quotes the path).
+        LeakyErrors.AssertKindOnly(Assert.Single(_warnings), nameof(IOException));
     }
 
+    /// <summary>Distinct by kind: the message is never logged, so two messages of one kind are one line.</summary>
     [Fact]
     public void EachDistinctErrorIsLoggedOnce()
     {
         using var watcher = Watch();
 
         watcher.ObserveError(new IOException("first"));
+        watcher.ObserveError(new UnauthorizedAccessException("denied"));
         watcher.ObserveError(new IOException("second"));
-        watcher.ObserveError(new IOException("first"));
         watcher.ObserveError(null);
 
         Assert.Equal(3, _warnings.Count);
@@ -247,7 +248,7 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         using var watcher = new LibraryWatcher(_root.Path, TimeSpan.FromSeconds(0.3), () =>
         {
             calls++;
-            throw new InvalidOperationException("caller bug");
+            throw LeakyErrors.Bug();
         }, _scheduler, Warn, (folder, recursive) => FakeWatch(folder, recursive, canWatch: true));
 
         watcher.Observe(WatcherChangeTypes.Changed, "pets.json");
@@ -256,9 +257,8 @@ public sealed class LibraryWatcherRulesTests : IDisposable
         _scheduler.RunAll();
 
         Assert.Equal(2, calls);
-        // Review p4-2 M-7: logged (once per distinct message), not swallowed without a trace.
-        Assert.Single(_warnings);
-        Assert.Contains("caller bug", _warnings[0], StringComparison.Ordinal);
+        // Review p4-2 M-7: logged (once per distinct kind), not swallowed without a trace; part 6 task 1: no message.
+        LeakyErrors.AssertKindOnly(Assert.Single(_warnings), nameof(InvalidOperationException));
     }
 
     /// <summary>The root is watched with its subfolders and its parent for the root's own name; a settle arms again.</summary>

@@ -885,7 +885,7 @@ public sealed class LiveLibraryTests : IDisposable
         Changed();
 
         Assert.Equal(1, heard);
-        Assert.Equal(1, LogCount("library: a listener failed (InvalidOperationException: menu broke)"));
+        Assert.Equal(1, LogCount("library: a listener failed (InvalidOperationException 0x"));
     }
 
     [Fact]

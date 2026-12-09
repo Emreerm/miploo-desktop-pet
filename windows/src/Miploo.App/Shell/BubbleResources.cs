@@ -50,7 +50,7 @@ public sealed class BubbleResources : IDisposable
                 // bubbles, never a crash.
                 loaded?.Dispose();
                 _raster = null;
-                _log?.Invoke($"speech: bubble art or font unavailable ({error.GetType().Name}: {error.Message}); no speech bubbles");
+                _log?.Invoke($"speech: bubble art or font unavailable ({LogText.Failure(error)}); no speech bubbles");
             }
             return _raster;
         }

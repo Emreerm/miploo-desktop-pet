@@ -262,8 +262,9 @@ public sealed class AvaloniaClipboardTextTests
     [Fact]
     public void AClipboardThatThrowsIsLogged()
     {
-        new AvaloniaClipboardText(() => throw new InvalidOperationException("busy"), _warnings.Add).SetText("x");
-        Assert.Contains("busy", Assert.Single(_warnings), StringComparison.Ordinal);
+        new AvaloniaClipboardText(() => throw LeakyErrors.Bug(), _warnings.Add).SetText("x");
+        // Part 6 task 1: the kind, never the message.
+        LeakyErrors.AssertKindOnly(Assert.Single(_warnings), nameof(InvalidOperationException));
     }
 
     [Fact]
@@ -273,11 +274,11 @@ public sealed class AvaloniaClipboardTextTests
         {
             var clipboard = new Window().Clipboard!;
             var failed = new AvaloniaClipboardText(() => clipboard, _warnings.Add,
-                (_, _) => Task.FromException(new System.ComponentModel.Win32Exception(5, "OpenClipboard failed")));
+                (_, _) => Task.FromException(new System.ComponentModel.Win32Exception(5, $"OpenClipboard failed for {LeakyErrors.FilePath}")));
 
             failed.SetText("x");
 
-            Assert.Contains("OpenClipboard failed", Assert.Single(_warnings), StringComparison.Ordinal);
+            LeakyErrors.AssertKindOnly(Assert.Single(_warnings), "Win32Exception");
         });
     }
 

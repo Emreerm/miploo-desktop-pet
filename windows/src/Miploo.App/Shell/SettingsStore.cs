@@ -275,7 +275,7 @@ public sealed class SettingsStore : IDisposable
         catch (Exception error)
 #pragma warning restore CA1031
         {
-            _warn?.Invoke($"settings: the language could not be applied ({error.GetType().Name}: {error.Message})");
+            _warn?.Invoke($"settings: the language could not be applied ({LogText.Failure(error)})");
         }
     }
 
@@ -322,7 +322,7 @@ public sealed class SettingsStore : IDisposable
             catch (Exception error)
 #pragma warning restore CA1031
             {
-                _warn?.Invoke($"settings: the writer failed ({error.GetType().Name}: {error.Message})");
+                _warn?.Invoke($"settings: the writer failed ({LogText.Failure(error)})");
             }
         }
     }
