@@ -55,6 +55,22 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The MSIX packaging files (windows/packaging/README.md) the Packaging tests read: the manifest template, the
+         script, the committed tile images, and the image generator, which is compiled in and run by
+         PackageImagesTests. The Mac icon source and the version property are linked next to them. -->
+    <Compile Include="../../packaging/PackageImages.cs" Link="Packaging/PackageImages.cs" />
+    <Content Include="../../packaging/**/*"
+             Link="Packaging/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../assets/app-logo.png"
+             Link="Packaging/source/app-logo.png"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Directory.Build.props"
+             Link="Packaging/source/Directory.Build.props"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Miploo.App/Miploo.App.csproj" />
   </ItemGroup>
 

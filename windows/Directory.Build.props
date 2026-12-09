@@ -9,5 +9,9 @@
     <Deterministic>true</Deterministic>
     <!-- ICU stays on: Turkish casing and grapheme counting depend on it. -->
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- The one version of Miploo for Windows: assembly and file version of every project, and the MSIX package
+         version (packaging/Build-Msix.ps1 reads it from Miploo.dll). Four parts, the fourth always 0 (the Store
+         reserves it), the first not 0. -->
+    <Version>1.0.0.0</Version>
   </PropertyGroup>
 </Project>
