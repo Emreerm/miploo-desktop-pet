@@ -189,6 +189,55 @@ public sealed class ConfirmationsTests : IDisposable
         Assert.Equal(1, quits);
     }
 
+    /// <summary>The tray's Quit hook is wired before any import window exists: it looks up the window when Quit is
+    /// chosen, so a window opened later still asks before its unsaved work is dropped.</summary>
+    [Fact]
+    public void TheTraysQuitHookFindsAWindowOpenedAfterItWasWired()
+    {
+        ImportWindowController? current = null;
+        var quits = 0;
+        var hook = ImportWindowController.QuitHook(() => current, () => quits++);
+        var (controller, view, _) = Opened();
+        LoadUnsaved(controller);
+        current = controller;
+
+        hook();
+
+        Assert.Equal(0, quits);
+        Assert.Single(view.Questions);
+        view.Answer(true);
+        Assert.Equal(1, quits);
+    }
+
+    [Fact]
+    public void TheTraysQuitHookQuitsAtOnceWithNoWindow()
+    {
+        var quits = 0;
+
+        ImportWindowController.QuitHook(() => null, () => quits++)();
+
+        Assert.Equal(1, quits);
+    }
+
+    /// <summary>The library-change hook is subscribed at launch: with no window yet it does nothing; once a window is
+    /// open, a change made elsewhere reaches its strip.</summary>
+    [Fact]
+    public void TheLibraryHookReachesAWindowOpenedAfterItWasWired()
+    {
+        ImportWindowController? current = null;
+        var hook = ImportWindowController.LibraryHook(() => current);
+        hook();
+        var (controller, _, _) = Opened();
+        current = controller;
+        var id = controller.Pets!.SelectedId!;
+
+        _harness.Library.SetHidden(true, id);
+        hook();
+        _harness.Work.RunAll();
+
+        Assert.True(controller.Pets!.Pets.Single(pet => pet.Id == id).Hidden);
+    }
+
     [Fact]
     public void QuittingWithAnInvalidNameOpenKeepsTheAppRunning()
     {

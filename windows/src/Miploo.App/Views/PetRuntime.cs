@@ -226,7 +226,9 @@ internal sealed class PetRuntime
         {
             try
             {
-                _trayWiring = TrayWiring.Start(_context, _library, store, trayView, () => _desktop.Shutdown(),
+                // Quit asks first when the import window holds unsaved work (Swift applicationShouldTerminate).
+                _trayWiring = TrayWiring.Start(_context, _library, store, trayView,
+                    ImportWindowController.QuitHook(() => _import, () => _desktop.Shutdown()),
                     openImport: OpenImportFromMenu, tour: _tour);
             }
             catch (Exception error)
@@ -263,6 +265,8 @@ internal sealed class PetRuntime
             {
                 _coordinator.LibraryChanged += tray.Refresh;
             }
+            // The open import window's strip follows changes made elsewhere (Explorer, the tray, another save).
+            _coordinator.LibraryChanged += ImportWindowController.LibraryHook(() => _import);
             // The launch's tour decision reads the index the first reload migrated and repaired.
             if (_tour is { } tour)
             {

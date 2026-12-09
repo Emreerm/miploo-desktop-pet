@@ -206,6 +206,22 @@ public sealed class ImportWindowController : IImportWindowActions
         }
     }
 
+    /// <summary>The tray's Quit hook, wired before any import window exists: the window is looked up when Quit is
+    /// chosen, so one opened later still asks first.</summary>
+    public static Action QuitHook(Func<ImportWindowController?> current, Action shutdown)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(shutdown);
+        return () => Quit(current(), shutdown);
+    }
+
+    /// <summary>The library-change hook, subscribed at launch: the open window, if any, reloads its strip.</summary>
+    public static Action LibraryHook(Func<ImportWindowController?> current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        return () => current()?.LibraryChanged();
+    }
+
     // MARK: - Actions
 
     public void Select(string id)
