@@ -222,7 +222,9 @@ Bilmen gerekenler:
   yaptığın petler paketli kopyada görünmez ve otomatik taşınmaz: yeniden içe aktar, ya da iki kopya da kapalıyken
   `%LOCALAPPDATA%\Miploo` içindeki `pets` klasörünü ve `pets.json` dosyasını bu klasöre elle kopyala.
 - Paketli kopyada "Windows ile Başlat" Windows'un başlangıç görevidir; Ayarlar › Uygulamalar › Başlangıç'ta da
-  görünür.
+  görünür. Zip kopyasınınki ayrı bir kayıttır (Run anahtarı). Paketli kopyaya geçerken zip kopyasında Windows ile
+  Başlat'ı kapat ya da zip kopyasını sil; ikisi de açıksa her açılışta hangisinin başlayacağı belli olmaz ve petler
+  kopyadan kopyaya değişir (88. madde).
 
 | # | Bak | Doğru | Yanlış neye benzer |
 |---|---|---|---|
@@ -236,7 +238,7 @@ Bilmen gerekenler:
 | 85 | Ayarlar › Uygulamalar › Başlangıç'ta (ya da Görev Yöneticisi › Başlangıç uygulamaları'nda) Miploo'yu kapat, sonra pati menüsünü aç | Windows ile Başlat işaretsiz ve gri; tıklanamaz. Oturumu kapatıp açınca Miploo başlamaz | Menüde işaretli görünür ya da tıklanınca açık gibi davranır |
 | 86 | Ayarlar › Uygulamalar › Başlangıç'ta Miploo'yu yeniden aç, sonra pati menüsünü aç | Windows ile Başlat işaretli ve yeniden kullanılabilir; işaret yalnızca oradan açılınca geri gelir | Gri kalır |
 | 87 | Zip kopyası açıkken paketli Miploo'yu Başlat'tan aç; sonra ikisinden de çık ve tersini dene (bu yalnız gerçek Windows'ta denenebilir) | İkinci kopya sessizce kapanır: saatin yanında tek pati simgesi, petler iki katına çıkmaz | İki pati simgesi, iki Boncuk |
-| 88 | Zip kopyasında da Windows ile Başlat'ı aç (ikisi de açık), oturumu kapatıp aç | Yalnızca bir kopya çalışır (tek pati simgesi); iki menü de kendi işaretini doğru gösterir; birinde kapatmak ötekini değiştirmez | İki kopya birden, ya da birinde kapatınca öteki de kapanır |
+| 88 | Zip kopyasında da Windows ile Başlat'ı aç (ikisi de açık), oturumu birkaç kez kapatıp aç; her seferinde hangi kopyanın çalıştığına bak (paketli kopyanın petleri mi, zip kopyasınınkiler mi; Görev Yöneticisi › Ayrıntılar'da `Miploo.exe`'ye sağ tık › Dosya konumunu aç: `WindowsApps` altındaysa paketli). Sonra zip kopyasında Windows ile Başlat'ı kapat, yine oturumu kapatıp aç | İkisi açıkken her açılışta tek pati simgesi olur, ama çalışan kopya değişebilir ve petler onunla değişir: bu beklenen ama istenmeyen durumdur, yazıp bildir. Zip kopyasında kapatınca her açılışta paketli kopya, kendi petleriyle başlar; iki menü de kendi işaretini doğru gösterir, birinde kapatmak ötekini değiştirmez | İki pati simgesi; zip kopyasında kapattıktan sonra hâlâ zip kopyası başlıyor; birinde kapatınca öteki de kapanıyor |
 | 89 | Paketli kopyada içe aktarma penceresinden bir peti sil | Pet Geri Dönüşüm Kutusu'na gider; geri yükleyince geri gelir | Kalıcı silinir ya da hata verir |
 | 90 | Paketli Miploo'yu kaldır (yönetici PowerShell'de `Get-AppxPackage -AllUsers Miploo.Placeholder \| Remove-AppxPackage -AllUsers`; Store kopyasında Başlat'ta sağ tık › Kaldır) | Başlat menüsünden kalkar, `Packages` altındaki klasörü silinir, oturum açılışında artık başlamaz; `%LOCALAPPDATA%\Miploo` (zip kopyasının verileri) yerinde kalır | Kalıntı klasör, açılışta hata, zip kopyasının petleri silinmiş |
 | 91 | Daha yüksek sürümlü bir paket çıktığında: önce bir pet ekle ve ayarları değiştir, sonra yeni paketi aynı komutla kur | Petler ve ayarlar aynen kalır | Boncuk'a ve varsayılan ayarlara döner |

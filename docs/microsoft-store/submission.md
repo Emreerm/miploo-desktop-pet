@@ -153,6 +153,11 @@ Gerçek kimlikli paket bu yüzden imzasız kurulamaz; o yalnızca Store içindir
   modu" hatası verirse Ayarlar › Sistem › Geliştiriciler için › **Geliştirici Modu**'nu aç ve yeniden dene.
 - Zip sürümü açıksa önce ondan çık (pati menüsü › Miploo'dan Çık). İkisi aynı anda çalışmaz: sonradan açılan
   sessizce kapanır.
+- Zip sürümünde **Windows ile Başlat** açıksa önce onu kapat (zip sürümünün pati menüsünden), ya da zip sürümünü
+  artık kullanmayacaksan klasörünü sil. İkisi de açık kalırsa oturum açılışında Windows ikisini birden başlatır;
+  hangisi önce davranırsa o çalışır, öteki kapanır. İki kopyanın pet klasörleri ayrı olduğu için bir gün eski petler,
+  ertesi gün yenileri gelir: petler kaybolup geri geliyormuş gibi görünür. Paketli sürüme geçerken Windows ile
+  Başlat'ı yalnızca paketli sürümde açık tut.
 
 Adımlar:
 

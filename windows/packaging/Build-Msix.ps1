@@ -83,9 +83,19 @@ function Fail([string] $Message) {
     throw "Build-Msix: $Message"
 }
 
+# Registers an identity value for masking, raw and in the XML-escaped form the manifest holds (a display name with
+# & is written &amp;), since tool messages may quote either.
+function Add-Secret([string] $Value) {
+    if ($Value.Length -gt 0) {
+        $Secrets.Add($Value)
+        $Secrets.Add([System.Security.SecurityElement]::Escape($Value))
+    }
+}
+
 # Replaces every identity value in tool output with ***.
 function Hide([string] $Text) {
-    foreach ($secret in $Secrets) {
+    # Longest first, so a value that contains another is masked whole.
+    foreach ($secret in @($Secrets | Sort-Object -Property Length -Descending)) {
         if ($secret.Length -gt 0) {
             $Text = $Text.Replace($secret, '***')
         }
@@ -237,9 +247,9 @@ function Invoke-Pack {
         Fail 'give all three identity values (name, publisher, publisher display name) or none.'
     }
     else {
-        $Secrets.Add($IdentityName)
-        $Secrets.Add($Publisher)
-        $Secrets.Add($PublisherDisplayName)
+        Add-Secret $IdentityName
+        Add-Secret $Publisher
+        Add-Secret $PublisherDisplayName
         if ($IdentityName -notmatch '^[A-Za-z0-9.\-]{3,50}$') {
             Fail 'the identity name must be 3 to 50 letters, digits, dots or dashes (copy it from Partner Center).'
         }
@@ -338,7 +348,14 @@ function Read-PackageIdentity([string] $Path) {
     if ($null -eq $identity) {
         Fail "$([System.IO.Path]::GetFileName($Path)) has no Identity in its manifest."
     }
+    $displayName = $xml.DocumentElement.ChildNodes | Where-Object { $_.LocalName -eq 'Properties' } |
+        ForEach-Object { $_.ChildNodes } | Where-Object { $_.LocalName -eq 'PublisherDisplayName' } | Select-Object -First 1
+    $displayNameText = ''
+    if ($null -ne $displayName) {
+        $displayNameText = [string] $displayName.InnerText
+    }
     return [pscustomobject]@{
+        PublisherDisplayName = $displayNameText
         Name      = $identity.GetAttribute('Name')
         Publisher = $identity.GetAttribute('Publisher')
         Version   = $identity.GetAttribute('Version')
@@ -356,8 +373,9 @@ function Invoke-Bundle {
     $first = $identities[0]
     $isPlaceholder = $first.Publisher -eq $PlaceholderPublisher
     if (-not $isPlaceholder) {
-        $Secrets.Add($first.Name)
-        $Secrets.Add($first.Publisher)
+        Add-Secret $first.Name
+        Add-Secret $first.Publisher
+        Add-Secret $first.PublisherDisplayName
     }
     foreach ($identity in $identities) {
         if ($identity.Name -ne $first.Name -or $identity.Publisher -ne $first.Publisher -or $identity.Version -ne $first.Version) {

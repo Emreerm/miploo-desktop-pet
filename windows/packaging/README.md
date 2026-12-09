@@ -22,7 +22,10 @@ as the zip. Nothing here changes the zip or the unpackaged app.
 - Data: the packaged copy keeps its pets, settings and log in `%LOCALAPPDATA%\Packages\<package family name>\LocalState`
   (shown in Explorer, kept across updates, removed on uninstall), not in the zip copy's `%LOCALAPPDATA%\Miploo`. Pets
   are not migrated between the two (`windows/README.md`). Zip and packaged copies share one single-instance lock, so
-  only one runs at a time.
+  only one runs at a time. That is not enough when both have Start with Windows on: the zip copy's Run entry and the
+  package's startup task are separate, Windows starts both at sign-in, and whichever wins the lock runs, with its own
+  pets. A user moving to the Store copy should turn Start with Windows off in the zip copy (or delete the zip copy);
+  `docs/microsoft-store/submission.md` and the checklist say so.
 
 ## Identity: never in the repository
 

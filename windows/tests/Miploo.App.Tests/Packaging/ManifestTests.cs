@@ -132,6 +132,26 @@ public sealed partial class ManifestTests
     }
 
     [Fact]
+    public void ToolOutputMasksEveryIdentityValueAlsoInItsXmlEscapedForm()
+    {
+        // The manifest holds the values XML-escaped (a display name with & becomes &amp;), so makeappx or makepri may
+        // echo either form: every value goes through Add-Secret, which registers both.
+        var lines = PackagingFiles.Script().Split('\n');
+        var direct = lines.Where(l => l.Contains("$Secrets.Add(", StringComparison.Ordinal)).Select(l => l.Trim()).ToList();
+        Assert.Equal(["$Secrets.Add($Value)", "$Secrets.Add([System.Security.SecurityElement]::Escape($Value))"], direct);
+
+        var registered = lines.Where(l => l.TrimStart().StartsWith("Add-Secret ", StringComparison.Ordinal))
+            .Select(l => l.Trim()).ToList();
+        Assert.Equal(
+            ["Add-Secret $IdentityName", "Add-Secret $Publisher", "Add-Secret $PublisherDisplayName",
+             "Add-Secret $first.Name", "Add-Secret $first.Publisher", "Add-Secret $first.PublisherDisplayName"],
+            registered);
+        // The substitution table escapes with the same call, so the masked escaped form is the written one.
+        Assert.Contains("[System.Security.SecurityElement]::Escape([string] $Tokens[$key])", PackagingFiles.Script(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ThePlaceholderIdentityIsTheDocumentedOne()
     {
         var placeholders = PackagingFiles.ScriptPlaceholders();
