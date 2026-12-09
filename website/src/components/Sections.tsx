@@ -44,7 +44,7 @@ export function Header({ t, lang, setLang }: { t: Strings; lang: Lang; setLang: 
 }
 
 function StoreButton({ url, label, store, soon, icon, primary }: {
-  url: string; label: string; store: string; soon: string; icon: 'menubar' | 'taskbar'; primary: boolean
+  url: string; label: string; store: string; soon: string; icon: 'apple' | 'microsoft'; primary: boolean
 }) {
   const cls = `btn ${primary ? 'btn--gold' : 'btn--line'}`
   const body = (
@@ -69,9 +69,9 @@ export function Downloads({ t }: { t: Strings }) {
     <div className="downloads">
       <div className="downloads__row">
         <StoreButton url={links.macAppStore} label={t.download.mac} store={t.download.macStore}
-          soon={t.download.soon} icon="menubar" primary />
+          soon={t.download.soon} icon="apple" primary />
         <StoreButton url={links.microsoftStore} label={t.download.win} store={t.download.winStore}
-          soon={t.download.soon} icon="taskbar" primary={false} />
+          soon={t.download.soon} icon="microsoft" primary={false} />
       </div>
       {!live && <p className="downloads__note">{t.download.soonNote}</p>}
     </div>
@@ -251,7 +251,7 @@ export function Platforms({ t }: { t: Strings }) {
 export function Cta({ t }: { t: Strings }) {
   return (
     <section className="cta">
-      <h2 className="cta__title">{t.cta.title}</h2>
+      <h2 className="h2 cta__title">{t.cta.title}</h2>
       <Downloads t={t} />
       <div className="cta__walk" aria-hidden="true"><Sprite kind="pet" action="walk" scale={0.5} /></div>
     </section>

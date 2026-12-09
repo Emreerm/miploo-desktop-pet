@@ -412,19 +412,11 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
 .plat dt { color: var(--dim); font-size: 15px; }
 .plat dd { font-weight: 600; }
 
-/* ---------- final call ---------- */
-.cta {
-  position: relative; overflow: hidden;
-  margin: 40px 0 72px; padding: 72px 24px 120px;
-  text-align: center; border-radius: 28px;
-  background: var(--wallpaper);
-  box-shadow: 8px 8px 0 var(--black);
-}
-.cta__title { color: #fff; margin: 0 0 32px; font: 700 clamp(30px, 4.6vw, 54px)/1.06 var(--pixel); text-shadow: 0.055em 0.055em 0 #2c183c; }
-.cta .btn--line { background: #fff; color: var(--ink); box-shadow: 4px 4px 0 var(--black); }
-.cta .downloads__note { color: var(--ink); font-weight: 500; }
+/* ---------- final call: no panel, the dog walks along the footer's edge ---------- */
+.cta { position: relative; margin: 24px 0 0; padding: 72px 0 132px; text-align: center; }
+.cta__title { margin-bottom: 34px; }
 .cta__walk { position: absolute; left: 0; right: 0; bottom: 0; height: 90px; pointer-events: none; }
-.cta__walk .sprite { position: absolute; bottom: 8px; animation: play var(--dur) steps(var(--frames)) infinite, stroll 30s linear infinite; }
+.cta__walk .sprite { position: absolute; bottom: 0; animation: play var(--dur) steps(var(--frames)) infinite, stroll 30s linear infinite; }
 @keyframes stroll { from { left: -120px; } to { left: 100%; } }
 
 /* ---------- footer ---------- */
@@ -492,7 +484,7 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   .tile__art .bubble { left: 38%; }
   .plat__body { padding: 20px; }
   .plat dl { gap: 0 14px; }
-  .cta { padding: 52px 18px 110px; box-shadow: 5px 5px 0 var(--black); }
+  .cta { padding: 48px 0 120px; }
   .stars i:nth-child(n + 2) { display: none; }
   .stars i:nth-child(1) { top: 4%; }
 }
