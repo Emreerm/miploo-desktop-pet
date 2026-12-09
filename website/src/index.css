@@ -511,7 +511,9 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   .compare__label { grid-column: 1 / -1; padding: 14px 0 0; font-size: 14px; }
   .compare__val { border-top: 0; padding: 4px 0 14px; font-size: 16px; }
   .plat__shot { height: 130px; }
-  .compare__col h3 { font-size: 28px; flex-wrap: wrap; }
+  /* name and badge on one line, scaled to the half-width column */
+  .compare__col h3 { font-size: clamp(19px, 5.6vw, 28px); gap: 8px; white-space: nowrap; }
+  .compare__col h3 small { font-size: 11px; padding: 5px 8px; }
   .cta { grid-template-columns: 1fr; gap: 28px; padding: 48px 0 130px; }
   .cta__scene { height: 300px; order: -1; }
   /* both pets stay inside the sun on a narrow screen */
