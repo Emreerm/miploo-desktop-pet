@@ -180,6 +180,30 @@ Paw menu > "Quit Miploo" (last item).
 
 Sonra **Submit to the Store**.
 
+### Formun gerçekte nasıl göründüğü (ilk gönderim, 2026-12-09)
+
+İlk gönderimde Partner Center'da görülenler; yukarıdaki adımlardan ayrıldığı yerlerde bu notlar geçerlidir.
+
+- **Pricing:** "Free" ayrı bir düğme değil. **Base price** altında önce bir **Currency** seç, sonra **Retail price**
+  listesinden **Free**. Seçilmezse sayfa "You must configure a price for this product" der.
+- **Properties > Privacy policy:** paket `runFullTrust` bildirdiği için gizlilik politikası adresi **zorunlu**
+  ("Based on the capabilities your submission declares, a privacy policy URL is required"). Adres:
+  `docs/microsoft-store/privacy.md` dosyasının GitHub adresi.
+- **Properties > Display mode:** boş (yalnızca Windows Mixed Reality için).
+- **Properties > System requirements:** yalnızca **Mouse > Minimum hardware**; gerisi boş / "Not specified".
+- **Age ratings:** App Type olarak **All Other App Types**; dokuz sorunun hepsi **No**.
+- **Packages:** `runFullTrust` için sarı bir uyarı çıkar; beklenen bir şeydir. Bundle "Neutral" görünür. İki dil
+  (English (United States), Turkish (Türkiye)) paketten kendiliğinden gelir.
+- **Store listings:** form poster alanını "9:16 Poster art" diye adlandırır (boyutlar aynı: 720 x 1080 / 1440 x 2160)
+  ve "highly recommended, Windows 10/11'de ana logo" der; poster ve box art yüklenir. Kutucuk için üç alan var:
+  300 x 300, 150 x 150, 71 x 71 (`art/tile-300x300.png`, `art/tile-150x150.png`, `art/tile-71x71.png`).
+  **Keywords** alanı vardır (en çok 7 terim; `listing.md`, "Search terms"). Short title, Voice title, Additional
+  license terms, Developed by, Trailers ve Xbox görselleri boş kalır.
+- **Submission options:** "Notes for certification" bu sayfada bir kutu değil; **Additional Testing Information**
+  bağlantısıyla açılan ayrı sayfadadır ve **Save description** ile kaydedilir. Credentials boş kalır.
+- Gönderim düğmesinin adı **Submit for certification**. Sonrasında durum: Submission > Pre-processing >
+  Certification > Publishing.
+
 ## 5. Paketi kendi bilgisayarında denemek (sertifikasız)
 
 Store'a gitmeden önce paketi Windows 11'de deneyebilirsin. Hiçbir sertifika gerekmez ve hiçbir şey repoya girmez:
