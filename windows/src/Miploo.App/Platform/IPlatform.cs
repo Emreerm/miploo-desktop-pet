@@ -27,6 +27,10 @@ public interface IPlatform
     /// the platform has a source (Windows: <c>Windows.WindowsFullScreenWatch</c>).</summary>
     IFullScreenWatch FullScreen => NoFullScreenWatch.Instance;
 
+    /// <summary>Whether the app runs from its MSIX package; <see cref="NotPackaged"/> unless the platform can tell
+    /// (Windows: <see cref="Windows.WindowsPackageInfo"/>).</summary>
+    IPackageInfo Package => NotPackaged.Instance;
+
     /// <summary>The "Start with Windows" entry; <see cref="NoStartWithWindows"/> (unavailable) unless the platform has
     /// a Run key (Windows: <see cref="StartWithWindows"/> over the current user's registry).</summary>
     IStartWithWindows StartWithWindows => NoStartWithWindows.Instance;
@@ -61,6 +65,12 @@ public interface ISingleInstance
     /// has it. Dispose the result to release it. Spellings of one folder (trailing separator, <c>..</c>, and
     /// letter case on Windows) are the same root.</summary>
     IDisposable? TryAcquire(string dataRoot);
+
+    /// <summary>Claims <paramref name="dataRoot"/> where a claim lives in the folder (the lock file), and
+    /// <paramref name="sharedRoot"/> where it is a name (the mutex): the packaged and the unpackaged copy have
+    /// different data roots but one shared root (<see cref="AppPaths.InstanceRoot"/>), so they never run together.
+    /// A claim kind with no name uses the data root.</summary>
+    IDisposable? TryAcquire(string dataRoot, string sharedRoot) => TryAcquire(dataRoot);
 }
 
 /// <summary>Window styles Avalonia does not expose. The contract for an overlay (pet or bubble) window:

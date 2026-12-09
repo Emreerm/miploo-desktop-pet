@@ -15,14 +15,17 @@ public sealed class CompositeSingleInstance : ISingleInstance
         _parts = [.. parts];
     }
 
-    public IDisposable? TryAcquire(string dataRoot)
+    public IDisposable? TryAcquire(string dataRoot) => TryAcquire(dataRoot, dataRoot);
+
+    /// <summary>Each part gets both roots and uses the one its kind of claim needs.</summary>
+    public IDisposable? TryAcquire(string dataRoot, string sharedRoot)
     {
         var held = new List<IDisposable>(_parts.Length);
         try
         {
             foreach (var part in _parts)
             {
-                var claim = part.TryAcquire(dataRoot);
+                var claim = part.TryAcquire(dataRoot, sharedRoot);
                 if (claim is null)
                 {
                     ReleaseAll(held);

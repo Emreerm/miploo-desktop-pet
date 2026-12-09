@@ -22,6 +22,8 @@ public sealed class WindowsPlatform : IPlatform
 
     public IStartWithWindows StartWithWindows { get; }
 
+    public IPackageInfo Package { get; } = WindowsPackageInfo.Read();
+
     public IClipboardText Clipboard { get; }
 
     /// <summary>The Recycle Bin (<c>SHFileOperationW</c>).</summary>

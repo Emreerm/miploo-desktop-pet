@@ -270,6 +270,65 @@ public sealed class SingleInstanceTests
         Assert.Equal(1, free.Released);
     }
 
+    // ---- Part 6 task 2: the mutex is keyed on the shared root, the lock file on the data root ----
+
+    [Fact]
+    public void TheCompositeGivesEachPartItsRoot()
+    {
+        var keyed = new RecordingClaim(usesSharedRoot: true);
+        var plain = new RecordingClaim(usesSharedRoot: false);
+        var composite = new CompositeSingleInstance(keyed, plain);
+
+        using (composite.TryAcquire("data", "shared"))
+        {
+        }
+        using (composite.TryAcquire("only"))
+        {
+        }
+
+        Assert.Equal(["shared", "only"], keyed.Roots);
+        Assert.Equal(["data", "only"], plain.Roots);
+    }
+
+    /// <summary>A packaged and an unpackaged copy have different data roots but one shared root: the second copy
+    /// finds the mutex taken and quits.</summary>
+    [Fact]
+    public void OnWindowsTwoDataRootsWithOneSharedRootAreOneCopy()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The named mutex exists only on Windows.");
+        using var a = new TempDirectory("miploo-instance-a");
+        using var b = new TempDirectory("miploo-instance-b");
+        using var shared = new TempDirectory("miploo-instance-shared");
+        var instance = PlatformFactory.Create(WindowMode.Auto, new AppLog()).SingleInstance;
+
+        using var first = instance.TryAcquire(a.Path, shared.Path);
+        using var second = instance.TryAcquire(b.Path, shared.Path);
+
+        Assert.NotNull(first);
+        Assert.Null(second);
+    }
+
+    private sealed class RecordingClaim(bool usesSharedRoot) : ISingleInstance
+    {
+        public List<string> Roots { get; } = [];
+
+        public IDisposable? TryAcquire(string dataRoot)
+        {
+            Roots.Add(dataRoot);
+            return new MemoryStream();
+        }
+
+        public IDisposable? TryAcquire(string dataRoot, string sharedRoot)
+        {
+            if (!usesSharedRoot)
+            {
+                return TryAcquire(dataRoot);
+            }
+            Roots.Add(sharedRoot);
+            return new MemoryStream();
+        }
+    }
+
     private sealed class FakeClaim(bool available, bool throws = false) : ISingleInstance
     {
         private static long s_clock;

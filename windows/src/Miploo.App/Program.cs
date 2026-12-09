@@ -49,21 +49,24 @@ public static class Program
         }
 
         string dataRoot;
+        string instanceRoot;
         try
         {
-            dataRoot = AppPaths.DataRoot(options, OperatingSystem.IsWindows());
+            dataRoot = AppPaths.DataRoot(options, OperatingSystem.IsWindows(), package: platform.Package);
+            instanceRoot = AppPaths.InstanceRoot(options, OperatingSystem.IsWindows(), package: platform.Package);
         }
         catch (InvalidOperationException)
         {
             return NoDataRoot;
         }
 
-        // One process per library, claimed before anything touches the library. A second copy quits at once.
+        // One process per library, claimed before anything touches the library, and one per user for the packaged
+        // and the unpackaged copy together (the shared instance root). A second copy quits at once.
         // Released by this `using` on this thread when the app ends.
         IDisposable? claim;
         try
         {
-            claim = platform.SingleInstance.TryAcquire(dataRoot);
+            claim = platform.SingleInstance.TryAcquire(dataRoot, instanceRoot);
         }
         catch (Exception error) when (FileErrors.IsFileSystem(error))
         {

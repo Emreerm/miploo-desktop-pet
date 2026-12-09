@@ -265,4 +265,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Kernel32, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool QueryFullProcessImageNameW(nint hProcess, uint dwFlags, char* lpExeName, ref uint lpdwSize);
+
+    /// <summary>The running process's package family name; <c>APPMODEL_ERROR_NO_PACKAGE</c> (15700) when it has none.
+    /// Returns a Win32 error code, not BOOL.</summary>
+    [LibraryImport(Kernel32)]
+    public static partial int GetCurrentPackageFamilyName(ref uint packageFamilyNameLength, char* packageFamilyName);
 }

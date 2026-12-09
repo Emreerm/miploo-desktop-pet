@@ -9,9 +9,15 @@ namespace Miploo.App.Platform.Windows;
 [SupportedOSPlatform("windows")]
 public sealed class MutexSingleInstance : ISingleInstance
 {
-    public IDisposable? TryAcquire(string dataRoot)
+    public IDisposable? TryAcquire(string dataRoot) => TryAcquire(dataRoot, dataRoot);
+
+    /// <summary>The mutex is named after <paramref name="sharedRoot"/>, so a packaged and an unpackaged copy
+    /// (different data roots) meet the same name. A full-trust package runs outside an app container, so its
+    /// <c>Local\</c> names are the session's like the zip copy's (the PC checklist confirms it).</summary>
+    public IDisposable? TryAcquire(string dataRoot, string sharedRoot)
     {
-        var name = InstanceKey.MutexName(dataRoot, isWindows: true);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
+        var name = InstanceKey.MutexName(sharedRoot, isWindows: true);
         Mutex mutex;
         bool createdNew;
         try

@@ -52,7 +52,15 @@ What runs: at the first start an empty library gets the sample pet Boncuk (cut f
 embedded in `Miploo.dll`), once only: `settings.json` in the data folder records `samplePetInstalled` (the Mac's
 setting name), so deleting every pet does not bring Boncuk back. Then every pet not hidden in `pets.json` (at most five, library order) walks along the bottom of the
 primary screen's work area, can be petted by hovering, lifted and dropped with the left button. Pets are read once at
-start: there is no library watcher yet, so restart the app to see pets added, removed or hidden by other means. The data folder is `%LOCALAPPDATA%\Miploo` on Windows. On macOS
+start: there is no library watcher yet, so restart the app to see pets added, removed or hidden by other means. The data folder is `%LOCALAPPDATA%\Miploo` on Windows for the zip copy. The copy installed from the MSIX package
+(the Store copy) uses its package's own folder, `%LOCALAPPDATA%\Packages\<package family name>\LocalState`: a
+real folder Explorer shows, kept across updates and removed when the app is uninstalled. It does not use
+`%LOCALAPPDATA%\Miploo`, because Windows 10 1903 and later send a packaged app's new files under AppData to a private
+copy Explorer does not show while its edits to existing files reach the real folder, which would split one library
+between two places. So pets made with the zip copy do not appear in the Store copy: import them again, or (with both
+copies closed) copy the `pets` folder and `pets.json` from `%LOCALAPPDATA%\Miploo` into the LocalState folder by
+hand. There is no automatic migration. Whether the app runs packaged is read once at start
+(`GetCurrentPackageFamilyName`, `Platform/IPackageInfo.cs`); if it cannot be read the app behaves as the zip copy. On macOS
 the app is a development aid only: always pass `--root` with a temporary folder, for example
 `dotnet src/Miploo.App/bin/Debug/net11.0/Miploo.dll --root "$(mktemp -d)"` from `windows/`.
 
@@ -62,7 +70,9 @@ its first layout comparing the wanted and the real pixel size (with `GetWindowRe
 the sample pet install, and any pet hidden after an error) for checking a PC run; it is capped at 256 KB plus one
 older `miploo.1.log`.
 
-One copy runs per data folder. On Windows it holds a named mutex (`Local\Miploo-<digest of the folder>`) and an
+One copy runs per data folder, and one per user for the zip and the Store copy together. On Windows it holds a named
+mutex (`Local\Miploo-<digest of the folder>`, where the folder is the `--root` folder when given and otherwise always
+`%LOCALAPPDATA%\Miploo`, packaged or not, so the two copies meet the same name) and an
 exclusively opened `.instance.lock` in the folder; the lock file also catches other spellings of the folder
 (junction, subst drive, short name, UNC path) and other sessions. Elsewhere only the lock file is used. A second
 copy on the same folder quits at once.
