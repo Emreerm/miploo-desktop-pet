@@ -290,6 +290,7 @@ export function Footer({ t }: { t: Strings }) {
         <span>© {YEAR} Miploo</span>
         <span>{t.footer.free}</span>
       </div>
+      <div className="foot__mark" aria-hidden="true"><span>Miploo</span></div>
     </footer>
   )
 }
