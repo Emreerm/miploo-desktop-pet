@@ -9,8 +9,9 @@ public readonly record struct ImportWindowSize(double Width, double Height);
 /// <c>ImportWindowController.fittedContentSize</c> and <c>window.center()</c>): the Mac's ideal size when it fits in
 /// the work area (the display without the taskbar, wherever it is docked) below the title bar with
 /// <see cref="WindowFit.ScreenMargin"/> to spare, shorter when it does not (the steps then scroll), never shorter than
-/// <see cref="MinimumHeight"/>; as wide as the Mac's when the work area allows, else the work area's width (the
-/// content then scrolls sideways); centred in the work area with its title bar inside it.</summary>
+/// <see cref="MinimumHeight"/> unless the work area itself is (the frame always stays inside it); as wide as the
+/// Mac's when the work area allows, else the work area's width (the content then scrolls sideways); centred in the
+/// work area with its title bar inside it.</summary>
 /// <remarks>Work areas and frames are in physical pixels, sizes in DIPs (pixels divided by the display's scale), as
 /// Avalonia reports them on Windows.</remarks>
 public static class ImportWindowFit
@@ -39,6 +40,12 @@ public static class ImportWindowFit
     {
         double? visible = workArea is { Width: > 0, Height: > 0 } area ? area.Height / Scale(scaling) : null;
         var height = WindowFit.ContentHeight(IdealHeight, MinimumHeight, visible, titleBarHeight);
+        // The Mac's floor gives way to a work area shorter than it plus the title bar, so the frame never reaches under
+        // the taskbar (1366 × 768 at 150 %); a work area that cannot hold even the title bar is not believed.
+        if (visible is { } shown && shown - Math.Max(titleBarHeight, 0) is var room && room >= 1)
+        {
+            height = Math.Min(height, room);
+        }
         var width = workArea is { Width: > 0, Height: > 0 } wide ? Math.Min(IdealWidth, wide.Width / Scale(scaling)) : IdealWidth;
         return new ImportWindowSize(Math.Floor(width), Math.Floor(height));
     }

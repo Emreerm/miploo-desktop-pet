@@ -661,7 +661,11 @@ public sealed class ImportWindowTests : IDisposable
     {
         HeadlessApp.Run(() =>
         {
-            var picker = new FakePicker { Answer = () => throw new InvalidOperationException("no dialog") };
+            // The error's message can carry a path; the log names only the kind of failure.
+            var picker = new FakePicker
+            {
+                Answer = () => throw new InvalidOperationException(@"no dialog for C:\Users\Ayşe\Desktop\sheet.png"),
+            };
             var (controller, window) = Open(picker);
 
             Click(window.DropZone!.ChooseButton);
@@ -670,7 +674,9 @@ public sealed class ImportWindowTests : IDisposable
             Run();
 
             var warning = Assert.Single(_warnings);
-            Assert.Contains("no dialog", warning, StringComparison.Ordinal);
+            Assert.Equal($"import: the file dialog did not open ({LogText.Failure(new InvalidOperationException())})", warning);
+            Assert.DoesNotContain("Ayşe", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("sheet.png", warning, StringComparison.Ordinal);
             Assert.NotNull(controller.Model!.SourceImage);
             window.Close();
         });
@@ -928,6 +934,42 @@ public sealed class ImportWindowTests : IDisposable
     }
 
     // MARK: - Steps 2 and 3, the footer (Task 4)
+
+    /// <summary>M-6: on a short work area (1366 × 768 at 175 %: 358 DIPs of content) the strip, picker and footer stay
+    /// whole, Save fully inside the window, and the steps scroll between them.</summary>
+    [Theory]
+    [InlineData(518)]
+    [InlineData(432)]
+    [InlineData(358)]
+    // Shorter than any work area should give: the picker gives way before Save does.
+    [InlineData(180)]
+    public void OnAShortWindowSaveStaysVisibleAndTheStepsScroll(double height)
+    {
+        HeadlessApp.Run(() =>
+        {
+            var (controller, window) = Open();
+            controller.FileChosen(ImportFiles.Walk);
+            Run();
+            window.UpdateLayout();
+            var footerHeight = window.Body!.Footer.Bounds.Height;
+            var saveHeight = window.Body.Footer.SaveButton.Bounds.Height;
+
+            window.Height = height;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var body = window.Body!;
+            var save = body.Footer.SaveButton;
+            var corner = save.TranslatePoint(new Point(0, save.Bounds.Height), window);
+            Assert.NotNull(corner);
+            Assert.True(save.Bounds.Height > 0);
+            Assert.True(corner.Value.Y <= window.ClientSize.Height + 0.5, $"Save ends at {corner.Value.Y} of {window.ClientSize.Height}");
+            Assert.Equal(footerHeight, body.Footer.Bounds.Height);
+            Assert.Equal(saveHeight, save.Bounds.Height);
+            Assert.True(body.Scroller.Extent.Height > body.Scroller.Viewport.Height, "the steps do not scroll");
+            window.Close();
+        });
+    }
 
     [Fact]
     public void ALoadedSheetFillsStepsTwoAndThreeAndSaveSavesIt()

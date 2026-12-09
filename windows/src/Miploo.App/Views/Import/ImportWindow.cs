@@ -384,7 +384,7 @@ internal sealed class ImportWindow : Window, IImportWindowView
         catch (Exception error)
 #pragma warning restore CA1031
         {
-            _warn($"import: the file dialog did not open ({error.GetType().Name}: {error.Message})");
+            _warn($"import: the file dialog did not open ({LogText.Failure(error)})");
         }
         finally
         {

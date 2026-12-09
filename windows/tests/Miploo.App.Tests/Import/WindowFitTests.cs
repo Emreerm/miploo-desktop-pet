@@ -46,11 +46,50 @@ public sealed class WindowFitTests
         Assert.Equal(expected, size.Height);
     }
 
+    /// <summary>M-6: 1366 × 768 with a 48-DIP taskbar (work area 768 − 48 × scale pixels high). At 125 % the Mac's
+    /// rule fits; at 150 % and 175 % its 480 floor would push the footer under the taskbar, so the whole frame is
+    /// held inside the work area instead and the steps scroll.</summary>
     [Theory]
-    [InlineData(500, 1.0)]
-    [InlineData(720, 2.0)]
+    // 708 px / 1.25 = 566.4 DIPs; 566.4 − 32 − 16 = 518.4.
+    [InlineData(708, 1.25, 518)]
+    // 696 px / 1.5 = 464 DIPs; 464 − 32 = 432 (the Mac's floor of 480 would not fit).
+    [InlineData(696, 1.5, 432)]
+    // 684 px / 1.75 = 390.86 DIPs; 390.86 − 32 = 358.86.
+    [InlineData(684, 1.75, 358)]
+    // The review's case: a 40-px taskbar at 150 %, 480 DIPs of work area.
+    [InlineData(720, 1.5, 448)]
+    public void TheWholeFrameFitsTheWorkAreaAtAnyScale(int workAreaPixels, double scaling, double expected)
+    {
+        var area = new PixelRect(0, 0, 1366, workAreaPixels);
+
+        var size = ImportWindowFit.ContentSize(area, scaling, titleBarHeight: 32);
+        var frame = ImportWindowFit.FramePixels(size, 32, scaling);
+        var place = ImportWindowFit.Centered(area, frame.Width, frame.Height);
+
+        Assert.Equal(expected, size.Height);
+        Assert.True(size.Height + 32 <= workAreaPixels / scaling, $"{size.Height} + 32 > {workAreaPixels / scaling}");
+        Assert.True(frame.Height <= workAreaPixels, $"{frame.Height} > {workAreaPixels}");
+        Assert.True(place.Y + frame.Height <= area.Y + area.Height);
+    }
+
+    [Theory]
+    // A work area taller than the minimum plus the title bar still gets the Mac's floor.
+    [InlineData(520, 1.0, 480)]
+    // Shorter ones give it up: the frame stays inside.
+    [InlineData(500, 1.0, 468)]
+    [InlineData(720, 2.0, 328)]
+    public void TheMinimumGivesWayToTheWorkArea(int workAreaPixels, double scaling, double expected)
+    {
+        var size = ImportWindowFit.ContentSize(new PixelRect(0, 0, 1024, workAreaPixels), scaling, titleBarHeight: 32);
+
+        Assert.Equal(expected, size.Height);
+    }
+
+    /// <summary>A work area that cannot hold even the title bar is not believed: the Mac's minimum stands.</summary>
+    [Theory]
     [InlineData(1, 1.0)]
-    public void NeverShorterThanTheMinimum(int workAreaPixels, double scaling)
+    [InlineData(32, 1.0)]
+    public void AWorkAreaTooShortForTheTitleBarKeepsTheMinimum(int workAreaPixels, double scaling)
     {
         var size = ImportWindowFit.ContentSize(new PixelRect(0, 0, 1024, workAreaPixels), scaling, titleBarHeight: 32);
 

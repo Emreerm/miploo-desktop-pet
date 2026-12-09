@@ -43,8 +43,9 @@ internal sealed class ImportBodyView : DockPanel
         };
         SetDock(_top, Dock.Top);
         SetDock(Footer, Dock.Bottom);
-        Children.Add(_top);
+        // The footer is measured first, so a short window squeezes the steps (which scroll), never Save.
         Children.Add(Footer);
+        Children.Add(_top);
         Children.Add(_scroller);
     }
 
@@ -61,6 +62,9 @@ internal sealed class ImportBodyView : DockPanel
     internal SizeSectionView Size { get; }
 
     internal FooterView Footer { get; }
+
+    /// <summary>Scrolls the steps between the picker and the footer.</summary>
+    internal ScrollViewer Scroller => _scroller;
 
     /// <summary>Grid step 2 and 3, as last built (null without a grid).</summary>
     internal GridFramesSectionView? GridFrames { get; private set; }
