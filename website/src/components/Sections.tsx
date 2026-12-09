@@ -266,7 +266,7 @@ export function Cta({ t }: { t: Strings }) {
         <span className="cta__sun" />
         <i className="cta__star" /><i className="cta__star" /><i className="cta__star" />
         <div className="cta__pets">
-          <Sprite kind="cat" action="idle" scale={0.9} />
+          <Sprite kind="cat" action="sit" scale={1.05} />
           <span className="withbubble"><Bubble text={t.lines.walk[2]} scale={1.05} /><Sprite kind="pet" action="sit" scale={1.5} flip /></span>
         </div>
       </div>

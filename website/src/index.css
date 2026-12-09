@@ -514,6 +514,8 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   .compare__col h3 { font-size: 28px; flex-wrap: wrap; }
   .cta { grid-template-columns: 1fr; gap: 28px; padding: 48px 0 130px; }
   .cta__scene { height: 300px; order: -1; }
+  /* both pets stay inside the sun on a narrow screen */
+  .cta__pets { transform: scale(0.8); transform-origin: 50% 100%; }
   .cta__pets .bubble { left: 22%; }
   .foot { --gutter: 20px; }
   .foot__grid { grid-template-columns: 1fr 1fr; gap: 32px 24px; }
