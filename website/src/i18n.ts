@@ -69,7 +69,12 @@ const tr = {
     win: ['Saatin yanında', 'Görev çubuğunun üstünde', 'İstersen Windows ile başlar', 'Windows 10 (2004+) veya 11'],
     soon: 'Yakında',
   },
-  cta: { title: 'Masaüstünde küçük bir yer aç.' },
+  cta: {
+    eyebrow: 'Miploo’yu indir',
+    title: ['Masaüstünde', 'küçük bir yer aç.'],
+    sub: 'Kur, petini içe aktar, masaüstüne insin. Gerisini o halleder.',
+    needs: 'macOS 14 veya sonrası · Windows 10 (2004+) veya 11',
+  },
   footer: {
     tagline: 'Masaüstüne küçük bir mutluluk.',
     site: 'Site',
@@ -151,7 +156,12 @@ const en: Strings = {
     win: ['Next to the clock', 'On top of the taskbar', 'Can start with Windows', 'Windows 10 (2004+) or 11'],
     soon: 'Soon',
   },
-  cta: { title: 'Make a little room on your desktop.' },
+  cta: {
+    eyebrow: 'Get Miploo',
+    title: ['Make a little room', 'on your desktop.'],
+    sub: 'Install it, import your pet, and let it land on your desktop. It takes it from there.',
+    needs: 'macOS 14 or later · Windows 10 (2004+) or 11',
+  },
   footer: {
     tagline: 'A little happiness for your desktop.',
     site: 'Site',

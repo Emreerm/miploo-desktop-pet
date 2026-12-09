@@ -251,8 +251,25 @@ export function Platforms({ t }: { t: Strings }) {
 export function Cta({ t }: { t: Strings }) {
   return (
     <section className="cta">
-      <h2 className="h2 cta__title">{t.cta.title}</h2>
-      <Downloads t={t} />
+      <div className="cta__text">
+        <img className="cta__icon" src="/icon-256.png" alt="" width="84" height="84" loading="lazy" />
+        <p className="eyebrow">{t.cta.eyebrow}</p>
+        <h2 className="h2">{t.cta.title[0]}<br /><em>{t.cta.title[1]}</em></h2>
+        <p className="cta__sub">{t.cta.sub}</p>
+        <Downloads t={t} />
+        <ul className="cta__facts">
+          {t.features.privacy.slice(0, 3).map((s) => <li key={s}><Icon name="check" />{s}</li>)}
+        </ul>
+        <p className="cta__needs">{t.cta.needs}</p>
+      </div>
+      <div className="cta__scene" aria-hidden="true">
+        <span className="cta__sun" />
+        <i className="cta__star" /><i className="cta__star" /><i className="cta__star" />
+        <div className="cta__pets">
+          <Sprite kind="cat" action="idle" scale={0.9} />
+          <span className="withbubble"><Bubble text={t.lines.walk[2]} scale={1.05} /><Sprite kind="pet" action="sit" scale={1.5} flip /></span>
+        </div>
+      </div>
     </section>
   )
 }
