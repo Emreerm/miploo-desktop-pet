@@ -1,8 +1,9 @@
-# Microsoft Store screenshots: generator
+# Microsoft Store screenshots and listing art: generator
 
-These files make the ten Store screenshots in `../en` and `../tr` (2880 × 1800 PNG, five per language). The design is
-the Mac App Store set's (`docs/app-store/screenshots`), rebuilt from those images: same background, grid, badge,
-headlines, sub-lines and layout, with a Windows 11 style desktop instead of the Mac's.
+These files make the ten Store screenshots in `../en` and `../tr` (2880 × 1800 PNG, five per language) and the
+Store listing art in `../../art` (see "Listing art" below). The screenshots' design is the Mac App Store set's
+(`docs/app-store/screenshots`), rebuilt from those images: same background, grid, badge, headlines, sub-lines and
+layout, with a Windows 11 style desktop instead of the Mac's.
 
 ## Re-run
 
@@ -11,14 +12,15 @@ sh docs/microsoft-store/screenshots/src/render.sh
 ```
 
 It opens `frames.html?frame=<frame>&lang=<en|tr>` in headless Google Chrome at 2880 × 1800, scale 1, and writes
-`../<lang>/<frame>.png`. Chrome is expected at `/Applications/Google Chrome.app`; set `CHROME=/path/to/chrome`
-otherwise. Nothing is installed or downloaded.
+`../<lang>/<frame>.png`, then renders the listing art from `art.html` and makes the tile icon with macOS `sips`.
+Chrome is expected at `/Applications/Google Chrome.app`; set `CHROME=/path/to/chrome` otherwise. Nothing is installed or downloaded.
 
 | File | What it is |
 |---|---|
 | `frames.html`, `frames.js`, `frames.css` | The page; `frames.js` builds one frame from the URL. Positions are output pixels measured from the Mac set. |
-| `copy.js` | Every text of the frames, English and Turkish. |
-| `render.sh` | Renders all ten. |
+| `art.html`, `art.js` | The listing art page; `art.js` builds one piece from the URL and reuses `frames.css`. |
+| `copy.js` | Every text of the frames and the art, English and Turkish. |
+| `render.sh` | Renders the ten screenshots and all the listing art. |
 | `captures/` | The app's own pixels, captured as described below. |
 | `capture/StoreCapture.cs` | The capture code (an xUnit test class for `windows/tests/Miploo.App.Tests`). |
 
@@ -88,3 +90,24 @@ What each capture is:
   pointers, and its 4-meet shows two bubbles. Here, 3-touch shows the petted pet with the pointer resting on it and
   its bubble, and a second pet falling back down after being dropped. 4-meet shows the left pet's greeting only.
 - The pointer is the Windows arrow (white, dark outline).
+
+## Listing art
+
+Microsoft's rules, read on 2026-12-09 from "Screenshots and images"
+(learn.microsoft.com/windows/apps/publish/publish-your-app/msix/screenshots-and-images, sections "Store logos" and
+"Trailers and additional assets"): every image is a PNG of at most 50 MB.
+
+| File (`docs/microsoft-store/art/`) | Slot | Size | Rules followed |
+|---|---|---|---|
+| `poster-1440x2160-<lang>.png` | Store logos > 2:3 Poster art | 1440 × 2160 (720 × 1080 also allowed) | May carry the app name, 4.5:1 contrast; the Store may overlay text on the bottom third, so the name, the line and the pet stay above y = 1440. |
+| `box-2160x2160-<lang>.png` | Store logos > 1:1 Box art | 2160 × 2160 (1080 × 1080 also allowed) | Same bottom-third rule. |
+| `tile-300x300.png` | Store logos > 1:1 App tile icon | 300 × 300 | Used instead of the package's icon. `assets/app-logo.png` resampled by `sips`, nothing redrawn; transparent corners kept. |
+| `super-hero-3840x2160.png` | Trailers and additional assets > 16:9 Super hero art | 3840 × 2160 (1920 × 1080 also allowed) | No title or other text, nothing key in the bottom third, the subject in the centre, no app UI, no device imagery. |
+
+Poster and box art: the indigo background and grid of the screenshots, "Miploo" in Pixelify Sans bold, one line
+(`COPY.<lang>.art.line`, the 1-hero headline as one line) in the body font, and the sample dog at 5× with its "hi"
+greeting bubble at 7× (whole-number scales, nearest neighbour), standing on a soft light. The super hero art has the
+cat and the dog meeting on the indigo field at 6×, without a bubble because a bubble is text.
+
+Skipped: the Xbox images (branded key art, titled hero art, promotional square), the 2:1 Holographic image and the
+trailers with their thumbnails. Miploo is not published to Xbox or HoloLens and has no trailer.

@@ -122,9 +122,29 @@ Her dilin Store listing sayfasında **Screenshots** > **Desktop** alanına sıra
 | 5 | `docs/microsoft-store/screenshots/en/5-quiet.png` | `docs/microsoft-store/screenshots/tr/5-quiet.png` |
 
 İngilizce sayfaya yalnızca `en`, Türkçe sayfaya yalnızca `tr` dosyaları. Açıklama (caption) alanı isteğe bağlı,
-boş kalabilir. Diğer cihaz aileleri (Xbox, HoloLens…) boş kalır. **Store logos** ve **Trailers and additional
-assets** bölümleri de boş kalabilir: 300 x 300 uygulama kutucuğu verilmezse Store paketteki simgeyi kullanır.
-16:9 Super hero art yazısız olmalı, yani bu karelerden çıkmaz; yeni bir tasarım ister.
+boş kalabilir. Diğer cihaz aileleri (Xbox, HoloLens…) boş kalır.
+
+**Store logos** ve **Trailers and additional assets** görselleri `docs/microsoft-store/art/` içinde hazır. Her dilin
+listing sayfasında aşağıdaki alanlara yükle:
+
+| Partner Center alanı | English (United States) | Turkish (Türkiye) |
+|---|---|---|
+| Store logos > 2:3 Poster art (1440 x 2160) | `art/poster-1440x2160-en.png` | `art/poster-1440x2160-tr.png` |
+| Store logos > 1:1 Box art (2160 x 2160) | `art/box-2160x2160-en.png` | `art/box-2160x2160-tr.png` |
+| Store logos > 1:1 App tile icon (300 x 300) | `art/tile-300x300.png` | `art/tile-300x300.png` |
+| Trailers and additional assets > 16:9 Super hero art (3840 x 2160) | `art/super-hero-3840x2160.png` | `art/super-hero-3840x2160.png` |
+
+Yollar `docs/microsoft-store/` altına göre. Kutucuk ve super hero art'ta yazı yok, iki dilde aynı dosya. Microsoft'un
+kuralları (sayfa: Screenshots and images, learn.microsoft.com):
+
+- Hepsi PNG, her dosya en çok 50 MB.
+- Poster ve box art'ın alt üçte birine Store kendi yazısını koyabilir: orada yazı ya da önemli görsel olmamalı.
+  Uygulama adı görselde olabilir, okunurluk için en az 4.5:1 kontrast. Bizde ad, tek satır ve pet üst üçte ikide.
+- 300 x 300 kutucuk verilirse Store onu paketteki simgenin önüne koyar. `assets/app-logo.png`'nin küçültülmüş hâli.
+- Super hero art: yazı yok, ürün adı yok, önemli öğe alt üçte birde değil, önemli kısım ortada (bazı
+  düzenlerde kırpılır), uygulama arayüzü ve cihaz görseli yok. Bizde: indigo zemin üzerinde karşılaşan kedi ve köpek.
+- Boş bırakılanlar: Xbox görselleri (branded key art, titled hero art, promotional square), Holographic 2:1 görsel
+  ve trailer'lar; uygulama Xbox'ta ve HoloLens'te yayınlanmıyor, trailer da yok.
 
 Görüntüleri yeniden üretmek için: `docs/microsoft-store/screenshots/src/README.md`.
 

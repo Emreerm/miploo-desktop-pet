@@ -281,3 +281,22 @@ body.night {
 .sheetcard img { display: block; border-radius: 14px; image-rendering: pixelated; }
 
 .cursor { position: absolute; filter: drop-shadow(0 3px 4px rgba(20, 10, 60, 0.35)); }
+
+/* Store listing art (art.html, art.js): the product name, one line, and the light under the pets. */
+.art-name {
+  position: absolute; left: 0; right: 0; top: 150px; text-align: center;
+  font-family: var(--pixel); font-weight: 700; font-size: 300px; line-height: 300px; letter-spacing: 2px;
+  color: var(--white); text-shadow: 10px 12px 0 rgba(16, 8, 64, 0.55);
+}
+.art-line {
+  position: absolute; left: 0; right: 0; top: 490px; text-align: center; white-space: nowrap;
+  font-size: 68px; font-weight: 500; line-height: 80px; color: var(--lilac);
+}
+.art-glow {
+  position: absolute; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(170, 150, 255, 0.30), rgba(170, 150, 255, 0) 100%);
+}
+.art-spot {
+  position: absolute; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(110, 85, 235, 0.35), rgba(110, 85, 235, 0) 100%);
+}

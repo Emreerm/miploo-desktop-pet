@@ -5,6 +5,7 @@
 window.COPY = {
   en: {
     badge: "Miploo for Windows",
+    art: { line: "Your own pet, in pixel art" }, // poster and box art (art.js)
     search: "Search",
     clock: ["9:41 AM", "12/9/2026"],
     "1-hero": { head: "Your own pet,|in [[pixel art]]", sub: "It walks, naps and talks along the bottom of your screen." },
@@ -32,6 +33,7 @@ window.COPY = {
   },
   tr: {
     badge: "Windows için Miploo",
+    art: { line: "Kendi petin, piksel art olarak" },
     search: "Ara",
     clock: ["09:41", "9.12.2026"],
     "1-hero": { head: "Kendi petin,|[[piksel art]] olarak", sub: "Ekranının altında gezinir, uyuklar, konuşur." },
