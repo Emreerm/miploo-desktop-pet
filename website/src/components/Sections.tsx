@@ -80,7 +80,7 @@ export function Downloads({ t }: { t: Strings }) {
 
 export function Hero({ t }: { t: Strings }) {
   return (
-    <section className="hero" id="indir">
+    <section className="hero">
       <div className="stars" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
       <p className="pill reveal" style={{ '--d': 0 } as CSSProperties}>
         <img src="/icon-256.png" alt="" width="30" height="30" />{t.hero.pill}
@@ -250,7 +250,7 @@ export function Platforms({ t }: { t: Strings }) {
 
 export function Cta({ t }: { t: Strings }) {
   return (
-    <section className="cta">
+    <section className="cta" id="indir">
       <div className="cta__text">
         <img className="cta__icon" src="/icon-256.png" alt="" width="84" height="84" loading="lazy" />
         <p className="eyebrow">{t.cta.eyebrow}</p>
