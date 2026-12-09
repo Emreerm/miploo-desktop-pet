@@ -152,7 +152,6 @@ Saat yanındaki pati ikonuna sol ya da sağ tıkla; ikisi de aynı menüyü aça
 | 53 | Windows ile Başlat tikini kaldır, oturumu kapatıp aç | Miploo başlamaz | Başlar |
 | 54 | Uygulamayı kapatıp aç | Boyut, dil ve balon seçimlerin hatırlanır | Varsayılana döner |
 
-"Sprite Sayfası İçe Aktar…" ve "Tanıtım Turu" gri görünür; sonraki aşamada açılacaklar.
 
 ## Pet klasörü
 
@@ -163,11 +162,33 @@ Pet klasörü `%LOCALAPPDATA%\Miploo\pets` altındadır (`--root` verdiysen o kl
 | 55 | Uygulama açıkken bir pet klasörünü Dosya Gezgini'nde sil | Pet birkaç saniye içinde ekrandan kaybolur, diğerleri sürer | Ekranda kalır ya da uygulama kapanır |
 | 56 | Geri Dönüşüm Kutusu'ndan geri yükle | Pet birkaç saniye içinde geri gelir | Yeniden başlatmadan gelmez |
 
+## İçe aktarma
+
+Pati menüsünden "Sprite Sayfası İçe Aktar…" seç. Denemek için elinde ChatGPT'den aldığın bir sprite sayfası
+(macenta ya da saydam arka planlı PNG) ve sıradan bir fotoğraf olsun.
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 57 | Pencereyi aç | Üstte pet şeridi, seçili pet çerçeveli; ortada bırakma alanı ve "Dosya Seç…" | Pencere açılmaz, boş gelir ya da ekrana sığmaz |
+| 58 | "Dosya Seç…" ile bir yürüme sayfası seç | Kısa bir "Arka plan kaldırılıyor, kareler bulunuyor…", sonra "8 kare bulundu" ve kareler tek tek görünür | Kareler çıkmaz, bulanık görünür ya da pencere donar |
+| 59 | Aynı dosyayı Dosya Gezgini'nden pencereye sürükleyip bırak | Aynı sonuç | Bırakma kabul edilmez |
+| 60 | Bir fotoğraf bırak | Turuncu bir neden yazısı çıkar, pencere kullanılır kalır | Uygulama kapanır ya da pencere kilitlenir |
+| 61 | Bir kareye tıkla | Kare soluklaşır ve üstü çizilir; altta "Animasyonda 7 / 8 kare" yazar; önizleme o kare olmadan oynar | Değişmez |
+| 62 | Yürümeyi kaydet, sonra başka bir hareket (ör. oturma) yükle ve boyut kaydırıcısını oynat | Önizlemede pet büyür ve küçülür, soluk yürüme karesi yanında durur; "Önerilen"e tıklayınca geri döner | Önizleme oynamaz ya da kaydırıcı yokken takılır |
+| 63 | "Kaydet"e bas | Pet ekranda hemen yeni hareketle görünür; pencerede "Kaydedildi." satırı çıkar | Yeniden başlatmadan görünmez |
+| 64 | Sekiz satırlı (tüm hareketler) bir sayfa yükle | Her satır bir hareket kutusu olarak listelenir; kullanılamayan satır turuncu "Kaydedilmez" yazar; Kaydet diğerlerini kaydeder | Tek satır gibi işlenir ya da hiçbiri kaydedilmez |
+| 65 | "Yeni Pet"e bas, ad yaz, Enter'a bas; sonra ada tıklayıp Esc'ye bas | Yeni pet şeride eklenir, ad kaydedilir; Esc eski adı geri getirir | Ad kaybolur ya da boş ada izin verir |
+| 66 | Bir peti sil ve soruyu onayla; sonra Geri Dönüşüm Kutusu'na bak | Önce adıyla sorar; pet ekrandan ve şeritten kalkar; klasörü Geri Dönüşüm Kutusu'ndadır ve geri yüklenince pet döner | Sormadan siler ya da klasör kalıcı silinir |
+| 67 | Bir sayfa yükle, kaydetmeden: başka pete tıkla, "Başka Dosya Seç…"e bas, pencereyi kapat | Her birinde soru çıkar; "Vazgeç" seçili gelir, Enter ve Esc işi korur | Sormadan işi atar |
+| 68 | Kaydetmeden pati menüsünden "Miploo’dan Çık" | Pencere öne gelir ve sorar; Vazgeç uygulamayı açık tutar | Sormadan kapanır |
+| 69 | Pencere açıkken seçili petin klasörünü Dosya Gezgini'nde sil | Şerit başka pete geçer, altta petin kaldırıldığı yazar | Pencere eski peti göstermeyi sürdürür ya da kapanır |
+| 70 | Ekran ölçeğini %150 yap (Ayarlar › Ekran) ve pencereyi yeniden aç | Pencere ekrana sığar, yazılar kesilmez, kareler keskin kalır | Alt kısım (Kaydet) ekran dışında kalır |
+
 ## Bilinen eksikler
 
 - Kenarlıksız tam ekran uygulamalarda petler yaklaşık bir saniye geç gizlenir.
 - Windows 11 yeni simgeleri çoğu zaman ok (^) işaretinin arkasına koyar.
-- Pet klasöründeki değişiklikler uygulama yeniden başlatılınca görülür.
+- Kaydedilmemiş bir içe aktarma varken Windows oturumu kapatılırsa uygulama sormadan kapanır.
 
 ## Sorun çıkarsa
 
