@@ -266,11 +266,11 @@ internal sealed class TourCardWindow : OverlayWindow, ITourCard
         Show();
     }
 
-    /// <summary>Hides the card; a pending "Copied" is forgotten.</summary>
+    /// <summary>Hides the card; a pending "Copied" is forgotten at the next <see cref="Show"/>, which lays the card
+    /// out again.</summary>
     public new void Hide()
     {
         _showing = false;
-        _copiedGeneration++;
         base.Hide();
     }
 

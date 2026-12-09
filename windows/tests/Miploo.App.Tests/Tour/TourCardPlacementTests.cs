@@ -207,4 +207,35 @@ public sealed class TourCardPlacementTests
 
         Assert.True(Work(edge).Contains(CardRect(placement, 2)));
     }
+
+    [Fact]
+    public void AWorkAreaPastTheScreenLeavesNoStripAndCountsAsBottom()
+    {
+        // The work area reaches past the screen's bottom (a stale value): no strip is free, so the usual bottom.
+        Assert.Equal(TaskbarEdge.Bottom, TourCardPlacement.EdgeOf(Screen, new PixelRect(0, 0, 1920, 1100)));
+    }
+
+    [Fact]
+    public void TheTailsTipIsRoundedDownToACardPixel()
+    {
+        // The icon's middle at 1613.5; x = 1613.5 − 172 = 1441.5, rounded to 1442; (1613.5 − 1442) / 2 = 85.75 → 85.
+        var placement = TourCardPlacement.Place(Work(TaskbarEdge.Bottom), TaskbarEdge.Bottom,
+            new PixelRect(1601, 1040, 25, 32), Columns, Rows, unit: 2);
+
+        Assert.Equal(1442, placement.Position.X);
+        Assert.Equal(new CardTail(TailSide.Bottom, 85), placement.Tail);
+    }
+
+    [Theory]
+    [InlineData(1.0, 2)]
+    [InlineData(1.1, 2)]
+    [InlineData(1.25, 3)]
+    [InlineData(1.5, 3)]
+    [InlineData(2.0, 4)]
+    [InlineData(3.0, 6)]
+    [InlineData(4.0, 6)]
+    public void ACardPixelIsTheSpeechBubblesPixel(double scaling, int unit)
+    {
+        Assert.Equal(unit, TourCardPlacement.UnitFor(scaling));
+    }
 }

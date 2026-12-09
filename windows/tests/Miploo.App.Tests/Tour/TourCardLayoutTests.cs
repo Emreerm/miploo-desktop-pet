@@ -94,4 +94,27 @@ public sealed class TourCardLayoutTests
 
         public double Width(string text, double fontSize, bool semibold) => 0;
     }
+
+    [Fact]
+    public void ButtonsSitOnTheTwoPointGridWhateverTheTextsMeasure()
+    {
+        // Every text 15 points high: step 1's detail ends at 68 + 3 + 15 + 2 + 15 = 103, so Copy Prompt starts at
+        // ceil((103 + 8) / 2) × 2 = 112, not 111. "Done" is 4 × 7 + 0.5 = 28.5 wide: ceil((28.5 + 28) / 2) × 2 = 58.
+        var layout = TourCardLayout.Lay(new OddText(), English);
+
+        Assert.Equal(112, layout.Copy.Y);
+        Assert.Equal(58, layout.Done.Width);
+        Assert.All(new[] { layout.Copy, layout.Import, layout.Done }, button =>
+        {
+            Assert.Equal(0, button.Y % 2);
+            Assert.Equal(0, button.Width % 2);
+        });
+    }
+
+    private sealed class OddText : ICardText
+    {
+        public double Height(string text, double fontSize, bool semibold, double width) => 15;
+
+        public double Width(string text, double fontSize, bool semibold) => text.Length * 7 + 0.5;
+    }
 }

@@ -301,8 +301,11 @@ public sealed class TourCardArtTests : IDisposable
     public void TheMainButtonsFaceIsInkAndFocusAddsAnOuterOutline()
     {
         var main = TourCardArt.ButtonFace(10, 8, isMain: true, pressed: false, focused: false);
-        Assert.Equal(PixelColor.Ink, main[4, 3]);
-        Assert.Equal(PixelColor.Ink, main[8, 4]);
+        // The plain button's face with every paper and lilac pixel turned ink (its lilac at [7, 2] and [3, 4] too).
+        var plain = TourCardArt.ButtonFace(10, 8, isMain: false, pressed: false, focused: false);
+        Assert.Equal(PixelColor.Lilac, plain[7, 2]);
+        Assert.All(Enumerable.Range(0, 10), x => Assert.All(Enumerable.Range(0, 8), y =>
+            Assert.Equal(plain[x, y] == PixelColor.Clear ? PixelColor.Clear : PixelColor.Ink, main[x, y])));
 
         var focused = TourCardArt.ButtonFace(10, 8, isMain: false, pressed: false, focused: true);
         Assert.Equal(PixelColor.Ink, focused[1, 0]);

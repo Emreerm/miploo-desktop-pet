@@ -370,4 +370,28 @@ public sealed class TourCardWindowTests : IDisposable
         Assert.Equal(new CardScreen(bounds, new PixelRect(0, 40, 1920, 1040), 1.25),
             TourCardWindow.CardScreenOf(bounds, new PixelRect(0, 40, 1920, 1040), 1.25));
     }
+
+    [Fact]
+    public void AHiddenCardIsNotLaidOutAgainAndIgnoresKeys()
+    {
+        Run(card =>
+        {
+            Show(card);
+            card.Hide();
+            var layout = card.Layout;
+            var placement = card.Placement;
+            var lines = _log.Count;
+
+            _language = "tr";
+            card.LanguageMayHaveChanged();
+            _screen = new CardScreen(new PixelRect(0, 0, 1920, 1080), new PixelRect(60, 0, 1860, 1080), 1.0);
+            card.ScreensChanged();
+            card.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+
+            Assert.Same(layout, card.Layout);
+            Assert.Equal(placement, card.Placement);
+            Assert.Equal(lines, _log.Count);
+            Assert.Equal(0, _dones);
+        });
+    }
 }

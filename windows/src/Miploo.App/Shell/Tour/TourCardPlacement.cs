@@ -117,20 +117,17 @@ public static class TourCardPlacement
         if (vertical)
         {
             var x = Round(Math.Min(Math.Max(middleX - width / 2.0, workArea.X + margin), workArea.Right - width - margin));
-            var y = edge == TaskbarEdge.Bottom
-                ? Round(Math.Min(anchor.Y - gap, workArea.Bottom)) - height
-                : Round(Math.Max(anchor.Bottom + gap, workArea.Y));
-            y = Clamp(y, workArea.Y, workArea.Bottom - height);
+            // The Mac's min(paw.minY − 2, visible.maxY) and its mirror are the clamp's ends.
+            var y = Clamp(edge == TaskbarEdge.Bottom ? Round(anchor.Y - gap) - height : Round(anchor.Bottom + gap),
+                workArea.Y, workArea.Bottom - height);
             var side = edge == TaskbarEdge.Bottom ? TailSide.Bottom : TailSide.Top;
             return new CardPlacement(new PixelPoint(x, y), new CardTail(side, Floor((middleX - x) / unit)));
         }
         else
         {
             var y = Round(Math.Min(Math.Max(middleY - height / 2.0, workArea.Y + margin), workArea.Bottom - height - margin));
-            var x = edge == TaskbarEdge.Right
-                ? Round(Math.Min(anchor.X - gap, workArea.Right)) - width
-                : Round(Math.Max(anchor.Right + gap, workArea.X));
-            x = Clamp(x, workArea.X, workArea.Right - width);
+            var x = Clamp(edge == TaskbarEdge.Right ? Round(anchor.X - gap) - width : Round(anchor.Right + gap),
+                workArea.X, workArea.Right - width);
             var side = edge == TaskbarEdge.Right ? TailSide.Right : TailSide.Left;
             return new CardPlacement(new PixelPoint(x, y), new CardTail(side, Floor((middleY - y) / unit)));
         }
