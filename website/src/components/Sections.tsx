@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties } from 'react'
+import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import type { Lang, Strings } from '../i18n'
 import { links } from '../config'
 import { Icon } from './Icon'
@@ -8,8 +8,16 @@ import { Bubble } from './Bubble'
 const YEAR = new Date().getFullYear()
 
 export function Header({ t, lang, setLang }: { t: Strings; lang: Lang; setLang: (l: Lang) => void }) {
+  // clear over the hero; the bar's colour arrives once the page has moved
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 8)
+    on()
+    window.addEventListener('scroll', on, { passive: true })
+    return () => window.removeEventListener('scroll', on)
+  }, [])
   return (
-    <header className="top">
+    <header className={`top ${scrolled ? 'is-scrolled' : ''}`}>
       <a className="brand" href="#top" aria-label="Miploo">
         <img src="/icon-256.png" alt="" width="36" height="36" />
         <span>Miploo</span>
