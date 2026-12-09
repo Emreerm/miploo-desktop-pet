@@ -154,30 +154,31 @@ export function Features({ t }: { t: Strings }) {
         <p className="side">{t.features.side}</p>
       </div>
       <ul className="bento">
-        <li className="tile tile--wide">
-          <div className="tile__art" aria-hidden="true">
-            <span className="withbubble"><Bubble text={t.lines.petted[0]} scale={1.25} /><Sprite kind="pet" action="petted" scale={1.15} /></span>
-          </div>
+        <li className="tile tile--touch">
           <TileText {...touch} />
-        </li>
-        <li className="tile tile--wide">
-          <div className="tile__art tile__art--dusk" aria-hidden="true">
-            <Sprite kind="cat" action="sit" scale={0.95} />
-            <span className="withbubble"><Bubble text={t.lines.hi[3]} scale={1.25} /><Sprite kind="pet" action="idle" scale={0.95} flip /></span>
+          <span className="tile__sun" aria-hidden="true" />
+          <div className="tile__stage" aria-hidden="true">
+            <span className="withbubble"><Bubble text={t.lines.petted[0]} scale={1.25} /><Sprite kind="pet" action="petted" scale={1.5} /></span>
           </div>
+        </li>
+        <li className="tile tile--friends">
           <TileText {...friends} />
-        </li>
-        <li className="tile">
-          <div className="tile__art tile__art--night" aria-hidden="true">
-            <span className="withbubble"><Bubble text={t.lines.sleep[0]} scale={1.2} /><Sprite kind="pet" action="sleep" scale={1.05} /></span>
+          <div className="tile__stage" aria-hidden="true">
+            <Sprite kind="cat" action="sit" scale={0.95} />
+            <span className="withbubble"><Bubble text={t.lines.hi[3]} scale={1.15} /><Sprite kind="pet" action="idle" scale={0.95} flip /></span>
           </div>
+        </li>
+        <li className="tile tile--night">
           <TileText {...clock} />
-        </li>
-        <li className="tile">
-          <div className="tile__art tile__art--soft" aria-hidden="true">
-            <Sprite kind="pet" action="sit" scale={1.1} />
+          <div className="tile__stage" aria-hidden="true">
+            <span className="withbubble"><Bubble text={t.lines.sleep[0]} scale={1.15} /><Sprite kind="pet" action="sleep" scale={1.15} /></span>
           </div>
+        </li>
+        <li className="tile tile--quiet">
           <TileText {...quiet} />
+          <div className="tile__stage" aria-hidden="true">
+            <Sprite kind="pet" action="sit" scale={1.15} />
+          </div>
         </li>
         <li className="tile tile--cream">
           <h3>{t.features.quietTitle}</h3>
