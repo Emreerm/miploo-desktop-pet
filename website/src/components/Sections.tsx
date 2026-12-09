@@ -97,8 +97,6 @@ export function Hero({ t }: { t: Strings }) {
   )
 }
 
-const ARROW = <svg viewBox="0 0 22 22"><path d="M8 3h3v3h3v3h3v4h-3v3h-3v3H8v-3h3v-3H3V9h8V6H8z" /></svg>
-
 export function Steps({ t }: { t: Strings }) {
   const [a, b, c] = t.steps.items
   return (
@@ -120,14 +118,12 @@ export function Steps({ t }: { t: Strings }) {
           </div>
           <StepText n="01" title={a.title} text={a.text} />
         </li>
-        <li className="step__arrow" aria-hidden="true">{ARROW}</li>
         <li className="step">
           <div className="step__art step__art--sheet" aria-hidden="true">
             <img src="/sample-sheet.webp" alt="" width="384" height="256" loading="lazy" />
           </div>
           <StepText n="02" title={b.title} text={b.text} />
         </li>
-        <li className="step__arrow" aria-hidden="true">{ARROW}</li>
         <li className="step">
           <div className="step__art step__art--desk" aria-hidden="true">
             <span className="sparkle"><i /><i /><i /></span>
@@ -205,8 +201,8 @@ function TileText({ title, text }: { title: string; text: string }) {
 
 export function Platforms({ t }: { t: Strings }) {
   const p = t.platforms
-  const card = (kind: 'mac' | 'win', name: string, values: readonly string[], live: boolean) => (
-    <article className={`plat plat--${kind}`}>
+  const head = (kind: 'mac' | 'win', name: string, live: boolean) => (
+    <div className={`compare__col plat--${kind}`}>
       <div className="plat__shot" aria-hidden="true">
         {kind === 'mac' ? (
           <div className="menubar">
@@ -219,17 +215,10 @@ export function Platforms({ t }: { t: Strings }) {
             <span className="taskbar__tray"><span className="paw"><Icon name="paw" /></span><span>09:41</span></span>
           </div>
         )}
-        <div className="plat__pet"><Sprite kind="pet" action="walk" scale={0.5} /></div>
+        <div className="plat__pet"><Sprite kind="pet" action="walk" scale={0.56} /></div>
       </div>
-      <div className="plat__body">
-        <h3>{name}{!live && <small>{p.soon}</small>}</h3>
-        <dl>
-          {p.labels.map((label, i) => (
-            <Fragment key={label}><dt>{label}</dt><dd>{values[i]}</dd></Fragment>
-          ))}
-        </dl>
-      </div>
-    </article>
+      <h3>{name}{!live && <small>{p.soon}</small>}</h3>
+    </div>
   )
   return (
     <section className="platforms" id="platformlar">
@@ -240,9 +229,17 @@ export function Platforms({ t }: { t: Strings }) {
         </div>
         <p className="side">{p.side}</p>
       </div>
-      <div className="plats">
-        {card('mac', 'Mac', p.mac, Boolean(links.macAppStore))}
-        {card('win', 'Windows', p.win, Boolean(links.microsoftStore))}
+      <div className="compare">
+        <span className="compare__corner" aria-hidden="true" />
+        {head('mac', 'Mac', Boolean(links.macAppStore))}
+        {head('win', 'Windows', Boolean(links.microsoftStore))}
+        {p.labels.map((label, i) => (
+          <Fragment key={label}>
+            <span className="compare__label">{label}</span>
+            <span className="compare__val"><span className="sr-only">Mac: </span>{p.mac[i]}</span>
+            <span className="compare__val"><span className="sr-only">Windows: </span>{p.win[i]}</span>
+          </Fragment>
+        ))}
       </div>
     </section>
   )
