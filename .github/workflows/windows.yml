@@ -17,6 +17,14 @@ on:
       - "Sources/ScreenPet/Resources/**"
       - "Sources/ScreenPetCore/**"
       - "assets/app-logo.png"
+  # By hand (Actions > Windows edition > Run workflow). "placeholder" builds the MSIX packages with the placeholder
+  # identity even when the Store secrets are set: a test package to install unsigned (docs/microsoft-store/submission.md).
+  workflow_dispatch:
+    inputs:
+      placeholder:
+        description: "Build the MSIX packages with the placeholder identity (test install, never for the Store)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -108,9 +116,9 @@ jobs:
         shell: pwsh
         working-directory: windows
         env:
-          MSIX_IDENTITY_NAME: ${{ secrets.MSIX_IDENTITY_NAME }}
-          MSIX_PUBLISHER: ${{ secrets.MSIX_PUBLISHER }}
-          MSIX_PUBLISHER_DISPLAY_NAME: ${{ secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
+          MSIX_IDENTITY_NAME: ${{ inputs.placeholder != true && secrets.MSIX_IDENTITY_NAME || '' }}
+          MSIX_PUBLISHER: ${{ inputs.placeholder != true && secrets.MSIX_PUBLISHER || '' }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ inputs.placeholder != true && secrets.MSIX_PUBLISHER_DISPLAY_NAME || '' }}
         run: >-
           ./packaging/Build-Msix.ps1
           -PublishDir publish/win-${{ matrix.arch }}

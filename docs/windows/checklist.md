@@ -206,6 +206,41 @@ sonra `Miploo.exe --root C:\miploo-deneme` yaz (klasör yoksa oluşturulur; kend
 
 Kart pati ikonunun tam altında değil, her zaman saat köşesinde açılır; ikon ok (^) işaretinin arkasındaysa da böyledir.
 
+## Paketli sürüm
+
+Store'a gidecek MSIX paketinin denemesi. Windows 11 ve yönetici hesabı gerekir. Kurma ve kaldırma adımları
+`docs/microsoft-store/submission.md`'deki 5. adımdadır: **Run workflow**'da "placeholder" işaretli çalıştır,
+`Miploo-windows-x64-msix-unsigned-placeholder`'ı (ARM'de `arm64`) indir, zip sürümünden çık, yönetici PowerShell'de
+`Add-AppxPackage -Path <dosya> -AllowUnsigned` ile kur. Adında `PLACEHOLDER` geçen bu dosya yalnızca deneme içindir,
+Store'a asla yüklenmez.
+
+Bilmen gerekenler:
+
+- Paketli kopyanın verileri kendi klasöründedir: `%LOCALAPPDATA%\Packages\<paket aile adı>\LocalState` (deneme
+  paketinde klasör adı `Miploo.Placeholder_` ile başlar; Store'dan kurulunca Store kimliğiyle). Pet klasörü,
+  `settings.json` ve `miploo.log` oradadır. Zip kopyasının `%LOCALAPPDATA%\Miploo` klasörüne dokunmaz; zip kopyasında
+  yaptığın petler paketli kopyada görünmez ve otomatik taşınmaz: yeniden içe aktar, ya da iki kopya da kapalıyken
+  `%LOCALAPPDATA%\Miploo` içindeki `pets` klasörünü ve `pets.json` dosyasını bu klasöre elle kopyala.
+- Paketli kopyada "Windows ile Başlat" Windows'un başlangıç görevidir; Ayarlar › Uygulamalar › Başlangıç'ta da
+  görünür.
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 79 | Deneme paketini kur (submission.md 5. adım: Windows 11, yönetici PowerShell, `Add-AppxPackage … -AllowUnsigned`) | Komut hatasız biter, Miploo Başlat menüsüne gelir | "imzasız", "yayımcı", "sideload" ya da "bağımlılık" hatası (sideload hatasında Geliştirici Modu'nu açıp yeniden dene) |
+| 80 | Başlat menüsünde "Miploo" ara ve aç | Mor kare içinde kedi simgesi, adı "Miploo"; birkaç saniye içinde Boncuk görev çubuğunun üstüne gelir | Boş ya da beyaz simge, farklı ad, pet gelmez |
+| 81 | Başlat'ta Miploo'yu sabitle, görev çubuğunda ara | Simge keskin, arkasında renkli bir kutu yok | Bulanık simge ya da simgenin arkasında düz renkli plaka |
+| 82 | Saatin yanına bak | Tek bir pati simgesi | İki pati simgesi |
+| 83 | `%LOCALAPPDATA%\Packages\Miploo.Placeholder_…\LocalState` klasörünü Gezgin'de aç | Klasör görünür; `pets` klasörü, `settings.json` ve `miploo.log` burada; pet boyutunu değiştirince `settings.json` güncellenir; zip kopyasının petleri burada yok | Klasör boş ya da yok; dosyalar `%LOCALAPPDATA%\Miploo`'da çıkar |
+| 83b | İki kopya da kapalıyken `%LOCALAPPDATA%\Miploo` içindeki `pets` klasörünü ve `pets.json`'ı LocalState'e kopyala, paketli Miploo'yu aç | Zip kopyasının petleri paketli kopyada görünür | Petler gelmez ya da uygulama açılmaz |
+| 84 | Pati menüsünden Windows ile Başlat'ı işaretle, oturumu kapatıp aç; sonra menüden kapat | Miploo kendiliğinden başlar; Ayarlar › Uygulamalar › Başlangıç'ta Miploo açık görünür. Menüden kapatınca orada da kapanır | Başlamaz, Ayarlar'da kapalı görünür ya da menüden kapatınca Ayarlar'da açık kalır |
+| 85 | Ayarlar › Uygulamalar › Başlangıç'ta (ya da Görev Yöneticisi › Başlangıç uygulamaları'nda) Miploo'yu kapat, sonra pati menüsünü aç | Windows ile Başlat işaretsiz ve gri; tıklanamaz. Oturumu kapatıp açınca Miploo başlamaz | Menüde işaretli görünür ya da tıklanınca açık gibi davranır |
+| 86 | Ayarlar › Uygulamalar › Başlangıç'ta Miploo'yu yeniden aç, sonra pati menüsünü aç | Windows ile Başlat işaretli ve yeniden kullanılabilir; işaret yalnızca oradan açılınca geri gelir | Gri kalır |
+| 87 | Zip kopyası açıkken paketli Miploo'yu Başlat'tan aç; sonra ikisinden de çık ve tersini dene (bu yalnız gerçek Windows'ta denenebilir) | İkinci kopya sessizce kapanır: saatin yanında tek pati simgesi, petler iki katına çıkmaz | İki pati simgesi, iki Boncuk |
+| 88 | Zip kopyasında da Windows ile Başlat'ı aç (ikisi de açık), oturumu kapatıp aç | Yalnızca bir kopya çalışır (tek pati simgesi); iki menü de kendi işaretini doğru gösterir; birinde kapatmak ötekini değiştirmez | İki kopya birden, ya da birinde kapatınca öteki de kapanır |
+| 89 | Paketli kopyada içe aktarma penceresinden bir peti sil | Pet Geri Dönüşüm Kutusu'na gider; geri yükleyince geri gelir | Kalıcı silinir ya da hata verir |
+| 90 | Paketli Miploo'yu kaldır (yönetici PowerShell'de `Get-AppxPackage -AllUsers Miploo.Placeholder \| Remove-AppxPackage -AllUsers`; Store kopyasında Başlat'ta sağ tık › Kaldır) | Başlat menüsünden kalkar, `Packages` altındaki klasörü silinir, oturum açılışında artık başlamaz; `%LOCALAPPDATA%\Miploo` (zip kopyasının verileri) yerinde kalır | Kalıntı klasör, açılışta hata, zip kopyasının petleri silinmiş |
+| 91 | Daha yüksek sürümlü bir paket çıktığında: önce bir pet ekle ve ayarları değiştir, sonra yeni paketi aynı komutla kur | Petler ve ayarlar aynen kalır | Boncuk'a ve varsayılan ayarlara döner |
+
 ## Bilinen eksikler
 
 - Kenarlıksız tam ekran uygulamalarda petler yaklaşık bir saniye geç gizlenir.

@@ -19,6 +19,10 @@ as the zip. Nothing here changes the zip or the unpackaged app.
 - Start with Windows is the startup task `MiplooStartup`, off until the user turns it on (from Miploo's menu or
   Settings > Apps > Startup).
 - Not signed: the Store signs a package when it publishes it.
+- Data: the packaged copy keeps its pets, settings and log in `%LOCALAPPDATA%\Packages\<package family name>\LocalState`
+  (shown in Explorer, kept across updates, removed on uninstall), not in the zip copy's `%LOCALAPPDATA%\Miploo`. Pets
+  are not migrated between the two (`windows/README.md`). Zip and packaged copies share one single-instance lock, so
+  only one runs at a time.
 
 ## Identity: never in the repository
 
@@ -37,6 +41,9 @@ artifact say so:
 - artifacts are named `Miploo-windows-<arch>-msix-unsigned-placeholder` and
   `Miploo-windows-msixbundle-unsigned-placeholder` (with the real identity: `Miploo-windows-<arch>-msix` and
   `Miploo-windows-msixbundle`).
+
+A run started by hand (Actions > Windows edition > Run workflow) with "placeholder" ticked builds placeholder packages
+even when the secrets are set.
 
 **Never upload a placeholder package to the Store.** Partner Center refuses it anyway (the publisher is not the
 account's), but it must not get that far. The placeholder publisher carries the OID Windows 11 asks of an unsigned
