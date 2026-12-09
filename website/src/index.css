@@ -433,7 +433,7 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   --gutter: max(32px, calc((100% - var(--wrap)) / 2));
   /* a night band under the white page: the footer re-colours the shared variables for itself */
   --white: #ffffff; --soft: #cfc6ff; --dim: #a79cdf; --accent: var(--gold); --panel-line: #ffffff26;
-  position: relative; padding: 56px var(--gutter) 0;
+  position: relative; padding: 56px var(--gutter) 30px;
   color: var(--white);
   background:
     linear-gradient(#ffffff0a 1px, transparent 1px) 0 0 / 44px 44px,
@@ -456,14 +456,6 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px;
   margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--panel-line);
   font-size: 14px; color: var(--dim);
-}
-/* the name, huge, in the wallpaper's colours, sinking below the edge */
-.foot__mark { margin-top: 28px; height: clamp(94px, 19.8vw, 303px); overflow: hidden; text-align: center; user-select: none; }
-.foot__mark span {
-  display: inline-block;
-  font: 700 clamp(104px, 22vw, 336px)/0.86 var(--pixel); letter-spacing: 0.02em;
-  background: var(--wallpaper); -webkit-background-clip: text; background-clip: text;
-  color: transparent;
 }
 
 /* ---------- smaller screens ---------- */
