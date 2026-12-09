@@ -6,6 +6,8 @@ xcuserdata/
 .env
 dist/
 /Minecraft.ttf
+/new-logo.png
+/readme-product.png
 
 # Local tooling and video work files
 .agents/

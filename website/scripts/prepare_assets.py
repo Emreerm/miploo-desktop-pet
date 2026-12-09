@@ -74,7 +74,7 @@ def images():
     logo.resize((48, 48), Image.LANCZOS).save(os.path.join(PUB, "favicon.png"), optimize=True)
     sheet = Image.open(os.path.join(REPO, "Tests", "ScreenPetCoreTests", "Fixtures", "sample-grid8.png")).convert("RGB")
     sheet.resize((768, 512), Image.LANCZOS).save(os.path.join(PUB, "sample-sheet.webp"), quality=88)
-    og = Image.open(os.path.join(REPO, "readme-product.png")).convert("RGB")
+    og = Image.open(os.path.join(REPO, "assets", "readme-banner.png")).convert("RGB")
     og.resize((1200, int(og.height * 1200 / og.width)), Image.LANCZOS).save(os.path.join(PUB, "og.png"), optimize=True)
 
 
