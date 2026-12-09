@@ -191,14 +191,17 @@ sonra `Miploo.exe --root C:\miploo-deneme` yaz (klasör yoksa oluşturulur; kend
 
 | # | Bak | Doğru | Yanlış neye benzer |
 |---|---|---|---|
-| 71 | Boş klasörle ilk açılış | Örnek pet (Boncuk) ekrana gelir ve saat köşesinde "Kendi petini yap" kartı açılır; üç adım ve üç düğme görünür | Kart çıkmaz, pet gelmez ya da kart ekranın dışında kalır |
+| 71 | Boş klasörle ilk açılış | Boncuk ekrana gelir, balonla sırayla "beni sev / kaldır / bırak / yukarı bak" der; sen yapınca sevinir, yapmazsan bir süre sonra kendisi geçer. Sonunda saat köşesinde "Kendi petini yap" kartı açılır: üç adım, üç düğme | Pet gelmez, balon çıkmaz, kart hiç açılmaz ya da ekran dışında kalır |
 | 72 | Karta bak | Piksel çerçeve ve yazılar keskin; kartın kuyruğu görev çubuğuna bakar; köşelerdeki saydam yerler arkadaki pencereyi gösterir | Bulanık, siyah köşeli ya da görev çubuğunun üstüne binmiş |
-| 73 | "Prompt Kopyala"ya bas, Not Defteri'ne yapıştır | Düğme kısa süre "Kopyalandı" yazar; uzun bir İngilizce metin yapışır | Yapışmaz ya da düğme "Kopyalandı"da kalır |
+| 73 | Kartta "Prompt Kopyala"ya bas, Not Defteri'ne yapıştır | Düğme yaklaşık 1,5 saniye "Kopyalandı" yazar, sonra eski adına döner; uzun İngilizce prompt yapışır | Yapışmaz ya da "Kopyalandı"da kalır |
 | 74 | "İçe Aktar…"a bas | İçe aktarma penceresi açılır, kart kapanır | Kart açık kalır ya da pencere gelmez |
-| 75 | Pati menüsü › Tanıtım Turu; sonra menüyü yeniden aç | Kart yeniden açılır; menünün başında "Turu Atla" görünür, "Tanıtım Turu" gridir | Menü değişmez |
-| 76 | "Turu Atla"ya ya da kartta "Bitir"e bas; uygulamayı kapatıp aynı klasörle aç | Kart kapanır; yeniden açınca tur kendiliğinden başlamaz | Her açılışta yeniden çıkar |
-| 77 | Kart açıkken tam ekran bir video aç, sonra çık | Kart petlerle birlikte gizlenir ve geri gelir | Videonun üstünde kalır ya da geri gelmez |
-| 78 | Görev çubuğu ayarından otomatik gizlemeyi aç; ekran ölçeğini %150 yap; turu menüden yeniden aç | Kart yine saat köşesinde, ekranın içinde açılır | Ekran dışına taşar ya da ortada açılır |
+| 75 | Tur sürerken pati menüsünü aç | En üstte "Turu Atla" var; aşağıdaki "Tanıtım Turu" gri | Menü değişmez |
+| 76 | "Turu Atla"ya ya da kartta "Bitir"e bas (kart tıklandıktan sonra Esc ya da Enter da olur); uygulamayı kapatıp aynı klasörle aç | Balon ve kart kapanır; menüde "Turu Atla" kaybolur; yeniden açınca tur kendiliğinden başlamaz | Her açılışta yeniden çıkar |
+| 76b | Menüden "Tanıtım Turu"na bas | Tur baştan başlar (petler gizliyse önce gösterilir); Konuşma Balonları kapalıysa sadece kart açılır | Hiçbir şey olmaz |
+| 77 | Tur sürerken (balon varken) tam ekran bir video aç, bir dakika bekle, çık | Tam ekranda petler ve balon görünmez, tur beklemede kalır (süre işlemez); çıkınca aynı adım yeniden gelir. Kart açıksa video üstünde açık kalır; "Bitir" yine çalışır | Tur kendiliğinden biter ya da çıkınca balon gelmez |
+| 77b | Tur sürerken bilgisayarı birkaç dakika kilitle (Win+L), sonra aç | Tur o sırada ilerlemez; dönünce aynı adım yeniden gelir | Dönünce tur bitmiş olur |
+| 78 | Görev çubuğunu sırayla alta, üste, sola, sağa al (Görev çubuğu ayarları; Windows 11'de yalnız alt olur, o zaman alt + otomatik gizle); her seferinde menüden turu yeniden aç | Kart ekranın içinde, saat/pati köşesinde açılır; kuyruğu görev çubuğuna bakar (altta aşağı, üstte yukarı, solda sola, sağda sağa) | Kart görev çubuğunun üstüne biner, ekrandan taşar ya da kuyruğu ters yöne bakar |
+| 78b | Ekran ölçeğini %125, %150, %200 yap; turu menüden aç | Kart keskin (bulanık değil), aynı köşede, yazılar taşmıyor | Bulanık, kesik yazı ya da ekran dışı |
 
 Kart pati ikonunun tam altında değil, her zaman saat köşesinde açılır; ikon ok (^) işaretinin arkasındaysa da böyledir.
 
