@@ -270,4 +270,23 @@ internal static unsafe partial class NativeMethods
     /// Returns a Win32 error code, not BOOL.</summary>
     [LibraryImport(Kernel32)]
     public static partial int GetCurrentPackageFamilyName(ref uint packageFamilyNameLength, char* packageFamilyName);
+
+    // ---- WinRT activation (combase), for the package's startup task (WindowsStartupTask) ----
+
+    private const string Combase = "combase.dll";
+
+    /// <summary><c>RO_INIT_MULTITHREADED</c>.</summary>
+    public const int RO_INIT_MULTITHREADED = 1;
+
+    [LibraryImport(Combase)]
+    public static partial int RoInitialize(int initType);
+
+    [LibraryImport(Combase)]
+    public static partial int RoGetActivationFactory(nint activatableClassId, Guid* iid, nint* factory);
+
+    [LibraryImport(Combase)]
+    public static partial int WindowsCreateString(char* sourceString, uint length, nint* hstring);
+
+    [LibraryImport(Combase)]
+    public static partial int WindowsDeleteString(nint hstring);
 }

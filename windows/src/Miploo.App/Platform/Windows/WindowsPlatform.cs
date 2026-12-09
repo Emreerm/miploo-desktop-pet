@@ -13,11 +13,13 @@ public sealed class WindowsPlatform : IPlatform
         Windows = new WindowsWindowStyler(windowMode, log);
         Clipboard = new AvaloniaClipboardText(log.Write);
         var executable = Platform.StartWithWindows.ExecutableFor(Environment.ProcessPath, Path.GetTempPath());
-        if (executable is null)
+        if (executable is null && !Package.IsPackaged)
         {
             log.Write(Platform.StartWithWindows.UnavailableLine(Environment.ProcessPath));
         }
-        StartWithWindows = new StartWithWindows(new WindowsRunKey(), executable, log.Write);
+        // Packaged: the package's startup task (the Run key does nothing there); otherwise the Run key.
+        StartWithWindows = StartWithWindowsChoice.Create(Package, () => new WindowsRunKey(),
+            () => new WindowsStartupTask(PackagedStartWithWindows.TaskId), executable, log.Write);
     }
 
     public IStartWithWindows StartWithWindows { get; }

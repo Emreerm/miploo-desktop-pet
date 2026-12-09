@@ -307,7 +307,14 @@ public sealed class TrayCommandsTests : IDisposable
 
         Make().Run(new TrayCommand.SetStartWithWindows(on));
 
+        // Part 6 task 3: set off the UI thread (the Store copy's startup task answers asynchronously); the menu is
+        // built again only when the call has returned, so the item never flips before the system did.
+        Assert.Empty(_start.Sets);
+        Assert.Equal(0, _changed);
+        _work.RunAll();
         Assert.Equal([on], _start.Sets);
+        Assert.Equal(0, _changed);
+        _ui.RunAll();
         Assert.Equal(1, _changed);
     }
 
@@ -329,6 +336,7 @@ public sealed class TrayCommandsTests : IDisposable
         var writes = key.Writes;
 
         Make(start: start).Run(item.Command!);
+        RunBackgroundThenUi();
 
         Assert.Equal(0, key.ApprovalDeletes);
         Assert.Equal(disabled, key.Approvals["Miploo"]);

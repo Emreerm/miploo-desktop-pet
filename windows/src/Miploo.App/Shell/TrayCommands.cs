@@ -106,8 +106,7 @@ public sealed class TrayCommands
                 _settings.IsHidden = !_settings.IsHidden;
                 break;
             case TrayCommand.SetStartWithWindows { On: var on }:
-                _start.Set(on);
-                Changed?.Invoke();
+                SetStartWithWindows(on);
                 break;
             case TrayCommand.ShowTour:
                 _hooks.ShowTour?.Invoke();
@@ -149,6 +148,18 @@ public sealed class TrayCommands
     {
         _clipboard.SetText(prompt);
         _copied();
+    }
+
+    /// <summary>Sets the entry off the UI thread: the Store copy's startup task answers asynchronously (and the Run key
+    /// is the registry). The menu is built again when the call has returned, so the item shows what the system now
+    /// says, never an assumed flip. A call still running at quit does not hold the exit (a pool thread).</summary>
+    private void SetStartWithWindows(bool on)
+    {
+        _background.Run(() =>
+        {
+            _start.Set(on);
+            _ui.Post(() => Changed?.Invoke());
+        });
     }
 
     /// <summary>Writes off the UI thread: the library waits for its file lock (StatusMenu.swift:268-281). Success

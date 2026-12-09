@@ -76,3 +76,10 @@ mutex (`Local\Miploo-<digest of the folder>`, where the folder is the `--root` f
 exclusively opened `.instance.lock` in the folder; the lock file also catches other spellings of the folder
 (junction, subst drive, short name, UNC path) and other sessions. Elsewhere only the lock file is used. A second
 copy on the same folder quits at once.
+
+"Start with Windows" in the tray menu: the zip copy writes its own path to the current user's Run key
+(`Platform/IStartWithWindows.cs`); the Store copy instead turns the package's startup task `MiplooStartup` on and off
+(`Platform/Windows/PackagedStartWithWindows.cs`, reached through raw WinRT activation in `WindowsStartupTask.cs`) and
+never touches the Run key. The task is declared disabled; the menu item is checked only when Windows reports it
+enabled. If the user turned it off in Task Manager or Settings > Apps > Startup (or a policy did), the app cannot turn
+it on: the item is shown unchecked and disabled, and only those settings turn it on again.
