@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { Fragment, type CSSProperties } from 'react'
 import type { Lang, Strings } from '../i18n'
 import { links } from '../config'
 import { Icon } from './Icon'
@@ -17,6 +17,7 @@ export function Header({ t, lang, setLang }: { t: Strings; lang: Lang; setLang: 
       <nav className="top__nav">
         <a href="#nasil">{t.nav.how}</a>
         <a href="#ozellikler">{t.nav.features}</a>
+        <a href="#platformlar">{t.platforms.eyebrow}</a>
       </nav>
       <div className="top__end">
         <div className="lang" role="group" aria-label={t.nav.langLabel}>
@@ -28,7 +29,7 @@ export function Header({ t, lang, setLang }: { t: Strings; lang: Lang; setLang: 
           ))}
         </div>
         <span className="top__rule" aria-hidden="true" />
-        <a className="btn btn--ink btn--sm" href="#indir">{t.nav.download}<Icon name="arrow" /></a>
+        <a className="btn btn--gold btn--sm" href="#indir">{t.nav.download}<Icon name="arrow" /></a>
       </div>
     </header>
   )
@@ -37,7 +38,7 @@ export function Header({ t, lang, setLang }: { t: Strings; lang: Lang; setLang: 
 function StoreButton({ url, label, store, soon, icon, primary }: {
   url: string; label: string; store: string; soon: string; icon: 'menubar' | 'taskbar'; primary: boolean
 }) {
-  const cls = `btn ${primary ? 'btn--ink' : 'btn--line'}`
+  const cls = `btn ${primary ? 'btn--gold' : 'btn--line'}`
   const body = (
     <>
       <Icon name={icon} />
@@ -72,7 +73,10 @@ export function Downloads({ t }: { t: Strings }) {
 export function Hero({ t }: { t: Strings }) {
   return (
     <section className="hero" id="indir">
-      <p className="eyebrow reveal" style={{ '--d': 0 } as CSSProperties}>{t.hero.eyebrow}</p>
+      <div className="stars" aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
+      <p className="pill reveal" style={{ '--d': 0 } as CSSProperties}>
+        <img src="/icon-256.png" alt="" width="30" height="30" />{t.hero.pill}
+      </p>
       <h1 className="hero__title">
         <span className="reveal" style={{ '--d': 1 } as CSSProperties}>{t.hero.line1}</span>
         <span className="hero__accent reveal" style={{ '--d': 2 } as CSSProperties}>{t.hero.line2}</span>
@@ -85,16 +89,18 @@ export function Hero({ t }: { t: Strings }) {
   )
 }
 
+const ARROW = <svg viewBox="0 0 22 22"><path d="M8 3h3v3h3v3h3v4h-3v3h-3v3H8v-3h3v-3H3V9h8V6H8z" /></svg>
+
 export function Steps({ t }: { t: Strings }) {
   const [a, b, c] = t.steps.items
   return (
     <section className="steps" id="nasil">
-      <div className="steps__head">
+      <div className="section-head">
         <div>
-          <p className="eyebrow eyebrow--accent">{t.steps.eyebrow}</p>
-          <h2 className="h2">{t.steps.title[0]}<br />{t.steps.title[1]}<span className="pixel-dot" aria-hidden="true" /></h2>
+          <p className="eyebrow">{t.steps.eyebrow}</p>
+          <h2 className="h2">{t.steps.title[0]}<br /><em>{t.steps.title[1]}</em></h2>
         </div>
-        <p className="steps__side">{t.steps.side}</p>
+        <p className="side">{t.steps.side}</p>
       </div>
       <ol className="steps__list">
         <li className="step">
@@ -106,19 +112,18 @@ export function Steps({ t }: { t: Strings }) {
           </div>
           <StepText n="01" title={a.title} text={a.text} />
         </li>
-        <li className="step__arrow" aria-hidden="true"><svg viewBox="0 0 80 24"><path d="M2 14c22-12 50-12 72 0m-8-8 8 8-10 4" /></svg></li>
+        <li className="step__arrow" aria-hidden="true">{ARROW}</li>
         <li className="step">
           <div className="step__art step__art--sheet" aria-hidden="true">
             <img src="/sample-sheet.webp" alt="" width="384" height="256" loading="lazy" />
           </div>
           <StepText n="02" title={b.title} text={b.text} />
         </li>
-        <li className="step__arrow" aria-hidden="true"><svg viewBox="0 0 80 24"><path d="M2 14c22-12 50-12 72 0m-8-8 8 8-10 4" /></svg></li>
+        <li className="step__arrow" aria-hidden="true">{ARROW}</li>
         <li className="step">
           <div className="step__art step__art--desk" aria-hidden="true">
-            <span className="lights"><i /><i /><i /></span>
             <span className="sparkle"><i /><i /><i /></span>
-            <Sprite kind="pet" action="idle" scale={0.62} />
+            <Sprite kind="pet" action="idle" scale={0.66} />
           </div>
           <StepText n="03" title={c.title} text={c.text} />
         </li>
@@ -137,21 +142,100 @@ function StepText({ n, title, text }: { n: string; title: string; text: string }
 }
 
 export function Features({ t }: { t: Strings }) {
+  const [touch, friends, clock, quiet] = t.features.cards
   return (
     <section className="features" id="ozellikler">
-      <div className="features__top">
-        <h2 className="h2 h2--xl">{t.features.title[0]}<br />{t.features.title[1]}</h2>
-        <div className="features__nap" aria-hidden="true">
-          <div className="features__bubble"><Bubble text="Zzz…" scale={1} /></div>
-          <Sprite kind="pet" action="sleep" scale={1.3} />
-        </div>
+      <div className="section-head">
+        <h2 className="h2">{t.features.title[0]}<br /><em>{t.features.title[1]}</em></h2>
+        <p className="side">{t.features.side}</p>
       </div>
-      <ul className="features__list">
-        {t.features.items.map((s) => <li key={s}>{s}</li>)}
+      <ul className="bento">
+        <li className="tile tile--wide">
+          <div className="tile__art" aria-hidden="true">
+            <span className="withbubble"><Bubble text={t.lines.petted[0]} scale={1.25} /><Sprite kind="pet" action="petted" scale={1.15} /></span>
+          </div>
+          <TileText {...touch} />
+        </li>
+        <li className="tile tile--wide">
+          <div className="tile__art tile__art--dusk" aria-hidden="true">
+            <Sprite kind="cat" scale={0.42} />
+            <span className="withbubble"><Bubble text={t.lines.hi[3]} scale={1.25} /><Sprite kind="pet" action="idle" scale={0.95} flip /></span>
+          </div>
+          <TileText {...friends} />
+        </li>
+        <li className="tile">
+          <div className="tile__art tile__art--night" aria-hidden="true">
+            <span className="withbubble"><Bubble text={t.lines.sleep[0]} scale={1.2} /><Sprite kind="pet" action="sleep" scale={1.05} /></span>
+          </div>
+          <TileText {...clock} />
+        </li>
+        <li className="tile">
+          <div className="tile__art tile__art--soft" aria-hidden="true">
+            <Sprite kind="pet" action="sit" scale={1.1} />
+          </div>
+          <TileText {...quiet} />
+        </li>
+        <li className="tile tile--cream">
+          <h3>{t.features.quietTitle}</h3>
+          <ul className="checks">
+            {t.features.privacy.map((s) => <li key={s}><Icon name="check" />{s}</li>)}
+          </ul>
+        </li>
       </ul>
-      <ul className="privacy">
-        {t.features.privacy.map((s) => <li key={s}><Icon name="check" />{s}</li>)}
-      </ul>
+    </section>
+  )
+}
+
+function TileText({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="tile__text">
+      <h3>{title}</h3>
+      <p>{text}</p>
+    </div>
+  )
+}
+
+export function Platforms({ t }: { t: Strings }) {
+  const p = t.platforms
+  const card = (kind: 'mac' | 'win', name: string, values: readonly string[], live: boolean) => (
+    <article className={`plat plat--${kind}`}>
+      <div className="plat__shot" aria-hidden="true">
+        {kind === 'mac' ? (
+          <div className="menubar">
+            <span className="menubar__left"><i /><i /><i /></span>
+            <span className="paw"><Icon name="paw" /></span><span>09:41</span>
+          </div>
+        ) : (
+          <div className="taskbar">
+            <span className="taskbar__apps"><i /><i /><i /><i /></span>
+            <span className="taskbar__tray"><span className="paw"><Icon name="paw" /></span><span>09:41</span></span>
+          </div>
+        )}
+        <div className="plat__pet"><Sprite kind="pet" action="walk" scale={0.5} /></div>
+      </div>
+      <div className="plat__body">
+        <h3>{name}{!live && <small>{p.soon}</small>}</h3>
+        <dl>
+          {p.labels.map((label, i) => (
+            <Fragment key={label}><dt>{label}</dt><dd>{values[i]}</dd></Fragment>
+          ))}
+        </dl>
+      </div>
+    </article>
+  )
+  return (
+    <section className="platforms" id="platformlar">
+      <div className="section-head">
+        <div>
+          <p className="eyebrow">{p.eyebrow}</p>
+          <h2 className="h2">{p.title[0]}<br /><em>{p.title[1]}</em></h2>
+        </div>
+        <p className="side">{p.side}</p>
+      </div>
+      <div className="plats">
+        {card('mac', 'Mac', p.mac, Boolean(links.macAppStore))}
+        {card('win', 'Windows', p.win, Boolean(links.microsoftStore))}
+      </div>
     </section>
   )
 }
@@ -161,6 +245,7 @@ export function Cta({ t }: { t: Strings }) {
     <section className="cta">
       <h2 className="cta__title">{t.cta.title}</h2>
       <Downloads t={t} />
+      <div className="cta__walk" aria-hidden="true"><Sprite kind="pet" action="walk" scale={0.5} /></div>
     </section>
   )
 }
@@ -168,7 +253,6 @@ export function Cta({ t }: { t: Strings }) {
 export function Footer({ t }: { t: Strings }) {
   return (
     <footer className="foot">
-      <div className="foot__walk" aria-hidden="true"><Sprite kind="pet" action="walk" scale={0.42} /></div>
       <div className="foot__row">
         <a className="brand" href="#top" aria-label="Miploo">
           <img src="/icon-256.png" alt="" width="32" height="32" />

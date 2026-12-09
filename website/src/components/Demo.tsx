@@ -162,35 +162,22 @@ export function Demo({ t }: { t: Strings }) {
 
   return (
     <section className="demo" aria-labelledby="demo-title">
-      <div className={`window window--${platform}`}>
-        <div className="window__bar">
-          {platform === 'mac' ? (
-            <span className="lights" aria-hidden="true"><i /><i /><i /></span>
-          ) : (
-            <span className="lights lights--spacer" aria-hidden="true" />
-          )}
-          <h2 id="demo-title" className="window__title">{t.demo.title}</h2>
-          <div className="seg" role="tablist" aria-label={t.demo.platformLabel}>
-            {(['mac', 'win'] as const).map((p) => (
-              <button key={p} role="tab" aria-selected={platform === p}
-                className={platform === p ? 'is-on' : ''}
-                onClick={() => { setPlatform(p); setMenuOpen(false) }}>
-                {p === 'mac' ? 'macOS' : 'Windows'}
-              </button>
-            ))}
-          </div>
-          {platform === 'win' && (
-            <span className="winctl" aria-hidden="true"><i>–</i><i>▢</i><i>✕</i></span>
-          )}
+      <div className="demo__head">
+        <h2 id="demo-title" className="demo__title">{t.demo.title}</h2>
+        <div className="seg" role="tablist" aria-label={t.demo.platformLabel}>
+          {(['mac', 'win'] as const).map((p) => (
+            <button key={p} role="tab" aria-selected={platform === p}
+              className={platform === p ? 'is-on' : ''}
+              onClick={() => { setPlatform(p); setMenuOpen(false) }}>
+              {p === 'mac' ? 'Mac' : 'Windows'}
+            </button>
+          ))}
         </div>
+      </div>
 
+      <div className="screen">
         <div className="scene" ref={stage} role="img" aria-label={t.demo.sceneLabel}>
-          <svg className="hills" viewBox="0 0 900 300" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 170 C 120 120, 230 120, 330 150 S 560 210, 700 150 S 860 120, 900 140 L900 300 L0 300Z" fill="#E4D6F4" />
-            <path d="M0 220 C 160 180, 300 200, 420 215 S 700 240, 900 205 L900 300 L0 300Z" fill="#D7C5EE" />
-          </svg>
           <div className="faux-app" aria-hidden="true"><span /><span /><span /><i /><i /><i /><i /></div>
-          <div className="grass" aria-hidden="true" />
 
           {platform === 'mac' && (
             <div className="menubar">
@@ -238,11 +225,9 @@ export function Demo({ t }: { t: Strings }) {
       </div>
 
       <div className="controls">
-        <button onClick={() => act('hi')}>{t.demo.hi}</button>
+        <button onClick={() => act('hi')}><Icon name="paw" />{t.demo.hi}</button>
         <button onClick={() => act('pet')}><Icon name="heart" />{t.demo.pet}</button>
-        <span className="dot" aria-hidden="true" />
         <button onClick={() => act('walk')}><Icon name="walk" />{t.demo.walk}</button>
-        <span className="dot" aria-hidden="true" />
         <button onClick={() => act('sleep')}><Icon name="moon" />{t.demo.sleep}</button>
       </div>
       {copied && <p className="sr-only" role="status">{t.steps.copied}</p>}
