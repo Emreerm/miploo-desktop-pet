@@ -13,7 +13,7 @@ public enum StartupTaskState
     EnabledByPolicy = 4,
 }
 
-/// <summary>The package's startup task (the manifest's <c>desktop:StartupTask</c>, id
+/// <summary>The package's startup task (the manifest's <c>uap5:StartupTask</c> in the <c>windows.startupTask</c> extension, id
 /// <see cref="Windows.PackagedStartWithWindows.TaskId"/>). Every call may block (the WinRT calls are asynchronous
 /// underneath) and may throw; call it off the UI thread. Windows: <c>Windows.WindowsStartupTask</c>.</summary>
 public interface IStartupTask

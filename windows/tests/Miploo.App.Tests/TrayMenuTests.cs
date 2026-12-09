@@ -244,6 +244,8 @@ public sealed class TrayMenuTests
     [InlineData(StartState.On, true, true, false)]
     [InlineData(StartState.Off, false, true, true)]
     [InlineData(StartState.Unavailable, false, false, true)]
+    // Review p6 M1: on and held on by policy: checked, and greyed because the app cannot turn it off.
+    [InlineData(StartState.Locked, true, false, false)]
     public void StartWithWindowsShowsItsStateAndCarriesTheOppositeOfIt(StartState state, bool isChecked, bool enabled,
                                                                         bool turnsOn)
     {

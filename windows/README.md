@@ -51,8 +51,9 @@ after the first pet shows, write its current frame, drawn at its window's pixel 
 What runs: at the first start an empty library gets the sample pet Boncuk (cut from the Mac app's `sample-pet.webp`,
 embedded in `Miploo.dll`), once only: `settings.json` in the data folder records `samplePetInstalled` (the Mac's
 setting name), so deleting every pet does not bring Boncuk back. Then every pet not hidden in `pets.json` (at most five, library order) walks along the bottom of the
-primary screen's work area, can be petted by hovering, lifted and dropped with the left button. Pets are read once at
-start: there is no library watcher yet, so restart the app to see pets added, removed or hidden by other means. The data folder is `%LOCALAPPDATA%\Miploo` on Windows for the zip copy. The copy installed from the MSIX package
+primary screen's work area, can be petted by hovering, lifted and dropped with the left button. The library folder is
+watched (`Shell/LibraryWatcher.cs`): pets added, removed, hidden or changed by other means (Explorer, the Recycle Bin's
+Restore, the import window, another tool) show without a restart, about 0.3 s after the changes settle. The data folder is `%LOCALAPPDATA%\Miploo` on Windows for the zip copy. The copy installed from the MSIX package
 (the Store copy) uses its package's own folder, `%LOCALAPPDATA%\Packages\<package family name>\LocalState`: a
 real folder Explorer shows, kept across updates and removed when the app is uninstalled. It does not use
 `%LOCALAPPDATA%\Miploo`, because Windows 10 1903 and later send a packaged app's new files under AppData to a private

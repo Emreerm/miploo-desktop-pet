@@ -4,7 +4,8 @@ namespace Miploo.App.Platform.Windows;
 
 /// <summary>"Start with Windows" for the copy installed from its MSIX package: the package's startup task
 /// <see cref="TaskId"/>, declared disabled in the manifest (the Store requires the user to turn it on). The state is
-/// read from the task on every call: Enabled (also by policy) is <see cref="StartState.On"/>, Disabled is
+/// read from the task on every call: Enabled is <see cref="StartState.On"/>, enabled by policy is
+/// <see cref="StartState.Locked"/> (checked and disabled: the app cannot turn it off), Disabled is
 /// <see cref="StartState.Off"/>; disabled by the user (Task Manager, Settings &gt; Apps &gt; Startup) or by policy is
 /// <see cref="StartState.Unavailable"/>, so the item shows unchecked and disabled: the app cannot turn it on and never
 /// pretends to. A request that leaves the task off is logged and the state shows what the task really is. A call
@@ -13,7 +14,7 @@ namespace Miploo.App.Platform.Windows;
 /// it off the UI thread.</summary>
 public sealed class PackagedStartWithWindows : IStartWithWindows
 {
-    /// <summary>The manifest's <c>desktop:StartupTask TaskId</c> (windows/packaging/AppxManifest.template.xml).</summary>
+    /// <summary>The manifest's <c>uap5:StartupTask TaskId</c> (windows/packaging/AppxManifest.template.xml).</summary>
     public const string TaskId = "MiplooStartup";
 
     private readonly IStartupTask? _task;
@@ -59,7 +60,7 @@ public sealed class PackagedStartWithWindows : IStartWithWindows
         try
         {
             var state = task.State;
-            if (state is StartupTaskState.DisabledByUser or StartupTaskState.DisabledByPolicy)
+            if (state is StartupTaskState.DisabledByUser or StartupTaskState.DisabledByPolicy or StartupTaskState.EnabledByPolicy)
             {
                 // Only the user (or the administrator) can change it; the item is disabled, this is a stale click.
                 return;
@@ -67,7 +68,7 @@ public sealed class PackagedStartWithWindows : IStartWithWindows
             if (on)
             {
                 var result = task.RequestEnable();
-                if (Map(result) != StartState.On)
+                if (Map(result) is not (StartState.On or StartState.Locked))
                 {
                     _warn?.Invoke($"start with Windows: the startup task stayed {Name(result)}");
                 }
@@ -87,7 +88,8 @@ public sealed class PackagedStartWithWindows : IStartWithWindows
 
     public static StartState Map(StartupTaskState state) => state switch
     {
-        StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy => StartState.On,
+        StartupTaskState.Enabled => StartState.On,
+        StartupTaskState.EnabledByPolicy => StartState.Locked,
         StartupTaskState.Disabled => StartState.Off,
         _ => StartState.Unavailable,
     };

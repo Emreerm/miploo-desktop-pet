@@ -107,6 +107,10 @@ public enum StartState
     On,
     Off,
     Unavailable,
+
+    /// <summary>On, and the app cannot turn it off (the Store copy's startup task enabled by policy): shown checked and
+    /// disabled. The Run-key entry and the fallback never give it.</summary>
+    Locked,
 }
 
 /// <summary>Which windows the menu can open yet. Until they exist their items are listed in the Mac's places but
@@ -246,8 +250,9 @@ public static class TrayMenu
         }
         // StatusMenu.swift:97-98, 202-208.
         items.Add(TrayMenuItem.Separator);
-        items.Add(TrayMenuItem.Item(Text(L10n.Key.LaunchAtLogin), new TrayCommand.SetStartWithWindows(state.StartWithWindows != StartState.On),
-            enabled: state.StartWithWindows != StartState.Unavailable, isChecked: state.StartWithWindows == StartState.On));
+        items.Add(TrayMenuItem.Item(Text(L10n.Key.LaunchAtLogin), new TrayCommand.SetStartWithWindows(state.StartWithWindows is not (StartState.On or StartState.Locked)),
+            enabled: state.StartWithWindows is StartState.On or StartState.Off,
+            isChecked: state.StartWithWindows is StartState.On or StartState.Locked));
         // StatusMenu.swift:99-104: always listed; while a tour runs, Skip Tour at the top ends it instead.
         items.Add(TrayMenuItem.Item(L10n.String(L10n.TourKey.ShowTour, code), TrayCommand.ShowTour.Instance,
             enabled: state.Features.Tour && !state.TourRunning));

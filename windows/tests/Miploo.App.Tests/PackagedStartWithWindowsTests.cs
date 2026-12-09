@@ -16,7 +16,8 @@ public sealed class PackagedStartWithWindowsTests
     public static TheoryData<StartupTaskState, StartState> States => new()
     {
         { StartupTaskState.Enabled, StartState.On },
-        { StartupTaskState.EnabledByPolicy, StartState.On },
+        // Review p6 M1: on, and only the administrator can turn it off: checked and greyed.
+        { StartupTaskState.EnabledByPolicy, StartState.Locked },
         { StartupTaskState.Disabled, StartState.Off },
         // Only the user can turn it back on (Task Manager, Settings > Apps > Startup): shown unchecked and disabled.
         { StartupTaskState.DisabledByUser, StartState.Unavailable },
@@ -75,7 +76,8 @@ public sealed class PackagedStartWithWindowsTests
     [Theory]
     [InlineData(StartupTaskState.DisabledByUser)]
     [InlineData(StartupTaskState.DisabledByPolicy)]
-    public void ADisabledByUserOrPolicyTaskIsNotRequested(StartupTaskState state)
+    [InlineData(StartupTaskState.EnabledByPolicy)]
+    public void ATaskTheUserOrPolicyHoldsIsNotChanged(StartupTaskState state)
     {
         _task.State = state;
         var start = Make();
@@ -84,7 +86,7 @@ public sealed class PackagedStartWithWindowsTests
         start.Set(false);
 
         Assert.Equal(0, _task.Requests + _task.Disables);
-        Assert.Equal(StartState.Unavailable, start.State);
+        Assert.Equal(PackagedStartWithWindows.Map(state), start.State);
     }
 
     /// <summary>A request that leaves the task off (the user disabled it meanwhile) is logged once; the state shows
@@ -103,14 +105,14 @@ public sealed class PackagedStartWithWindowsTests
     }
 
     [Fact]
-    public void AnEnabledByPolicyAnswerIsOn()
+    public void AnEnabledByPolicyAnswerIsLockedOnWithoutAWarning()
     {
         _task.RequestResult = StartupTaskState.EnabledByPolicy;
         var start = Make();
 
         start.Set(true);
 
-        Assert.Equal(StartState.On, start.State);
+        Assert.Equal(StartState.Locked, start.State);
         Assert.Empty(_warnings);
     }
 
