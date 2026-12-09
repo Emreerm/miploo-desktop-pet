@@ -527,6 +527,13 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   .screen { padding: 6px; border-radius: 20px; }
   .scene { border-radius: 15px; }
   .demo__title { font-size: 17px; }
+  /* the four actions as one tidy 2 x 2 pad: equal keys, each with its icon on a white chip */
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; padding: 8px; border-radius: 26px; background: var(--panel); }
+  .controls button { justify-content: flex-start; gap: 10px; min-width: 0; padding: 8px 12px 8px 8px; border-radius: 18px; background: #fff; font-size: 15px; text-align: left; line-height: 1.15; }
+  .controls button svg { flex: none; box-sizing: border-box; width: 36px; height: 36px; padding: 9px; border-radius: 12px; background: var(--panel); color: var(--accent); }
+  .controls button:hover { transform: none; }
+  .controls button:hover svg { background: #ffffff24; color: #fff; }
+  .controls button:active { transform: scale(0.97); }
   .seg button { padding: 6px 11px; font-size: 13px; }
   .appmenu--win, .appmenu--mac { right: 8px; }
   .downloads__row .btn { min-width: 0; width: 100%; }
