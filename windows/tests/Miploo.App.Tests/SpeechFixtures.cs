@@ -43,11 +43,11 @@ internal sealed class SpeechDriver
 
     public SpeechDriver(BubbleResources bubbles, SpeechFloor? floor = null, string id = "pet-1", double scale = 1,
                         ScreenRect? area = null, IRandomSource? rules = null, LoadedPet? pet = null,
-                        double? startX = null, ulong seed = 1)
+                        double? startX = null, ulong seed = 1, PetSize size = PetSize.Medium)
     {
         var shown = pet ?? ControllerPets.Full();
         shown = new LoadedPet(id, shown.Actions, shown.WalkContentHeight);
-        Driver = new ControllerDriver(shown, new ScreenSpace(area ?? Usual, scale), startX, seed);
+        Driver = new ControllerDriver(shown, new ScreenSpace(area ?? Usual, scale), startX, seed, size);
         Floor = floor ?? new SpeechFloor();
         Rules = new SpeechRules(Driver.Now, rules ?? new LowestRandom());
         Speech = new PetSpeech(Driver.Controller, Floor, Rules, bubbles);

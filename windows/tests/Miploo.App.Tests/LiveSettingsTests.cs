@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Avalonia.Controls;
+using Miploo.App.Bubbles;
 using Miploo.App.Platform;
 using Miploo.App.Shell;
 using Miploo.Core;
@@ -292,6 +293,40 @@ public sealed class LiveSettingsTests : IDisposable
         Assert.True(after.WindowPosition.Y < before.WindowPosition.Y,
             $"The bubble stayed at y={after.WindowPosition.Y} (was {before.WindowPosition.Y}).");
         Assert.Equal(Coordinator.Speeches[0].Frame, after);
+    }
+
+    /// <summary>Issue #61: a Pet Size change in the menu redraws the showing bubble at once at the new size: the same
+    /// line and session (its remaining time), whole pixels, the tail over the pet's head.</summary>
+    [Theory]
+    [InlineData(PetSize.Small, 1)]
+    [InlineData(PetSize.Large, 3)]
+    public void ABubbleIsRedrawnAtTheNewPetSizeAtOnce(PetSize size, int perPixel)
+    {
+        _screens.Primary = new ScreenSpace(new PixelRect(0, 0, 1920, 1040), 1);
+        Start(1, demoSpeech: "Hello there!");
+        Speak();
+        var bubble = Assert.Single(_bubbleWindows.Created);
+        var speech = Coordinator.Speeches[0];
+        var session = speech.Session;
+        Assert.Equal(2, bubble.Last!.Value.Image.PixelsPerBubblePixel);
+
+        Settings.PetSize = size;
+
+        var after = bubble.Last!.Value;
+        Assert.True(bubble.Visible);
+        Assert.Equal(perPixel, after.Image.PixelsPerBubblePixel);
+        Assert.Equal("Hello there!", after.Image.Text);
+        Assert.Equal(session, speech.Session);
+        using var raster = BubbleRaster.LoadBundled();
+        Assert.Equal(raster.SizeFor("Hello there!", perPixel).Width, after.Image.Width);
+        Assert.Equal(new Avalonia.PixelSize(after.Image.Width * perPixel, raster.Art.Height * perPixel),
+            after.WindowPixelSize);
+        var controller = Coordinator.Controllers[0];
+        var space = _screens.Primary!;
+        var head = BubbleLayout.HeadArea(space.ToPixelSpace(controller.PoseRect), controller.Snapshot.Facing);
+        var tip = after.WindowPosition.X + (after.Image.TailX + raster.Art.TailTip) * perPixel;
+        Assert.InRange(tip, head.MidX - 1.5 * perPixel, head.MidX + 1.5 * perPixel);
+        Assert.Equal(speech.Frame, after);
     }
 
     [Fact]

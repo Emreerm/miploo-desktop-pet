@@ -16,16 +16,19 @@ public sealed class BubbleDumpTests : IDisposable
     public void Dispose() => _root.Dispose();
 
     [Theory]
-    [InlineData(1.0, 2)]
-    [InlineData(1.25, 3)]
-    [InlineData(1.75, 4)]
-    public void WritesWhatTheBubbleWindowShows(double scale, int perPixel)
+    [InlineData(1.0, PetSize.Medium, 2)]
+    [InlineData(1.25, PetSize.Medium, 3)]
+    [InlineData(1.75, PetSize.Medium, 4)]
+    [InlineData(1.0, PetSize.Small, 1)]
+    [InlineData(1.0, PetSize.Large, 3)]
+    [InlineData(2.0, PetSize.Small, 3)]
+    public void WritesWhatTheBubbleWindowShows(double scale, PetSize size, int perPixel)
     {
         var path = Path.Combine(_root.Path, "bubble.png");
         var output = new StringWriter();
         var error = new StringWriter();
 
-        var code = BubbleDump.Write("Selam Boncuk! Nereye?", path, scale, output, error);
+        var code = BubbleDump.Write("Selam Boncuk! Nereye?", path, scale, size, output, error);
 
         Assert.True(code == 0, error.ToString());
         using var raster = BubbleRaster.LoadBundled();
@@ -50,7 +53,7 @@ public sealed class BubbleDumpTests : IDisposable
         var path = Path.Combine(_root.Path, "bubble.png");
         var error = new StringWriter();
 
-        Assert.Equal(BubbleDump.Failed, BubbleDump.Write(text, path, 1, TextWriter.Null, error));
+        Assert.Equal(BubbleDump.Failed, BubbleDump.Write(text, path, 1, PetSize.Medium, TextWriter.Null, error));
 
         Assert.Contains("not shown by the app", error.ToString());
         Assert.False(File.Exists(path));
@@ -81,6 +84,17 @@ public sealed class BubbleDumpTests : IDisposable
         Assert.Equal(0, BubbleDump.Run(LaunchOptions.Parse(["--dump-bubble", "Hi", path, "--scale", "1.5"]),
             TextWriter.Null, TextWriter.Null));
         Assert.Equal(3 * 26, RgbaImage.Load(path).Height);
+
+        // The pet size comes from --size, medium without it (the app's default).
+        Assert.Equal(0, BubbleDump.Run(LaunchOptions.Parse(["--dump-bubble", "Hi", path, "--size", "small"]),
+            TextWriter.Null, TextWriter.Null));
+        Assert.Equal(1 * 26, RgbaImage.Load(path).Height);
+        Assert.Equal(0, BubbleDump.Run(LaunchOptions.Parse(["--dump-bubble", "Hi", path, "--size", "large"]),
+            TextWriter.Null, TextWriter.Null));
+        Assert.Equal(3 * 26, RgbaImage.Load(path).Height);
+        Assert.Equal(0, BubbleDump.Run(LaunchOptions.Parse(["--dump-bubble", "Hi", path]), TextWriter.Null,
+            TextWriter.Null));
+        Assert.Equal(2 * 26, RgbaImage.Load(path).Height);
     }
 
     [Fact]
@@ -88,11 +102,12 @@ public sealed class BubbleDumpTests : IDisposable
     {
         var error = new StringWriter();
         Assert.Equal(BubbleDump.Failed,
-            BubbleDump.Write("Hi", Path.Combine(_root.Path, "missing", "dir", "b.png"), 1, TextWriter.Null, error));
+            BubbleDump.Write("Hi", Path.Combine(_root.Path, "missing", "dir", "b.png"), 1, PetSize.Medium,
+                TextWriter.Null, error));
         Assert.Contains("failed", error.ToString());
 
         Assert.Equal(BubbleDump.Failed,
-            BubbleDump.Write("Hi", Path.Combine(_root.Path, "b.png"), 1, TextWriter.Null, TextWriter.Null,
+            BubbleDump.Write("Hi", Path.Combine(_root.Path, "b.png"), 1, PetSize.Medium, TextWriter.Null, TextWriter.Null,
                 () => throw new InvalidDataException("no sprite")));
     }
 }

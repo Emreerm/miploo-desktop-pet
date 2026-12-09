@@ -13,7 +13,8 @@ namespace Miploo.App;
 /// <param name="Language"><c>--language system|tr|en</c>: overrides the stored language for this run.</param>
 /// <param name="DemoDrop"><c>--demo-drop &lt;pt&gt;</c>: drop the pet from this height after launch (Mac option).</param>
 /// <param name="DemoHover"><c>--demo-hover &lt;s&gt;</c>: hover-pet the pet for this many seconds (Mac option).</param>
-/// <param name="Size"><c>--size small|medium|large</c>: overrides the stored pet size for this run.</param>
+/// <param name="Size"><c>--size small|medium|large</c>: overrides the stored pet size for this run; also the pet size
+/// <c>--dump-bubble</c> draws for (medium when absent).</param>
 /// <param name="WindowMode"><c>--window-mode auto|layered|region|plain</c>: how pet windows are made transparent to
 /// clicks on Windows (see <see cref="Platform.WindowMode"/>), so a PC can try another way without a new build.</param>
 /// <param name="DumpFrame"><c>--dump-frame &lt;png&gt;</c> (development): about two seconds after the first pet shows,
@@ -42,7 +43,7 @@ namespace Miploo.App;
 /// a full-screen app covered the primary monitor from this many seconds after launch, for
 /// <see cref="FullScreenDemo.Duration"/> seconds.</param>
 /// <param name="Scale"><c>--scale &lt;n&gt;</c>: the display scale <c>--dump-bubble</c> draws for (1, 1.25, ...);
-/// 1 when absent (2 physical pixels per bubble pixel).</param>
+/// 1 when absent (2 physical pixels per bubble pixel for a medium pet).</param>
 /// <param name="DumpMenu"><c>--dump-menu</c> (development): the tray menu, once first built from the real state, is
 /// written to the log as indented text (<see cref="TrayMenu.Render"/>), for systems where the tray icon cannot be
 /// opened (the macOS development build).</param>

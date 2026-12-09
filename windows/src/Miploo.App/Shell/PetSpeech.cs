@@ -384,10 +384,14 @@ public sealed class PetSpeech
 
     // Showing
 
-    private int PixelsPerBubblePixel => BubblePlacement.PixelsPerBubblePixel(_controller.Space.Scale);
+    /// <summary>At the screen's scale and the pet's size (issue #61, see <see cref="BubblePlacement.SizeFactor"/>).
+    /// </summary>
+    private int PixelsPerBubblePixel =>
+        BubblePlacement.PixelsPerBubblePixel(_controller.Space.Scale, _controller.Size);
 
     /// <summary>Swift <c>showSpeech</c> (:233-268): places the bubble over the head half of the pose rect and picks
-    /// the drawing for the session's phase. The line is laid out again when the scale changed (:236-239).</summary>
+    /// the drawing for the session's phase. The line is laid out again when the scale changed (:236-239) or, on
+    /// Windows only, the pet size (issue #61).</summary>
     private BubbleFrame? Show(double now)
     {
         if (_speech is not { } speech || _bubbles.Raster is not { } raster)
@@ -402,7 +406,7 @@ public sealed class PetSpeech
         }
         var art = raster.Art;
         var width = raster.WidthFor(speech.Text);
-        var placement = BubblePlacement.Place(_controller.Space, _controller.PoseRect, _controller.Snapshot.Facing,
+        var placement = BubblePlacement.Place(_controller.Space, _controller.Size, _controller.PoseRect, _controller.Snapshot.Facing,
             width, art.Height, art.TailWidth, art.CapInset);
         // :248-253
         var phase = speech.Session.Phase(now);

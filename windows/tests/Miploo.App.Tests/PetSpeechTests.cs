@@ -16,8 +16,8 @@ public sealed class PetSpeechTests : IDisposable
 
     private SpeechDriver Driver(SpeechFloor? floor = null, string id = "pet-1", double scale = 1,
                                 ScreenRect? area = null, IRandomSource? rules = null, LoadedPet? pet = null,
-                                double? startX = null, ulong seed = 1) =>
-        new(_bubbles, floor, id, scale, area, rules, pet, startX, seed);
+                                double? startX = null, ulong seed = 1, PetSize size = PetSize.Medium) =>
+        new(_bubbles, floor, id, scale, area, rules, pet, startX, seed, size);
 
     // Interactive events
 
@@ -507,22 +507,28 @@ public sealed class PetSpeechTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1.0)]
-    [InlineData(1.25)]
-    [InlineData(1.5)]
-    [InlineData(1.75)]
-    [InlineData(2.0)]
-    public void AtEveryScaleTheBubbleIsWholePixelsOnTheWorkAreaAndPointsAtThePet(double scale)
+    [InlineData(1.0, PetSize.Medium)]
+    [InlineData(1.25, PetSize.Medium)]
+    [InlineData(1.5, PetSize.Medium)]
+    [InlineData(1.75, PetSize.Medium)]
+    [InlineData(2.0, PetSize.Medium)]
+    [InlineData(1.0, PetSize.Small)]
+    [InlineData(1.25, PetSize.Small)]
+    [InlineData(2.0, PetSize.Small)]
+    [InlineData(1.0, PetSize.Large)]
+    [InlineData(1.5, PetSize.Large)]
+    [InlineData(2.0, PetSize.Large)]
+    public void AtEveryScaleTheBubbleIsWholePixelsOnTheWorkAreaAndPointsAtThePet(double scale, PetSize size)
     {
         var area = new ScreenRect(-1824, 48, 1824, 1032);
-        var driver = Driver(scale: scale, area: area);
+        var driver = Driver(scale: scale, area: area, size: size);
         driver.Stand();
         driver.Speech.Say(SpeechEvent.Greeting, driver.Now, driver.Context, pool: ["Selam Boncuk! Nereye?"]);
         driver.Run(1);
 
         var frame = driver.Speech.Frame!.Value;
         var raster = _bubbles.Raster!;
-        var perPixel = BubblePlacement.PixelsPerBubblePixel(scale);
+        var perPixel = BubblePlacement.PixelsPerBubblePixel(scale, size);
         Assert.Equal(perPixel, frame.Image.PixelsPerBubblePixel);
         Assert.Equal(frame.Image.Width * perPixel, frame.WindowPixelSize.Width);
         Assert.Equal(raster.Art.Height * perPixel, frame.WindowPixelSize.Height);
@@ -550,6 +556,74 @@ public sealed class PetSpeechTests : IDisposable
         Assert.Equal(3, after.Image.PixelsPerBubblePixel);
         Assert.Equal(_bubbles.Raster!.SizeFor("a/b 1/2 //", 3).Width, after.Image.Width);
         Assert.Equal(after.Image.Width * 3, after.WindowPixelSize.Width);
+    }
+
+    /// <summary>Issue #61: a Pet Size change while a bubble shows lays the same line out again at the new size on the
+    /// next frame, keeping its session (and so its remaining time) and its tail on the pet.</summary>
+    [Theory]
+    [InlineData(PetSize.Small, 1)]
+    [InlineData(PetSize.Large, 3)]
+    public void APetSizeChangeLaysTheLineOutAgainAtTheNewSize(PetSize size, int perPixel)
+    {
+        var driver = Driver();
+        driver.Stand();
+        var session = driver.Speech.Say(SpeechEvent.Greeting, driver.Now, driver.Context, pool: ["a/b 1/2 //"])!.Value;
+        var before = driver.Tick()!.Value;
+
+        driver.Controller.SetSize(size);
+        var after = driver.Speech.Tick(driver.Now, driver.Context)!.Value;
+
+        Assert.Equal(2, before.Image.PixelsPerBubblePixel);
+        Assert.Equal(perPixel, after.Image.PixelsPerBubblePixel);
+        Assert.Equal(session, driver.Speech.Session);
+        Assert.Equal("a/b 1/2 //", after.Image.Text);
+        var raster = _bubbles.Raster!;
+        Assert.Equal(raster.SizeFor("a/b 1/2 //", perPixel).Width, after.Image.Width);
+        Assert.Equal(new Avalonia.PixelSize(after.Image.Width * perPixel, raster.Art.Height * perPixel),
+            after.WindowPixelSize);
+        Assert.Null(BubbleFixtures.Difference(after.Image.Render(raster), driver.Speech.Render(after.Image)!));
+        var space = driver.Driver.Space;
+        var head = BubbleLayout.HeadArea(space.ToPixelSpace(driver.Controller.PoseRect), driver.Controller.Snapshot.Facing);
+        var tip = after.WindowPosition.X + (after.Image.TailX + raster.Art.TailTip) * perPixel;
+        Assert.InRange(tip, head.MidX - 1.5 * perPixel, head.MidX + 1.5 * perPixel);
+    }
+
+    /// <summary>Issue #61: the pop-in is drawn at the pet size's pixels too.</summary>
+    [Theory]
+    [InlineData(PetSize.Small, 2.0, 3)]
+    [InlineData(PetSize.Large, 1.0, 3)]
+    [InlineData(PetSize.Small, 1.0, 1)]
+    public void ThePopInFollowsThePetSize(PetSize size, double scale, int perPixel)
+    {
+        var driver = Driver(scale: scale, size: size);
+        driver.Stand();
+        driver.Speech.Say(SpeechEvent.Greeting, driver.Now, driver.Context, pool: ["Hi!"]);
+
+        var frame = driver.Speech.Frame!.Value;
+
+        Assert.True(frame.PopIn);
+        Assert.Equal(perPixel, frame.Image.PixelsPerBubblePixel);
+        var image = driver.Speech.Render(frame.Image)!;
+        Assert.Equal(frame.WindowPixelSize.Width, image.Width);
+        Assert.Equal(_bubbles.Raster!.Art.Height * perPixel, image.Height);
+    }
+
+    /// <summary>Issue #61: the tour's sticky line on the guide pet follows the pet size like any other line.</summary>
+    [Theory]
+    [InlineData(PetSize.Small, 1)]
+    [InlineData(PetSize.Medium, 2)]
+    [InlineData(PetSize.Large, 3)]
+    public void TheTourLineFollowsThePetSize(PetSize size, int perPixel)
+    {
+        var driver = Driver(size: size);
+        driver.Stand();
+        driver.Speech.BeginTour();
+        driver.Speech.ShowTourLine("Drag me!");
+
+        var frame = driver.Tick()!.Value;
+
+        Assert.Equal(perPixel, frame.Image.PixelsPerBubblePixel);
+        Assert.Equal(_bubbles.Raster!.Art.Height * perPixel, frame.WindowPixelSize.Height);
     }
 
     [Fact]

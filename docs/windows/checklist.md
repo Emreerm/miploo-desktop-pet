@@ -144,6 +144,7 @@ Saat yanındaki pati ikonuna sol ya da sağ tıkla; ikisi de aynı menüyü aça
 | 46 | Patiye sağ tıkla | Menü açılır: Prompt Kopyala, Pet Boyutu, Konuşma Balonları, Language / Dil, Peti Gizle, Windows ile Başlat, Miploo’dan Çık | Menü açılmaz ya da yalnızca "Çık" görünür |
 | 46a | Patiye **sol** tıkla; sonra Esc'ye bas, yeniden aç, başka bir yere tıkla, yeniden aç, patiye bir daha tıkla | Menü imlecin yanında, ekranın içinde açılır; Esc, dışarı tıklama ve ikinci tık kapatır; ok tuşları ve Enter çalışır | Menü açılmaz, ekran dışına taşar, kapanmaz ya da görev çubuğunda yeni bir simge belirir |
 | 47 | Pet Boyutu › Küçük, sonra Büyük | Pet hemen küçülür ve büyür, ayakları yerde kalır | Değişmez ya da havada kalır |
+| 47a | Pet konuşurken Pet Boyutu › Küçük, sonra Büyük | Balon, yazısı ve kuyruğu petle birlikte küçülür ve büyür; açık balon aynı yazıyla hemen yeni boyuta geçer, keskin kalır; Orta eskisiyle aynıdır | Balon hep aynı boyutta kalır, bulanıklaşır ya da kuyruk petten kayar |
 | 48 | Konuşma Balonları tikini kaldır | Görünen balon hemen kapanır, yenisi çıkmaz | Balonlar sürer |
 | 49 | Language / Dil › English, sonra Türkçe | Menü ve sonraki balonlar o dile geçer | Menü eski dilde kalır |
 | 50 | Peti Gizle, sonra Peti Göster | Pet kaybolur ve aynı yerde geri gelir | Geri gelmez |

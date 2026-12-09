@@ -52,8 +52,9 @@ public readonly record struct BubbleFrame(BubbleImageKey Image, ScreenPixelPoint
 /// pixel (Swift <c>showSpeech</c>, PetController+Speech.swift:240-254).</summary>
 public static class BubblePlacement
 {
-    /// <summary>Points (DIPs) between the tail's tip and the top of the pet's visible pixels (Swift
-    /// <c>bubbleGap</c>, PetController+Speech.swift:41).</summary>
+    /// <summary>Points (DIPs) between the tail's tip and the top of the pet's visible pixels at the medium size
+    /// (Swift <c>bubbleGap</c>, PetController+Speech.swift:41); <see cref="Place"/> scales it by
+    /// <see cref="SizeFactor"/>.</summary>
     public const double Gap = 2;
 
     /// <summary>The bubble's window and tail.</summary>
@@ -64,17 +65,27 @@ public static class BubblePlacement
     public readonly record struct Result(ScreenPixelPoint Position, ScreenPixelSize PixelSize, int TailX,
                                          int PixelsPerBubblePixel);
 
-    /// <summary>Physical pixels per bubble pixel at display <paramref name="scale"/>: the Mac's
-    /// <see cref="BubbleRaster.PointsPerPixel"/> (2) points per bubble pixel times the scale, rounded half away from
-    /// zero to a whole number, at least 1. 100 % → 2, 125 % → 3, 150 % → 3, 175 % → 4, 200 % → 4. Whole, so every
+    /// <summary>How much larger than at the medium size a bubble is drawn for a pet of <paramref name="size"/>: the
+    /// pet's walk height over the medium one (small 2/3, medium 1, large 4/3).</summary>
+    /// <remarks>A deliberate difference from the Mac (issue #61), Windows only: the Mac draws every bubble at
+    /// <see cref="BubbleRaster.PointsPerPixel"/> points per bubble pixel whatever the Pet Size, so a small pet carries
+    /// a bubble that looks too big. Here the bubble's pixel, and with it the text, the tail, the pop-in and the gap
+    /// above the pet, grows and shrinks with the pet. The core's Mac numbers are unchanged; the factor is applied only
+    /// here, and medium (factor 1) is drawn exactly as the Mac draws it.</remarks>
+    public static double SizeFactor(PetSize size) => size.WalkHeightPoints / PetSize.Medium.WalkHeightPoints;
+
+    /// <summary>Physical pixels per bubble pixel at display <paramref name="scale"/> for a pet of
+    /// <paramref name="size"/>: the Mac's <see cref="BubbleRaster.PointsPerPixel"/> (2) points per bubble pixel times
+    /// the scale times <see cref="SizeFactor"/>, rounded half away from zero to a whole number, at least 1. Medium:
+    /// 100 % → 2, 125 % → 3, 150 % → 3, 175 % → 4, 200 % → 4; small at 100 % → 1, large at 100 % → 3. Whole, so every
     /// bubble pixel is a square of whole physical pixels and the text is rasterized at that scale directly, never
-    /// stretched; the nearest whole number keeps the bubble within half a physical pixel per bubble pixel of the
-    /// Mac's size, ties (125 %) going to the larger, more legible size. Capped at
-    /// <see cref="MaxPixelsPerBubblePixel"/> (6, a display scale of 300 %): the Mac fixtures prove the text pixel for
-    /// pixel at 1 to 6 only, so at 350 % and above the bubble stays at 6 and is a little smaller than the Mac's.</summary>
-    public static int PixelsPerBubblePixel(double scale)
+    /// stretched; the nearest whole number keeps the bubble within half a physical pixel per bubble pixel of the exact
+    /// size, ties (medium at 125 %) going to the larger, more legible size. Capped at
+    /// <see cref="MaxPixelsPerBubblePixel"/> (6): the Mac fixtures prove the text pixel for pixel at 1 to 6 only, so
+    /// above that the bubble stays at 6 and is a little smaller than the exact size.</summary>
+    public static int PixelsPerBubblePixel(double scale, PetSize size)
     {
-        var exact = BubbleRaster.PointsPerPixel * scale;
+        var exact = BubbleRaster.PointsPerPixel * scale * SizeFactor(size);
         if (!double.IsFinite(exact) || exact < 1)
         {
             return 1;
@@ -87,19 +98,21 @@ public static class BubblePlacement
 
     /// <summary>Places a bubble <paramref name="width"/> × <paramref name="height"/> bubble pixels above the head half
     /// of <paramref name="poseRect"/> (core points; Swift <c>BubbleLayout.headArea(of: poseRect, facing:)</c>),
-    /// <see cref="Gap"/> points above it, kept inside the work area, the tail centred on the head when the caps
-    /// allow.</summary>
+    /// <see cref="Gap"/> points times <see cref="SizeFactor"/> above it, kept inside the work area, the tail centred on
+    /// the head when the caps allow. Drawn at <see cref="PixelsPerBubblePixel"/> for the pet's
+    /// <paramref name="size"/>.</summary>
     /// <param name="tailWidth">The art's tail width in bubble pixels.</param>
     /// <param name="capInset">The art's cap width in bubble pixels, which the tail stays inside of.</param>
-    public static Result Place(ScreenSpace space, RectD poseRect, Facing facing, int width, int height, int tailWidth,
+    public static Result Place(ScreenSpace space, PetSize size, RectD poseRect, Facing facing, int width, int height, int tailWidth,
                                int capInset)
     {
         ArgumentNullException.ThrowIfNull(space);
-        var perPixel = PixelsPerBubblePixel(space.Scale);
+        var perPixel = PixelsPerBubblePixel(space.Scale, size);
         var pixelSize = new ScreenPixelSize(Math.Max(width, 1) * perPixel, Math.Max(height, 1) * perPixel);
         var head = BubbleLayout.HeadArea(space.ToPixelSpace(poseRect), facing);
         var placement = BubbleLayout.Place(head, new SizeD(pixelSize.Width, pixelSize.Height),
-            tailWidth: tailWidth * perPixel, bodyInset: capInset * perPixel, gap: Math.Ceiling(Gap * space.Scale),
+            tailWidth: tailWidth * perPixel, bodyInset: capInset * perPixel,
+            gap: Math.Ceiling(Gap * space.Scale * SizeFactor(size)),
             screen: space.WorkAreaPixelSpace);
         // Swift: Int((placement.tailX / points).rounded()).
         // The gap is whole pixels rounded up (review M-1): pixel space has y <= 0 on the primary monitor, where

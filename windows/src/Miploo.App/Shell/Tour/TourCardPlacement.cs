@@ -61,9 +61,10 @@ public static class TourCardPlacement
     private const double FallbackLength = 24;
     private const double FallbackDepth = 22;
 
-    /// <summary>Device pixels per card pixel at <paramref name="scaling"/>: as a speech bubble's pixel
-    /// (<see cref="BubblePlacement.PixelsPerBubblePixel"/>), two points rounded half up, 1 to 6.</summary>
-    public static int UnitFor(double scaling) => BubblePlacement.PixelsPerBubblePixel(scaling);
+    /// <summary>Device pixels per card pixel at <paramref name="scaling"/>: as a medium pet's speech bubble pixel
+    /// (<see cref="BubblePlacement.PixelsPerBubblePixel"/>), two points rounded half up, 1 to 6. The card is not a
+    /// pet's bubble and does not follow the Pet Size (issue #61 sizes only the speech bubbles).</summary>
+    public static int UnitFor(double scaling) => BubblePlacement.PixelsPerBubblePixel(scaling, PetSize.Medium);
 
     /// <summary>The edge the taskbar is on: the side the work area leaves the widest strip free on; the bottom when it
     /// leaves none (an auto-hidden taskbar), as is usual.</summary>
