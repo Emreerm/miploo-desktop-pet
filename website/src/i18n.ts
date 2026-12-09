@@ -72,9 +72,12 @@ const tr = {
   cta: { title: 'Masaüstünde küçük bir yer aç.' },
   footer: {
     tagline: 'Masaüstüne küçük bir mutluluk.',
+    site: 'Site',
+    help: 'Yardım',
     support: 'Destek',
     privacy: 'Gizlilik',
-    note: 'ChatGPT, OpenAI’nin ayrı bir ürünüdür; Miploo, OpenAI ile bağlantılı değildir.',
+    source: 'Kaynak kod',
+    free: 'Ücretsiz ve açık kaynak',
   },
 }
 
@@ -151,9 +154,12 @@ const en: Strings = {
   cta: { title: 'Make a little room on your desktop.' },
   footer: {
     tagline: 'A little happiness for your desktop.',
+    site: 'Site',
+    help: 'Help',
     support: 'Support',
     privacy: 'Privacy',
-    note: 'ChatGPT is a separate product of OpenAI. Miploo is not affiliated with OpenAI.',
+    source: 'Source code',
+    free: 'Free and open source',
   },
 }
 

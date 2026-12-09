@@ -259,21 +259,37 @@ export function Cta({ t }: { t: Strings }) {
 }
 
 export function Footer({ t }: { t: Strings }) {
+  const ext = { target: '_blank', rel: 'noopener noreferrer' }
   return (
     <footer className="foot">
-      <div className="foot__row">
-        <a className="brand" href="#top" aria-label="Miploo">
-          <img src="/icon-256.png" alt="" width="32" height="32" />
-          <span>Miploo</span>
-        </a>
-        <span className="foot__rule" aria-hidden="true" />
-        <p className="foot__tag">{t.footer.tagline}</p>
-        <nav className="foot__nav">
-          <a href={links.support} target="_blank" rel="noopener noreferrer">{t.footer.support}</a>
-          <a href={links.privacy} target="_blank" rel="noopener noreferrer">{t.footer.privacy}</a>
+      <div className="foot__nap" aria-hidden="true"><Sprite kind="cat" action="sleep" scale={0.62} /></div>
+      <div className="foot__grid">
+        <div className="foot__brand">
+          <a className="brand" href="#top" aria-label="Miploo">
+            <img src="/icon-256.png" alt="" width="40" height="40" />
+            <span>Miploo</span>
+          </a>
+          <p className="foot__tag">{t.footer.tagline}</p>
+          <p className="foot__chips"><span>Mac</span><span>Windows</span></p>
+        </div>
+        <nav className="foot__col" aria-label={t.footer.site}>
+          <h2>{t.footer.site}</h2>
+          <a href="#nasil">{t.nav.how}</a>
+          <a href="#ozellikler">{t.nav.features}</a>
+          <a href="#platformlar">{t.platforms.eyebrow}</a>
+          <a href="#indir">{t.nav.download}</a>
+        </nav>
+        <nav className="foot__col" aria-label={t.footer.help}>
+          <h2>{t.footer.help}</h2>
+          <a href={links.support} {...ext}>{t.footer.support}<Icon name="arrow" /></a>
+          <a href={links.privacy} {...ext}>{t.footer.privacy}<Icon name="arrow" /></a>
+          <a href={links.source} {...ext}>{t.footer.source}<Icon name="arrow" /></a>
         </nav>
       </div>
-      <p className="foot__note">© {YEAR} Miploo · {t.footer.note}</p>
+      <div className="foot__base">
+        <span>© {YEAR} Miploo</span>
+        <span>{t.footer.free}</span>
+      </div>
     </footer>
   )
 }

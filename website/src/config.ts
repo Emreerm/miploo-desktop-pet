@@ -5,6 +5,7 @@
 export const links = {
   macAppStore: '',
   microsoftStore: '',
+  source: 'https://github.com/Emreerm/miploo-desktop-pet',
   support: 'https://github.com/Emreerm/miploo-desktop-pet/issues',
   privacy: 'https://github.com/Emreerm/miploo-desktop-pet/blob/main/docs/app-store/privacy.md',
 } as const
