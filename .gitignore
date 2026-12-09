@@ -11,5 +11,5 @@ dist/
 .agents/
 .claude/
 skills-lock.json
-brag-output/
+brag-output*/
 .impeccable/
