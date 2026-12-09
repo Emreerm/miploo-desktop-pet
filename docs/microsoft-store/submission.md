@@ -103,8 +103,30 @@ yeni paketi yükle.
 **Manage additional languages** ile English (United States) ve Turkish (Türkiye) ekle; ikisini de `listing.md`'den
 doldur. "What's new in this version" ilk gönderimde boş kalır.
 
-Ekran görüntüleri: en az bir tane şart (önerilen dört), **Desktop**, PNG, en az 1366 x 768. Bu ayrı bir iş olarak
-sonra hazırlanacak; o hazır olmadan gönderim tamamlanamaz.
+Ekran görüntüleri: aşağıdaki "Ekran görüntüleri" bölümüne bak.
+
+#### Ekran görüntüleri
+
+Hazır: her dil için beş PNG, 2880 x 1800 (Mac App Store setiyle aynı boyut). Microsoft'un kuralı: Desktop için
+PNG, en az 1366 x 768 (4K'ya, 3840 x 2160'a kadar), her dosya en çok 50 MB, en az bir, en çok on tane. Dosyalar
+bunun içinde (her biri 2 MB'tan küçük).
+
+Her dilin Store listing sayfasında **Screenshots** > **Desktop** alanına sırayla yükle:
+
+| Sıra | English (United States) | Turkish (Türkiye) |
+|---|---|---|
+| 1 | `docs/microsoft-store/screenshots/en/1-hero.png` | `docs/microsoft-store/screenshots/tr/1-hero.png` |
+| 2 | `docs/microsoft-store/screenshots/en/2-make.png` | `docs/microsoft-store/screenshots/tr/2-make.png` |
+| 3 | `docs/microsoft-store/screenshots/en/3-touch.png` | `docs/microsoft-store/screenshots/tr/3-touch.png` |
+| 4 | `docs/microsoft-store/screenshots/en/4-meet.png` | `docs/microsoft-store/screenshots/tr/4-meet.png` |
+| 5 | `docs/microsoft-store/screenshots/en/5-quiet.png` | `docs/microsoft-store/screenshots/tr/5-quiet.png` |
+
+İngilizce sayfaya yalnızca `en`, Türkçe sayfaya yalnızca `tr` dosyaları. Açıklama (caption) alanı isteğe bağlı,
+boş kalabilir. Diğer cihaz aileleri (Xbox, HoloLens…) boş kalır. **Store logos** ve **Trailers and additional
+assets** bölümleri de boş kalabilir: 300 x 300 uygulama kutucuğu verilmezse Store paketteki simgeyi kullanır.
+16:9 Super hero art yazısız olmalı, yani bu karelerden çıkmaz; yeni bir tasarım ister.
+
+Görüntüleri yeniden üretmek için: `docs/microsoft-store/screenshots/src/README.md`.
 
 ### Submission options
 

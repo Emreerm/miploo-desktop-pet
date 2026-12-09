@@ -188,7 +188,7 @@ Leave it **empty** for the first submission (Microsoft: "If this is the first ti
 
 ## Screenshots / Ekran görüntüleri
 
-At least one is required to submit; a later job (see `submission.md`). / Göndermek için en az bir tane gerekir; sonraki iş (bkz. `submission.md`).
+Five per language in `docs/microsoft-store/screenshots/en` and `tr`; where they go: `submission.md`, "Ekran görüntüleri". / Her dil için beş tane, `docs/microsoft-store/screenshots/en` ve `tr` içinde; nereye yükleneceği: `submission.md`, "Ekran görüntüleri".
 
 ## Category / Kategori
 
