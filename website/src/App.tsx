@@ -22,16 +22,16 @@ export default function App() {
     <>
       <Header t={t} lang={lang} setLang={setLang} />
       <div className="page" id="top">
-      <main>
-        <Hero t={t} />
-        <Demo t={t} />
-        <Steps t={t} />
-        <Features t={t} />
-        <Platforms t={t} />
-        <Cta t={t} />
-      </main>
-      <Footer t={t} />
+        <main>
+          <Hero t={t} />
+          <Demo t={t} />
+          <Steps t={t} />
+          <Features t={t} />
+          <Platforms t={t} />
+          <Cta t={t} />
+        </main>
       </div>
+      <Footer t={t} />
     </>
   )
 }
