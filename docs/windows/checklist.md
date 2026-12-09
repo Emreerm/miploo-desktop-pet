@@ -184,6 +184,24 @@ Pati menüsünden "Sprite Sayfası İçe Aktar…" seç. Denemek için elinde Ch
 | 69 | Pencere açıkken seçili petin klasörünü Dosya Gezgini'nde sil | Şerit başka pete geçer, altta petin kaldırıldığı yazar | Pencere eski peti göstermeyi sürdürür ya da kapanır |
 | 70 | Ekran ölçeğini %150 yap (Ayarlar › Ekran) ve pencereyi yeniden aç | Pencere ekrana sığar, yazılar kesilmez, kareler keskin kalır | Alt kısım (Kaydet) ekran dışında kalır |
 
+## Tanıtım turu
+
+İlk açılışı görmek için boş bir klasörle başlat: çıkardığın klasörde adres çubuğuna `cmd` yazıp Enter'a bas,
+sonra `Miploo.exe --root C:\miploo-deneme` yaz (klasör yoksa oluşturulur; kendi petlerine dokunmaz).
+
+| # | Bak | Doğru | Yanlış neye benzer |
+|---|---|---|---|
+| 71 | Boş klasörle ilk açılış | Örnek pet (Boncuk) ekrana gelir ve saat köşesinde "Kendi petini yap" kartı açılır; üç adım ve üç düğme görünür | Kart çıkmaz, pet gelmez ya da kart ekranın dışında kalır |
+| 72 | Karta bak | Piksel çerçeve ve yazılar keskin; kartın kuyruğu görev çubuğuna bakar; köşelerdeki saydam yerler arkadaki pencereyi gösterir | Bulanık, siyah köşeli ya da görev çubuğunun üstüne binmiş |
+| 73 | "Prompt Kopyala"ya bas, Not Defteri'ne yapıştır | Düğme kısa süre "Kopyalandı" yazar; uzun bir İngilizce metin yapışır | Yapışmaz ya da düğme "Kopyalandı"da kalır |
+| 74 | "İçe Aktar…"a bas | İçe aktarma penceresi açılır, kart kapanır | Kart açık kalır ya da pencere gelmez |
+| 75 | Pati menüsü › Tanıtım Turu; sonra menüyü yeniden aç | Kart yeniden açılır; menünün başında "Turu Atla" görünür, "Tanıtım Turu" gridir | Menü değişmez |
+| 76 | "Turu Atla"ya ya da kartta "Bitir"e bas; uygulamayı kapatıp aynı klasörle aç | Kart kapanır; yeniden açınca tur kendiliğinden başlamaz | Her açılışta yeniden çıkar |
+| 77 | Kart açıkken tam ekran bir video aç, sonra çık | Kart petlerle birlikte gizlenir ve geri gelir | Videonun üstünde kalır ya da geri gelmez |
+| 78 | Görev çubuğu ayarından otomatik gizlemeyi aç; ekran ölçeğini %150 yap; turu menüden yeniden aç | Kart yine saat köşesinde, ekranın içinde açılır | Ekran dışına taşar ya da ortada açılır |
+
+Kart pati ikonunun tam altında değil, her zaman saat köşesinde açılır; ikon ok (^) işaretinin arkasındaysa da böyledir.
+
 ## Bilinen eksikler
 
 - Kenarlıksız tam ekran uygulamalarda petler yaklaşık bir saniye geç gizlenir.
