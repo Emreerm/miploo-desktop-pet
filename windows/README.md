@@ -83,4 +83,7 @@ copy on the same folder quits at once.
 (`Platform/Windows/PackagedStartWithWindows.cs`, reached through raw WinRT activation in `WindowsStartupTask.cs`) and
 never touches the Run key. The task is declared disabled; the menu item is checked only when Windows reports it
 enabled. If the user turned it off in Task Manager or Settings > Apps > Startup (or a policy did), the app cannot turn
-it on: the item is shown unchecked and disabled, and only those settings turn it on again.
+it on: the item is shown unchecked and disabled, and only those settings turn it on again. If a policy keeps it on,
+the item is shown checked and disabled. When moving to the Store copy, turn Start with Windows off in the zip copy (or
+delete the zip copy): with both on, Windows starts both at sign-in, whichever takes the lock first runs, and its pets
+show, so pets seem to come and go.
