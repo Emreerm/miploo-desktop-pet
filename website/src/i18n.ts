@@ -83,6 +83,7 @@ const tr = {
     privacy: 'Gizlilik',
     source: 'Kaynak kod',
     free: 'Ücretsiz ve açık kaynak',
+    counted: 'Site ziyaretleri anonim sayılır',
   },
 }
 
@@ -170,6 +171,7 @@ const en: Strings = {
     privacy: 'Privacy',
     source: 'Source code',
     free: 'Free and open source',
+    counted: 'Site visits are counted anonymously',
   },
 }
 

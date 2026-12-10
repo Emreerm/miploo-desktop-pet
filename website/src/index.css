@@ -485,6 +485,8 @@ a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--black
   margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--panel-line);
   font-size: 14px; color: var(--dim);
 }
+.foot__base a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.foot__base a:hover { color: #fff; }
 
 /* ---------- smaller screens ---------- */
 @media (max-width: 900px) {

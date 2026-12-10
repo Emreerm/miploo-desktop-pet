@@ -1,0 +1,2 @@
+# The fallback data folder: no file in it is ever served.
+Require all denied

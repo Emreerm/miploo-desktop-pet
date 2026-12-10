@@ -1,0 +1,5 @@
+# Shared code and settings are never served on their own.
+<FilesMatch "^(lib|config)\.php$">
+  Require all denied
+</FilesMatch>
+Options -Indexes

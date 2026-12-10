@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { initialLang, strings, type Lang } from './i18n'
 import { Demo } from './components/Demo'
 import { Cta, Features, Footer, Header, Hero, Platforms, Steps } from './components/Sections'
+import { track } from './track'
+
+let counted = false // one page view per load, even when React runs effects twice in development
 
 export default function App() {
   const [lang, setLangState] = useState<Lang>(initialLang)
@@ -17,6 +20,12 @@ export default function App() {
     document.title = t.metaTitle
     document.querySelector('meta[name="description"]')?.setAttribute('content', t.metaDescription)
   }, [lang, t])
+
+  useEffect(() => {
+    if (counted) return
+    counted = true
+    track({ type: 'view' })
+  }, [])
 
   return (
     <>

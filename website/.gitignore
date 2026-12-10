@@ -23,3 +23,10 @@ dist-ssr
 *.sln
 *.sw?
 __pycache__/
+
+# statistics: secrets, the IP-to-country file and local data never enter the repo
+public/api/config.php
+public/api/geo.bin
+public/api/data/*
+!public/api/data/.htaccess
+miploo-data/

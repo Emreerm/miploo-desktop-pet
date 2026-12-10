@@ -3,6 +3,7 @@ import type { Lang, Strings } from '../i18n'
 import { links } from '../config'
 import { Icon } from './Icon'
 import { Sprite } from './Sprite'
+import { track } from '../track'
 import { Bubble } from './Bubble'
 
 const YEAR = new Date().getFullYear()
@@ -46,6 +47,7 @@ export function Header({ t, lang, setLang }: { t: Strings; lang: Lang; setLang: 
 function StoreButton({ url, label, store, soon, icon, primary }: {
   url: string; label: string; store: string; soon: string; icon: 'apple' | 'microsoft'; primary: boolean
 }) {
+  const target = icon === 'apple' ? 'mac' : 'windows'
   const cls = `btn ${primary ? 'btn--gold' : 'btn--line'}`
   const body = (
     <>
@@ -57,7 +59,7 @@ function StoreButton({ url, label, store, soon, icon, primary }: {
     </>
   )
   return url ? (
-    <a className={cls} href={url} target="_blank" rel="noopener noreferrer">{body}</a>
+    <a className={cls} href={url} target="_blank" rel="noopener noreferrer" onClick={() => track({ type: 'click', target })}>{body}</a>
   ) : (
     <span className={`${cls} is-soon`} aria-disabled="true">{body}</span>
   )
@@ -307,6 +309,7 @@ export function Footer({ t }: { t: Strings }) {
       </div>
       <div className="foot__base">
         <span>© {YEAR} Miploo</span>
+        <a href={links.sitePrivacy} target="_blank" rel="noopener noreferrer">{t.footer.counted}</a>
         <span>{t.footer.free}</span>
       </div>
     </footer>
