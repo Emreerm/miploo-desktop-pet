@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://miploo.erim.digital">Website</a> ·
   <a href="#get-miploo">Get Miploo</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#what-your-pet-does">What your pet does</a> ·
@@ -39,9 +40,9 @@ Miploo turns a photo of your pet into a pixel art companion that lives on your d
 | | Requires | How to get it |
 | --- | --- | --- |
 | **Mac** | macOS 14 or later | [Build it from source](docs/development.md#building-the-mac-app); two commands. A Mac App Store edition is built from the same code. |
-| **Windows** | Windows 10 version 2004 or later, or Windows 11 (x64 and Arm64) | Submitted to the Microsoft Store in December 2026 and in review; the link will be added here when it is listed. Until then, [build it from source](windows/README.md). |
+| **Windows** | Windows 10 version 2004 or later, or Windows 11 (x64 and Arm64) | Free on the [Microsoft Store](https://apps.microsoft.com/detail/9NZXJTB2C0S0), or [build it from source](windows/README.md). |
 
-There is no downloadable release on GitHub yet.
+The website, [miploo.erim.digital](https://miploo.erim.digital), has a live demo and the store links. There is no downloadable release on GitHub yet.
 
 ## How it works
 
